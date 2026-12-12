@@ -1,5 +1,7 @@
 # TerraGlide
 
+[![Gliding over Manhattan in TerraGlide](https://github.com/Eabusham2/terraglide/raw/main/media/TerraGlide-thumbnail-max.png)](https://github.com/Eabusham2/terraglide/raw/main/media/TerraGlide-thumbnail-max.png)
+
 **Play it: <https://eabusham2.github.io/terraglide/>**
 
 **Play online with everyone: <https://terraglide.dpdns.org/>**
