@@ -8,6 +8,8 @@ terraglide.bundle.js
 # here meant every source change carried a three-megabyte diff of itself.
 terraglide.html
 terraglide-online.html
+# What a build that was stopped halfway leaves behind.
+*.tmp
 
 # Screenshots the checks and model tools write (onlinecheck, padcheck,
 # shots.mjs, rawmodel.mjs...): made again on every run.

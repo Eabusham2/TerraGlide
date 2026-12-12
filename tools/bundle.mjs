@@ -15,10 +15,21 @@
  *   node tools/bundle.mjs
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+/**
+ * Write a whole file or nothing: to a temporary name beside it, then renamed
+ * over the old one. A running server rebuilds these while it serves them, and
+ * a page that asked in the middle of a plain write would get half a bundle.
+ */
+async function writeWhole(path, data) {
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, data);
+  await rename(temporary, path);
+}
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ENTRY = join(ROOT, 'src/main.js');
@@ -293,7 +304,7 @@ for (const id of [...order].sort()) {
 }
 const fingerprint = stamp.digest('hex').slice(0, 16);
 const stamped = bundle.replace('<head>', `<head>\n<meta name="terraglide-sources" content="${fingerprint}">`);
-await writeFile(OUT, stamped);
+await writeWhole(OUT, stamped);
 const kb = Math.round(Buffer.byteLength(stamped) / 1024);
 console.log(`wrote ${relative(ROOT, OUT)} — ${order.length} modules, ${kb} KB, sources ${fingerprint}`);
 
@@ -337,5 +348,5 @@ window.__TERRAGLIDE_REQUIRE__ = function (id) {
 window.__TERRAGLIDE_BUNDLE__ = ${JSON.stringify(fingerprint)};
 __tg_require(${JSON.stringify(entryId)});
 `;
-await writeFile(JS_OUT, script);
+await writeWhole(JS_OUT, script);
 console.log(`wrote ${relative(ROOT, JS_OUT)} — ${Math.round(Buffer.byteLength(script) / 1024)} KB, one request instead of ${order.length}`);

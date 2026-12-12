@@ -51,10 +51,18 @@ minutes, for free, without touching your router.
   the ground to collide with. The server decides everything that would be a
   cheat if the page decided it: whether a move was possible, every sword hit,
   every teleport, health, and what counts as explored.
-- **The game bundle is built on first run.** The page loads one
+- **It builds the game itself, and keeps it built.** The page loads one
   `terraglide.bundle.js` rather than a hundred modules. It is a build output
   and not stored in git, so the first time the server starts it builds it
-  (`Building the game bundle (first run only)…`, a second or two).
+  (`Building the game (first run)…`, a second or two). After that, whenever
+  the sources are newer than the build — a `git pull`, an edit — it builds
+  again on its own (`The game's sources changed: rebuilding…`), at startup or
+  on the next page load, without stopping the game.
+- **Players always get the current version.** The page asks for the bundle
+  and stylesheet at an address with their version in it, so a browser holding
+  an old copy fetches the new one the moment it changes. Everything else is
+  sent `private, no-cache`. This matters behind Cloudflare, whose Browser
+  Cache TTL otherwise tells browsers to keep scripts for four hours.
 - **It also answers two small addresses** for monitoring:
   `/healthz` replies `ok`, and `/api/status` replies with the server's name,
   message, how many are online and whether it needs a join code — handy for an
@@ -1638,15 +1646,13 @@ where. Text chat is shared across all worlds, except `/near`.
 
 ```sh
 git pull
-node tools/bundle.mjs        # rebuild the game bundle — git pull does not
 ```
 
 then restart the server (`Ctrl+C` and start it again, or
-`sudo systemctl restart terraglide`; on a VPS run both commands with
-`sudo -u terraglide` in `/srv/terraglide/app`). **Do not skip the bundle**:
-the server only builds it when it is missing, so after a pull it would keep
-serving the old game to a new server. (Deleting `terraglide.bundle.js` and
-restarting does the same.)
+`sudo systemctl restart terraglide`; on a VPS run both with `sudo -u terraglide`
+in `/srv/terraglide/app`). The server rebuilds the game bundle itself when the
+sources are newer than it, so there is no build step to remember. The restart
+is for the server's own code: a running server keeps the code it started with.
 
 **From a ZIP:** download the new ZIP, unzip it, and copy your old
 `server/data/` folder (and `server/config.json`, if you made one) into it.
@@ -1706,7 +1712,7 @@ which matches it.
 | Somebody cannot sign in: *"Banned by the anti-cheat for …"* | It was kicked by the [anti-cheat](#anti-cheat) twice or more this week (a new account counts the kicks from its address before it was made). The ban lifts itself; `/cheats NAME` says what it was for, and `/pardon NAME` (or `/unban NAME`) lets them back now. |
 | *"Signed in from somewhere else"* | The same account was opened in another tab or device; the newest wins. |
 | *"This server runs a newer version of the game — reload the page"* or *"… an older version of the game"* | The page and the server are from different versions. Reload the page (a tab left open across an update), [update](#updating) the server, or play on the server's own page. |
-| After updating, the game looks unchanged | The bundle was not rebuilt: `node tools/bundle.mjs`, then reload the page. |
+| After updating, the game looks unchanged | Look in the server's output for `Could not run tools/bundle.mjs`: the rebuild failed, usually on a file saved halfway through an edit, and the last good build is still being served. Fix the file and reload the page. |
 
 ---
 

@@ -24,9 +24,20 @@
  *   node tools/online.mjs https://example.com/  -> somewhere else
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+/**
+ * Write a whole file or nothing: to a temporary name beside it, then renamed
+ * over the old one. A running server rebuilds these while it serves them, and
+ * a page that asked in the middle of a plain write would get half a bundle.
+ */
+async function writeWhole(path, data) {
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, data);
+  await rename(temporary, path);
+}
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DEFAULT_BASE = 'https://eabusham2.github.io/terraglide/';
@@ -84,6 +95,6 @@ if (page.includes('"./src/') || page.includes('"./styles/')) {
   throw new Error('online build left a relative path behind');
 }
 
-await writeFile(OUT, page);
+await writeWhole(OUT, page);
 const kb = (Buffer.byteLength(page) / 1024).toFixed(1);
 console.log(`wrote ${OUT.replace(`${ROOT}/`, '')} — ${kb} KB, loading from ${base}`);
