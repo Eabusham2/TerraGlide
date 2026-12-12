@@ -239,7 +239,19 @@ try {
   for (const [p, dLat] of [[ada, 0], [bruno, 2.5 / 111320]]) {
     game.teleport(p, { lat: 46.5900 + dLat, lon: 7.9300, flying: false }, 'test');
   }
-  await sleep(6000);
+  // Then wait until Ada's copy of Bruno is standing within reach. A fixed six
+  // seconds was not always enough on a software-rendered machine: Bruno's page
+  // had put him on the coarse ground it had loaded so far, 11 m above the
+  // real ground, and Ada swung at that, at nobody, and the check failed with
+  // the sword working fine.
+  await sleep(2000);
+  await until(a.page, () => {
+    const me = window.terraglide.player;
+    const other = window.terraglide.session.remote.list().find((x) => x.name === 'Bruno');
+    if (!other?.now) return false;
+    const p = other.pose.position;
+    return Math.abs(p.y - me.position.y) < 1 && Math.hypot(p.x - me.position.x, p.z - me.position.z) < 2.9;
+  }, null, { timeout: 60000 }).catch(() => {});
   const attacks = [];
   const original = game.onAttack.bind(game);
   game.onAttack = (attacker, m) => {
