@@ -1,7 +1,7 @@
 {
   "name": "terraglide",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A first-person world exploration game: satellite imagery, elevation and street-level photography stitched into one place you can walk through and fly over.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
