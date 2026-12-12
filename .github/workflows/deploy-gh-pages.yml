@@ -111,6 +111,31 @@ jobs:
           git commit -q -m "Both single files, built from ${GITHUB_SHA::7}"
           git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" singlefiles
 
+      # The online single file as a release, so it is on the repository's
+      # Releases page too. One release per version in package.json: the first
+      # push of a new version creates it, later pushes of the same version put
+      # the freshly built file on it in place of the old one. The file itself
+      # loads the game from the site, so any release's copy plays the current
+      # version.
+      - name: Release the online single file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r .version package.json)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "package.json version '$VERSION' is not x.y.z"; exit 1; }
+          TAG="v$VERSION"
+          test -f terraglide-online.html
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" terraglide-online.html --clobber
+          else
+            gh release create "$TAG" terraglide-online.html \
+              --target "$GITHUB_SHA" --title "TerraGlide $VERSION" --latest \
+              --notes "**terraglide-online.html**: TerraGlide in one small file. Save it anywhere and double-click it. It loads the current version from https://eabusham2.github.io/terraglide/ every time it opens, so it never goes out of date. It needs an internet connection.
+
+          - Play in the browser: https://eabusham2.github.io/terraglide/
+          - Play online with everyone: https://terraglide.dpdns.org/"
+          fi
+
       - name: Push to gh-pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
