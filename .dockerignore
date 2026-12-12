@@ -16,6 +16,9 @@ node_modules
 # Screenshots from the visual checks.
 shots
 
+# Promo art (thumbnails and the like). The game never loads it.
+media
+
 # Accounts, password hashes and every player's record. A server's data lives
 # in a volume, never inside an image that might be pushed somewhere public.
 server/data
