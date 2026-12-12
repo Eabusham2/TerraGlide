@@ -35,12 +35,11 @@ the map data is the world — there is no offline stand-in for it.
 
 **One file, always current?** Download
 [terraglide-online.html](https://eabusham2.github.io/terraglide/terraglide-online.html)
-instead. It is about a kilobyte and holds no game: it loads everything from the
+instead. It is about 15 KB and holds no game: it loads everything from the
 published site, so it never goes stale and never needs rebuilding. The two are
-opposites — one carries the game and needs no network, the other needs a
-network and is always the current version. The online one also gets the
-photorealistic 3D route, which the offline bundle cannot carry because that
-needs a module loader.
+opposites — one carries the whole game inside it, the other fetches it each
+time and is always the current version. Either way you get everything the site
+has, photorealistic 3D included.
 
 Both are build outputs rather than sources, so they are not in the source tree.
 `npm run build` writes them, and every push to `main` publishes them to the
