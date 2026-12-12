@@ -349,10 +349,13 @@ try {
   // Again at once: the server makes you wait, and the notice says so rather
   // than claiming it asked. "At once" is made sure of - the screenshot above
   // can take longer than the five seconds the wait lasts.
-  for (const p of game.players.values()) if (p.key === 'ada') p.lastRequestAt.set('bruno', Date.now());
+  // Marked just before Enter, not before opening the menu: on a
+  // software-rendered page opening it and typing the name can take longer
+  // than the five seconds themselves, and then the server rightly says yes.
   await a.page.keyboard.press('j');
   await until(a.page, () => document.activeElement?.classList.contains('tp-search'), null, { timeout: 8000 });
   await a.page.keyboard.type('bru');
+  for (const p of game.players.values()) if (p.key === 'ada') p.lastRequestAt.set('bruno', Date.now());
   await a.page.keyboard.press('Enter');
   const refusedToast = await until(a.page, () => window.__toasts.find((t) => /before asking Bruno again/.test(t)), null, { timeout: 10000 }).catch(() => '');
   const askedToasts = (await a.page.evaluate(() => window.__toasts)).filter((t) => /Asked to bring Bruno/.test(t)).length;
