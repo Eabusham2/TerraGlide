@@ -15,7 +15,12 @@ import { settings } from '../core/settings.js';
  * The view does not roll. Turning hard in a glide used to bank the horizon,
  * which reads as the world tilting rather than you turning; it is now flat like
  * Minecraft's, and the only thing that rolls the camera is a barrel roll you
- * asked for.
+ * asked for: the Do a Barrel Roll setting (see steerBarrel), off by default.
+ *
+ * Roll is positive to the right: the right wing down, the same way a positive
+ * roll turns you right in the controller's banked turn. three.js measures its
+ * own Z the other way round — a positive Z lifts the camera's right side —
+ * so everything that draws it uses the negative, the same as yaw.
  */
 
 const PITCH_LIMIT = Math.PI / 2 - 0.02;
@@ -54,6 +59,28 @@ const CHASE_MIN_REACH = 0.34;
 
 const ROLL_RATE = 3.4;
 /**
+ * Do a Barrel Roll flight, in the units the mouse already speaks.
+ *
+ * The mouse turns you by the radians it would have turned the view — roll for
+ * left and right, pitch for up and down, at the mod's own one-to-one — so the
+ * look sensitivity setting is the flight sensitivity too. The strafe keys yaw,
+ * and the mod keeps yaw the weakest of the three (0.4 of the others) because a
+ * rudder is the weakest control surface an aircraft has: about seventy degrees
+ * a second held, which is a correction, not a turn. Turning is what a bank is
+ * for.
+ */
+const BARREL_PITCH = 1;
+const BARREL_ROLL = 1;
+const BARREL_YAW_RATE = 1.2;
+/**
+ * The mod smooths the mouse by default, and it is most of why the flight feels
+ * like an aircraft rather than a mouse: a flick becomes a quick, firm roll
+ * instead of a teleport of the horizon. What the mouse asks for is handed over
+ * at this rate a second, so about nine tenths of it lands in the first seventh
+ * of a second and all of it arrives.
+ */
+const BARREL_SMOOTH = 16;
+/**
  * How fast the wings come back level when you stop asking.
  *
  * Slow, so a deliberate bank stays where you put it for a second or two and you
@@ -87,6 +114,18 @@ export class CameraRig {
     this.camera = camera;
     this.fov = settings.get('fov');
     this.roll = 0;
+    /** Mouse turn asked for and not yet handed over, radians. See steerBarrel. */
+    this.pendingPitch = 0;
+    this.pendingRoll = 0;
+    /** Whether the last update flew Do a Barrel Roll. */
+    this.barrel = false;
+    /** Whether auto-travel is flying, which the game says each frame. */
+    this.autopilot = false;
+    this._q = new THREE.Quaternion();
+    this._dq = new THREE.Quaternion();
+    this._axis = new THREE.Vector3();
+    this._rollEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._m = new THREE.Matrix4();
     this.thirdPersonDistance = 1;
     /** How far into a prone glide you are, for the eye lean. */
     this.prone = 0;
@@ -134,30 +173,99 @@ export class CameraRig {
       this.freecam.pitch = clamp(this.freecam.pitch - dy, -PITCH_LIMIT, PITCH_LIMIT);
       return;
     }
+    // Do a Barrel Roll: left and right is roll and up and down is pitch,
+    // both about your own wings, handed over smoothly in update().
+    if (this.barrelActive(player)) {
+      this.pendingRoll += dx * BARREL_ROLL;
+      this.pendingPitch -= dy * BARREL_PITCH;
+      return;
+    }
     player.yaw += dx;
     player.pitch = clamp(player.pitch - dy, -PITCH_LIMIT, PITCH_LIMIT);
   }
 
   /**
-   * Roll, the way the mod does it.
+   * Is this Do a Barrel Roll flight, now?
    *
-   * This was a key: press X and a canned three-hundred-and-sixty went round
-   * over eight tenths of a second whatever you were doing, then stopped. That
-   * is a stunt button, not a control surface, and "implement it like the mod,
-   * not as a keybind" is exactly the difference.
+   * The setting, and the wings open: the mod changes elytra flight and nothing
+   * else, so walking, falling, swimming and creative flight are as they were.
+   * Not in a headset, where your head is the camera: rolling the world under
+   * someone's real head is what makes people ill in one, so there the stick
+   * banks the wings the way it always has (updateRoll) and the view stays
+   * level. Not in the freecam, which is not flying anything, and not while
+   * auto-travel (a cheat) is steering a level glide for you.
+   */
+  barrelActive(player) {
+    return settings.get('barrelRoll') === true && player?.mode === 'glide'
+      && !this.forceFirst && !this.freecam.active && !this.autopilot;
+  }
+
+  /** The player's whole attitude — yaw, pitch and roll — as a quaternion. */
+  attitude(player, out = new THREE.Quaternion()) {
+    return out.setFromEuler(this._rollEuler.set(player.pitch, -player.yaw, -this.roll, 'YXZ'));
+  }
+
+  /**
+   * Turn the player about their own axes, the way Do a Barrel Roll does.
    *
-   * So it is the strafe keys, held, while you are gliding — the only time an
-   * aircraft has anything to roll about, and the only time those keys were not
-   * already doing something. Hold one and you keep rolling, all the way over
-   * and round again if you want; let go and the wings come back level. A full
-   * barrel roll is still there, but you fly it rather than trigger it.
+   * Vanilla keeps a yaw and a pitch measured against the world, with pitch
+   * stopped at straight up — so "up" on the mouse is always toward the sky,
+   * however you are banked, and a loop is a wall at the top. The mod's whole
+   * idea is that the controls belong to the aircraft instead: up pulls the nose
+   * toward the top of your head, left and right roll you about the way you are
+   * pointing, and yaw swings the nose about your own vertical. Banked ninety
+   * degrees, pulling up is a hard turn. Keep pulling and you go over the top,
+   * through inverted and round.
+   *
+   * So the orientation is built as a quaternion from the yaw, pitch and roll it
+   * is stored as, the turns are applied in its own frame, and it is read back.
+   * Read back in the same yaw-pitch-roll order, a loop past the vertical comes
+   * out as a pitch on its way down with the yaw and roll each half a turn
+   * round — the same attitude, written the only way a pitch-limited yaw can
+   * write it — so the look vector, the wings and everything else that reads
+   * yaw and pitch see exactly where you are pointing, and nothing downstream
+   * needs to know the mod exists.
+   *
+   * @param {object} player  yaw, pitch, written back
+   * @param {number} dPitch  radians, nose toward the top of your head
+   * @param {number} dYaw    radians, nose to your right
+   * @param {number} dRoll   radians, right wing down
+   */
+  steerBarrel(player, dPitch, dYaw, dRoll) {
+    if (!dPitch && !dYaw && !dRoll) return;
+    const q = this.attitude(player, this._q);
+    // Each about the body's own axis: right is X, up is Y, behind is Z. A
+    // compass bearing grows clockwise and three.js counts the other way, and a
+    // right roll lowers the right side, which is a negative turn about Z.
+    if (dPitch) q.multiply(this._dq.setFromAxisAngle(this._axis.set(1, 0, 0), dPitch));
+    if (dYaw) q.multiply(this._dq.setFromAxisAngle(this._axis.set(0, 1, 0), -dYaw));
+    if (dRoll) q.multiply(this._dq.setFromAxisAngle(this._axis.set(0, 0, 1), -dRoll));
+    q.normalize();
+    const e = this._rollEuler.setFromQuaternion(q, 'YXZ');
+    player.pitch = e.x;
+    player.yaw = wrapTurn(player.yaw, -e.y);
+    this.roll = -e.z;
+    player.roll = this.roll;
+  }
+
+  /**
+   * Roll from a stick held over, which levels itself when you let go.
+   *
+   * This used to be all the rolling there was: the strafe keys, held while
+   * gliding. It was not the mod — the mod rolls with the mouse and keeps the
+   * strafe keys for yaw (see steerBarrel) — and it is now only what a VR
+   * headset gets with Do a Barrel Roll on, where your head is the camera and
+   * the left stick is the one thing left to bank with. Everywhere else, out of
+   * the mod's flight, it is called with nothing held and `levelling` set, and
+   * brings the horizon back level.
    *
    * @param {number} dt
    * @param {number} input  -1 to 1, left to right
-   * @param {boolean} flying  gliding or in creative flight
+   * @param {boolean} flying  gliding with a bank to fly
+   * @param {boolean} [levelling]  come back level whatever, the quicker way
    */
-  updateRoll(dt, input, flying) {
-    if (!flying) {
+  updateRoll(dt, input, flying, levelling = false) {
+    if (!flying || levelling) {
       // On your feet the horizon is the horizon.
       this.roll = damp(this.roll, 0, ROLL_RECOVER * 2, dt);
       if (Math.abs(this.roll) < 0.002) this.roll = 0;
@@ -220,12 +328,33 @@ export class CameraRig {
 
   update(player, dt, terrain, input) {
     const camera = this.camera;
-    // Roll comes from the strafe keys while you are flying. See updateRoll.
-    // A controller's stick banks as far as it is pushed (camera/gamepad.js).
+    // The strafe keys, or a stick as far as it is pushed (camera/gamepad.js).
     const lateral = !input ? 0
       : Number.isFinite(input.axisX) && input.axisX ? clamp(input.axisX, -1, 1)
         : (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    this.updateRoll(dt, lateral, player.mode === 'glide' || player.mode === 'fly');
+    this.barrel = this.barrelActive(player);
+    if (this.barrel) {
+      // Do a Barrel Roll: the mouse turn arrives smoothly, the strafe keys yaw,
+      // and a bank stays where you put it — an aircraft does not level its own
+      // wings. See steerBarrel.
+      const take = 1 - Math.exp(-BARREL_SMOOTH * dt);
+      const dPitch = this.pendingPitch * take;
+      const dRoll = this.pendingRoll * take;
+      this.pendingPitch -= dPitch;
+      this.pendingRoll -= dRoll;
+      this.steerBarrel(player, dPitch, lateral * BARREL_YAW_RATE * dt, dRoll);
+    } else {
+      this.pendingPitch = 0;
+      this.pendingRoll = 0;
+      // Out of the wings — landed, stowed, in the water — the horizon comes
+      // back level, the short way round, and the pitch back inside the limit
+      // ordinary looking keeps. In a headset with the setting on, the stick
+      // banks the wings as it always has; otherwise nothing rolls at all,
+      // which is Minecraft's own elytra.
+      const headsetBank = settings.get('barrelRoll') === true && this.forceFirst;
+      this.updateRoll(dt, headsetBank ? lateral : 0, headsetBank && player.mode === 'glide', !headsetBank);
+      if (Math.abs(player.pitch) > PITCH_LIMIT) player.pitch = clamp(player.pitch, -PITCH_LIMIT, PITCH_LIMIT);
+    }
     // How fast you are actually going, and nothing else.
     //
     // There used to be a flat six degrees on top while speed mode was running,
@@ -307,11 +436,20 @@ export class CameraRig {
       // a distant doll rather than steering yourself.
       const distance = 2.6 * player.height;
       const cosPitch = Math.cos(player.pitch);
-      this._offset.set(
-        -Math.sin(player.yaw) * cosPitch * behind,
-        (-Math.sin(player.pitch) + 0.28) * behind,
-        Math.cos(player.yaw) * cosPitch * behind,
-      );
+      if (this.barrel) {
+        // Flying the mod, "behind and a little above" is yours rather than the
+        // world's: rolled over, the camera stays over your back, so the
+        // horizon turns and you stay put in the frame, the way it is drawn in
+        // first person.
+        this.attitude(player, this._q);
+        this._offset.set(0, 0.28 * behind, behind).applyQuaternion(this._q);
+      } else {
+        this._offset.set(
+          -Math.sin(player.yaw) * cosPitch * behind,
+          (-Math.sin(player.pitch) + 0.28) * behind,
+          Math.cos(player.yaw) * cosPitch * behind,
+        );
+      }
       this._offset.normalize().multiplyScalar(distance);
 
       // Come in closer when the hill is in the way, rather than climbing it.
@@ -362,11 +500,20 @@ export class CameraRig {
       // frame instead of sitting in it. At speed the camera is rigid.
       const chase = 24 + clamp(player.horizontalSpeed, 0, 90) * 0.9;
       camera.position.lerpVectors(camera.position, desired, 1 - Math.exp(-chase * dt));
-      camera.lookAt(this._target);
-      if (this.roll) camera.rotateZ(this.roll);
+      if (this.barrel) {
+        // Looking at you with your own up, not the sky's, so it never flips
+        // over as you pass the vertical in a loop.
+        this.attitude(player, this._q);
+        this._axis.set(0, 1, 0).applyQuaternion(this._q);
+        this._m.lookAt(camera.position, this._target, this._axis);
+        camera.quaternion.setFromRotationMatrix(this._m);
+      } else {
+        camera.lookAt(this._target);
+        if (this.roll) camera.rotateZ(-this.roll);
+      }
     } else {
       camera.position.copy(this._target);
-      this._euler.set(player.pitch, -player.yaw, this.roll, 'YXZ');
+      this._euler.set(player.pitch, -player.yaw, -this.roll, 'YXZ');
       camera.quaternion.setFromEuler(this._euler);
     }
 
@@ -400,4 +547,14 @@ export class CameraRig {
     // presses a person makes, and it cannot accumulate for ones they do not.
     this.shake = Math.min(0.6, Math.max(this.shake, amount));
   }
+}
+
+/**
+ * The bearing `to` written as close to `from` as it can be, a whole number of
+ * turns away: a loop reads its yaw back inside one turn, and a yaw that jumps
+ * from 359 degrees to minus one is a spin everywhere something eases toward it.
+ */
+function wrapTurn(from, to) {
+  const turn = Math.PI * 2;
+  return to + Math.round((from - to) / turn) * turn;
 }

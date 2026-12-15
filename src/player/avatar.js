@@ -1585,6 +1585,9 @@ export class Avatar {
     this.glideBlend = 0;
     /** Scratch for the pose pivot, and the damped first-person set-back. */
     this._pivot = new THREE.Vector3();
+    this._rollAxis = new THREE.Vector3();
+    this._rollQ = new THREE.Quaternion();
+    this._leanEuler = new THREE.Euler();
     this.backBlend = 0;
     /** Scratch for aiming the firework along the thrust. */
     this._aim = new THREE.Vector3();
@@ -4472,6 +4475,16 @@ export class Avatar {
       }
     }
     this.bodyYaw = dampAngle(this.bodyYaw, target, BODY_TURN, dt);
+    // A barrel roll turns you, not just the view. Rolling the camera alone
+    // left the figure flying serenely level while the horizon spun, which
+    // reads as a broken camera rather than as a manoeuvre.
+    const roll = this.rollSource ? this.rollSource() : 0;
+    // Rolled, the body is the aircraft and goes exactly where it points. Over
+    // the top of a loop the bearing reads half a turn round with the roll half
+    // a turn round to match (camera/cameraRig.js, steerBarrel); easing the
+    // shoulders round after it would swing the figure through a half turn it
+    // never made.
+    if ((gliding || flying) && roll) this.bodyYaw = lookYaw;
 
     // The model faces -Z, so the root turns by the negative of the bearing.
     this.root.rotation.set(0, -this.bodyYaw, 0);
@@ -4486,18 +4499,27 @@ export class Avatar {
     // like a flagpole. The pose turns about the neck, so leaning does not move
     // the head off the camera.
     const lean = gliding || flying ? glidePitch : -(player.groundSlope ?? 0) * 0.45;
-    this.body.rotation.x = damp(this.body.rotation.x, lean, 9, dt);
-    // A barrel roll turns you, not just the view. Rolling the camera alone
-    // left the figure flying serenely level while the horizon spun, which
-    // reads as a broken camera rather than as a manoeuvre.
-    const roll = this.rollSource ? this.rollSource() : 0;
+    this.bodyLean = damp(this.bodyLean ?? this.body.rotation.x, lean, 9, dt);
     // On foot the body also banks with the grade across it. Standing along a
     // contour is what anyone does on a steep hillside, and standing upright out
     // of one is what a flagpole does.
     const bank = gliding || flying
       ? 0
       : clamp(sideSpeed * 0.05, -0.25, 0.25) - (player.groundBank ?? 0) * 0.45;
-    this.body.rotation.z = roll ? roll : damp(this.body.rotation.z, bank, 8, dt);
+    this.bodyBank = roll ? 0 : damp(this.bodyBank ?? this.body.rotation.z, bank, 8, dt);
+    if (roll) {
+      // About the way you are pointing: the body's own head-to-toe line once
+      // it is laid along the flight path, which is where the eyes are looking.
+      // A turn about the model's Z instead — what this used to be — is a roll
+      // standing up and a spin lying down, so in a glide the figure pirouetted
+      // flat while the camera rolled. Positive is the right wing down, so a
+      // positive turn about the forward line.
+      this._rollAxis.set(0, Math.cos(this.bodyLean), Math.sin(this.bodyLean));
+      this._rollQ.setFromAxisAngle(this._rollAxis, roll);
+      this.body.quaternion.setFromEuler(this._leanEuler.set(this.bodyLean, 0, 0)).premultiply(this._rollQ);
+    } else {
+      this.body.rotation.set(this.bodyLean, 0, this.bodyBank);
+    }
     // Turn the pose about the base of the neck rather than about the origin
     // under the feet, so that whatever the body does the head stays where the
     // eyes are and the spine trails out behind it. See POSE_PIVOT. The lift

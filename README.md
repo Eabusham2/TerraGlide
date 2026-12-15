@@ -78,8 +78,9 @@ map. Dive is held: it drops the nose in the air and takes you under in water.
 
 **Game controllers** — an Xbox, PlayStation, Switch Pro or any other controller
 the browser knows works as it is: plug it in or pair it and press a button.
-Left stick walks (half a push is half a pace) and banks the wings while
-gliding, right stick looks, **A** jumps (twice to open the wings), **B**
+Left stick walks (half a push is half a pace), right stick looks — with Do a
+Barrel Roll on, in a glide the right stick rolls and pitches and the left
+yaws — **A** jumps (twice to open the wings), **B**
 crouches and dives, **X** opens or stows the wings, **Y** surges, **RT** fires
 a rocket or swings the sword in hand, **LT** fires a rocket, the bumpers step
 through the hotbar, pressing the left stick sprints (until you stop) and the
@@ -94,7 +95,7 @@ inverted look and vibration.
 **VR** — in a headset's own browser (Quest, Pico, Vision Pro), or a desktop
 browser with a PC headset, a **VR** button appears on the toolbar. Inside, you
 look with your head and the wings take you where you look; the left hand's
-stick walks and banks, the right turns you thirty degrees a push, the right
+stick walks (and banks, with Do a Barrel Roll on), the right turns you thirty degrees a push, the right
 trigger fires a rocket (or swings the sword) and the left one fires a rocket,
 **A** jumps, **B** the wings, **X** surges, **Y** drops a waypoint (twice removes one), the left
 grip crouches and dives, and the right grip and right stick press step through
@@ -207,6 +208,31 @@ Speed mode multiplies *displacement*, not forces — you cover twice the ground
 without the aircraft handling like a different machine. It comes on like a
 switch and goes off like momentum: it bleeds away over a few seconds, and a
 firework burning while it does holds it up longer.
+
+### Do a Barrel Roll
+
+**Settings → Controls → Do a Barrel Roll flight**, off by default, makes elytra
+flight work the way the Minecraft mod of that name does. Off, the wings are
+vanilla: the mouse looks against the world, the horizon stays level and
+straight up is as far as you can pitch. On, while the wings are open:
+
+- **Mouse left and right rolls you** about the way you are pointing, and
+  **up and down pitches** you about your own wings, not the sky's. Rolled on
+  your side, pulling up is a hard turn.
+- **The strafe keys yaw** — a gentle rudder, about seventy degrees a second.
+- **A bank turns you.** Lift leans with the wings, so the flight path curves
+  toward the low wing, faster the faster you go, and not at all upside down.
+- **Nothing stops a loop.** Keep pulling and you go over the top, through
+  inverted and round.
+- The mouse is smoothed the way the mod's is, so a flick is a quick, firm roll
+  rather than a jump of the horizon, and a bank stays where you leave it.
+- **Landing, stowing the wings or hitting water** brings you back level.
+
+The physics underneath are the same Minecraft wings; only how you point them
+changes. A controller's right stick rolls and pitches like the mouse and its
+left stick yaws; the touch screen's look drag does the same. In a VR headset
+your head is the camera, so the view stays level and the left stick banks the
+wings instead. Creative flight and the freecam are not affected.
 
 ### The two mouse modes
 
@@ -699,7 +725,8 @@ nothing pauses: the world is everyone's, and its clock with it.
 notifications, accepting teleports, party invites or friend requests
 automatically, party voice, the locator bar, name tags, and proximity voice —
 off, push to talk, or always on — with its volume. **Controls** has every key,
-plus the controller's look speed, inverted look and vibration.
+plus Do a Barrel Roll flight (off by default) and the controller's look speed,
+inverted look and vibration.
 
 Everything lives in this browser's local storage — settings, key bindings,
 explored ground, waypoints, paths and your last position, each world's kept

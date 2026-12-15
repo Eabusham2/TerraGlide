@@ -1427,6 +1427,9 @@ export class Game {
     let movement = this.input.movement();
     // In a headset the head looks, before anything moves. See camera/vr.js.
     this.vr.readHead(player, this.rig.isFreecam ? this.rig.freecam : null);
+    // Auto-travel flies the wings itself, level; Do a Barrel Roll steps aside
+    // while it does. See CameraRig.barrelActive.
+    this.rig.autopilot = this.autopilot.active;
     if (this.autopilot.active && !this.rig.isFreecam) {
       movement = this.autopilot.step(dt, movement);
     }
@@ -2959,7 +2962,10 @@ export class Game {
       // Your head is your eye: first person, and no pointer to lock.
       this.rig.forceFirst = true;
       this.input.exitPointerLock();
-      this.toast('VR: look where you want to fly. Left stick walks and banks, right stick turns, right trigger fires a rocket', 'good');
+      // Banking with the stick is part of Do a Barrel Roll, so it is only
+      // offered with that on. See CameraRig.barrelActive.
+      const bank = settings.get('barrelRoll') ? 'walks and banks' : 'walks';
+      this.toast(`VR: look where you want to fly. Left stick ${bank}, right stick turns, right trigger fires a rocket`, 'good');
     });
     vr.on('end', () => {
       this.rig.forceFirst = false;

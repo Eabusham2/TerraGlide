@@ -169,6 +169,14 @@ export const DEFAULT_SETTINGS = {
   swapMouseButtons: false,
   sensitivity: 1,
   invertY: false,
+  /**
+   * Do a Barrel Roll flight: while the wings are open the mouse rolls and
+   * pitches you about your own axes, the strafe keys yaw, and nothing stops a
+   * loop at the top. Off is plain Minecraft elytra flight with a level
+   * horizon. Off by default, and a save from before it existed reads as off.
+   * See camera/cameraRig.js, steerBarrel.
+   */
+  barrelRoll: false,
   /** How fast a controller's right stick turns the view (camera/gamepad.js). */
   controllerLookSpeed: 1,
   /** Whether a controller shakes in the hand for a hit taken or a rocket lit. */

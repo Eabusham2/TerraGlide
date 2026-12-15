@@ -9,7 +9,7 @@ import { DEADZONE } from './gamepad.js';
  *
  * You are where the game's camera would be in first person, and you look with
  * your head: where you look is where the wings take you, as the mouse is on a
- * screen. The left stick walks and banks, the right one turns you a step at a
+ * screen. The left stick walks (and banks, with Do a Barrel Roll on), the right one turns you a step at a
  * time (smooth turning in a headset makes people ill), and the buttons are a
  * controller's (camera/gamepad.js, readXRSources).
  *

@@ -16,7 +16,7 @@ export const ROWS = [
   ['Fire a rocket — opens the wings for you (or use the mouse)', ['rocket']],
   ['Swim — jump to rise, crouch to dive', ['jump', 'crouch']],
   ['Surge — 2.4x for twelve seconds, then it recharges', ['speedMode']],
-  ['Roll — hold while gliding to bank, and a bank turns you', ['left', 'right']],
+  ['Yaw while gliding, with Do a Barrel Roll on (Settings \u00bb Controls) \u2014 the mouse rolls and pitches', ['left', 'right']],
   ['Open or stow the wings \u2014 works any time you are off the ground', ['wings']],
   ['Random teleport', ['rtp']],
   ['World map', ['worldMap']],
@@ -108,6 +108,10 @@ export class HelpCard {
           you run out of either. You are ${escapeHtml(heightLabel())} tall and you can grow.
         </p>
         <p class="help-mouse">${mouse}</p>
+        ${settings.get('barrelRoll') ? `<p class="help-note"><strong>Do a Barrel Roll is on.</strong> With the wings open,
+          mouse left and right rolls you, up and down pitches you about your own wings, and
+          <kbd>${escapeHtml(keybinds.labelFor('left'))}</kbd> <kbd>${escapeHtml(keybinds.labelFor('right'))}</kbd> yaw. A bank turns
+          you, a loop goes all the way over, and you come back level when you land.</p>` : ''}
         <div class="help-grid">
           ${ROWS.map(
             ([label, actions]) => `

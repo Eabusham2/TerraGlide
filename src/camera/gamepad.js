@@ -56,8 +56,8 @@ export const PAD_BINDS = [
 
 /** The sticks, for the help card. */
 export const PAD_STICKS = [
-  { label: 'Left stick', what: 'Walk — or bank the wings left and right while gliding', xr: 'Left stick' },
-  { label: 'Right stick', what: 'Look around', xr: 'Right stick: turn' },
+  { label: 'Left stick', what: 'Walk — and with Do a Barrel Roll on, yaw while gliding (bank, in VR)', xr: 'Left stick' },
+  { label: 'Right stick', what: 'Look around — with Do a Barrel Roll on, roll and pitch while gliding', xr: 'Right stick: turn' },
 ];
 
 /** Below this a stick is resting, whatever it reports. Sticks drift. */

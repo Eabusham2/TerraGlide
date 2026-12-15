@@ -3060,6 +3060,27 @@ console.log('\nThe body you can see');
     ok('the head always faces where you look', worst > 0.99, `worst alignment ${worst.toFixed(3)}`);
   }
 
+  // A barrel roll rolls the figure about the way it is flying. It used to turn
+  // the body about the model's own Z, which is a roll standing up and a flat
+  // spin lying in a glide: the camera rolled and the figure pirouetted.
+  {
+    const player = makePlayer({ mode: 'glide', onGround: false, elytraDeployed: true, horizontalSpeed: 30 });
+    avatar.bodyYaw = 0;
+    avatar.rollSource = () => 0.6;
+    settle(player);
+    const along = worldDir(avatar.body, new THREE.Vector3(0, 1, 0)).dot(lookVector(0, 0));
+    const right = worldDir(avatar.body, new THREE.Vector3(1, 0, 0));
+    ok(`rolled in a glide, the body still lies along the flight path  (${along.toFixed(3)})`, along > 0.99);
+    ok(`and a right roll puts the right side down  (${right.y.toFixed(2)})`, near(right.y, -Math.sin(0.6), 0.02));
+    // Over the top of a loop the bearing reads half a turn round; the body
+    // goes there at once rather than swinging through a turn you never made.
+    player.yaw = Math.PI;
+    avatar.update(player, 1 / 60);
+    ok('and it follows a loop over the top without swinging round', avatar.bodyYaw === Math.PI);
+    avatar.rollSource = null;
+    settle(makePlayer());
+  }
+
   // First person draws the whole body and puts the camera where the eyes are,
   // which is in front of the spine. That lean is what keeps the chest out of
   // your face; get it wrong and glancing down is a wall of jacket.
@@ -6234,6 +6255,187 @@ console.log('\nRolling is something you fly, not a button you press');
     turnIn2s(Math.PI / 6) > 20 && turnIn2s(Math.PI / 6) < 70);
   ok(`and upside down does not spin you  (${turnIn2s(Math.PI).toFixed(0)}\u00b0)`,
     Math.abs(turnIn2s(Math.PI)) < 1);
+}
+
+// ---------------------------------------------------------------------------
+console.log('\nDo a Barrel Roll: flown about your own axes, and off unless you ask');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { CameraRig } = await import('../src/camera/cameraRig.js');
+  const { settings, DEFAULT_SETTINGS, settingValue } = await import('../src/core/settings.js');
+  const camera = new THREE.PerspectiveCamera(78, 1.6, 0.15, 1000);
+  const rig = new CameraRig(camera);
+  const deg = (r) => `${((r * 180) / Math.PI).toFixed(0)}°`;
+  const gliding = (over = {}) => ({
+    yaw: 0, pitch: 0, roll: 0, mode: 'glide', eyeHeight: 1.6, height: 1.8,
+    renderPosition: new THREE.Vector3(), horizontalSpeed: 30, elytraDeployed: true, onGround: false,
+    ...over,
+  });
+  const look = (p) => new THREE.Vector3(
+    Math.cos(p.pitch) * Math.sin(p.yaw), Math.sin(p.pitch), -Math.cos(p.pitch) * Math.cos(p.yaw));
+  // Each case starts level, with nothing still to hand over from the last.
+  const fresh = (p) => {
+    rig.roll = 0;
+    rig.pendingPitch = 0;
+    rig.pendingRoll = 0;
+    return p;
+  };
+  const run = (p, seconds, input = {}) => {
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) rig.update(p, 1 / 60, null, input);
+  };
+  const was = settings.get('barrelRoll');
+
+  // Off by default, and off for everyone who had a save before it existed.
+  ok('it is off by default', DEFAULT_SETTINGS.barrelRoll === false);
+  ok('a save from before it existed reads as off', settingValue('barrelRoll', undefined) === undefined);
+  ok('and only a real yes turns it on', settingValue('barrelRoll', 1) === undefined && settingValue('barrelRoll', 'true') === undefined);
+  const settingsSrc = readFileSync(new URL('../src/core/settings.js', import.meta.url), 'utf8');
+  const upgrades = settingsSrc.slice(settingsSrc.indexOf('DEFAULTS_UPGRADES'));
+  ok('no defaults upgrade turns it on behind your back', !/barrelRoll/.test(upgrades));
+  const panel = readFileSync(new URL('../src/ui/settingsPanel.js', import.meta.url), 'utf8');
+  ok('it is a toggle under Controls', /key: 'barrelRoll', label: 'Do a Barrel Roll flight', type: 'toggle'/.test(panel)
+    && panel.indexOf("key: 'barrelRoll'") > panel.indexOf("id: 'controls'")
+    && panel.indexOf("key: 'barrelRoll'") < panel.indexOf("id: 'player'"));
+
+  // Off: Minecraft's own elytra. The mouse looks, the strafe keys do nothing
+  // to the wings, and the horizon stays level.
+  settings.set('barrelRoll', false);
+  {
+    const p = fresh(gliding());
+    rig.applyLook(p, 0.3, -0.2);
+    ok('off, the mouse turns and pitches the way it always has', near(p.yaw, 0.3, 1e-9) && near(p.pitch, 0.2, 1e-9));
+    run(p, 1, { right: true });
+    ok(`off, holding a strafe key in a glide rolls nothing  (${deg(rig.roll)})`, rig.roll === 0);
+    ok('and turns nothing', near(p.yaw, 0.3, 1e-9));
+    rig.roll = 1;
+    run(p, 3);
+    ok(`off, a roll left over comes back level  (${deg(rig.roll)})`, rig.roll === 0);
+  }
+
+  settings.set('barrelRoll', true);
+  // Mouse left and right is roll, about the way you point.
+  {
+    const p = fresh(gliding());
+    rig.applyLook(p, 0.5, 0);
+    run(p, 1);
+    ok(`on, the mouse to the right rolls you right  (${deg(rig.roll)})`, near(rig.roll, 0.5, 1e-6));
+    ok('and does not turn the nose', near(p.yaw, 0, 1e-6) && near(p.pitch, 0, 1e-6));
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    ok(`the view rolls with you, right wing down  (right side ${right.y.toFixed(2)})`, near(right.y, -Math.sin(0.5), 1e-3));
+    ok('and the flight model gets the same bank', p.roll === rig.roll);
+  }
+  // It arrives smoothly, all of it.
+  {
+    const p = fresh(gliding());
+    rig.applyLook(p, 0.4, 0);
+    rig.update(p, 1 / 60, null, {});
+    const first = rig.roll;
+    ok(`a flick is a quick roll, not a jump  (${((first / 0.4) * 100).toFixed(0)}% in the first frame)`, first > 0.04 && first < 0.4 * 0.5);
+    run(p, 0.5);
+    ok(`and all of it lands  (${deg(rig.roll)} of ${deg(0.4)})`, near(rig.roll, 0.4, 1e-3));
+  }
+  // Up and down is pitch about your own wings: rolled on your side, pulling
+  // up is a hard turn, not a climb.
+  {
+    const p = fresh(gliding());
+    rig.steerBarrel(p, 0, 0, Math.PI / 2);
+    rig.applyLook(p, 0, -0.4);
+    run(p, 1);
+    ok(`on your right side, pulling up turns you right  (${deg(p.yaw)})`, near(p.yaw, 0.4, 1e-3));
+    ok(`and does not climb  (${deg(p.pitch)})`, near(p.pitch, 0, 1e-3));
+    ok('and the bank stays where you put it', near(rig.roll, Math.PI / 2, 1e-3));
+  }
+  // Level, the mouse up is a climb, and nothing stops it at the top.
+  {
+    const p = fresh(gliding());
+    let inverted = false;
+    let worst = 0;
+    const steps = 80;
+    for (let i = 0; i < steps; i++) {
+      const before = look(p);
+      rig.steerBarrel(p, (Math.PI * 2) / steps, 0, 0);
+      // Each step moves the nose by exactly the step, over the top as well:
+      // no wall, no flip, no lurch.
+      worst = Math.max(worst, Math.abs(before.angleTo(look(p)) - (Math.PI * 2) / steps));
+      if (Math.abs(Math.abs(rig.roll) - Math.PI) < 1e-6 && Math.abs(p.pitch) < 0.2) inverted = true;
+    }
+    ok('a loop goes over the top and through inverted', inverted);
+    ok(`and every step of it moves the nose the same  (worst error ${worst.toExponential(1)} rad)`, worst < 1e-6);
+    ok(`and it ends where it started  (${look(p).angleTo(new THREE.Vector3(0, 0, -1)).toExponential(1)} rad off)`,
+      look(p).angleTo(new THREE.Vector3(0, 0, -1)) < 1e-6 && Math.abs(Math.sin(rig.roll)) < 1e-6
+      && Math.cos(rig.roll) > 0);
+  }
+  // The strafe keys are the rudder: a gentle yaw, and no roll.
+  {
+    const p = fresh(gliding());
+    run(p, 1, { right: true });
+    ok(`on, holding right yaws you right  (${deg(p.yaw)} a second)`, p.yaw > 0.9 && p.yaw < 1.5);
+    ok('and rolls nothing', near(rig.roll, 0, 1e-9));
+    const q = new THREE.Quaternion();
+    const p2 = fresh(gliding());
+    run(p2, 0.5, { axisX: -0.5 });
+    ok(`a stick yaws as far as it is pushed  (${deg(p2.yaw)})`, near(p2.yaw, -0.25 * 1.2, 0.01));
+    ok('and the first-person camera is exactly your attitude',
+      camera.quaternion.angleTo(rig.attitude(p2, q)) < 1e-6);
+  }
+  // Land, stow the wings or go into the water and you come back level, the
+  // short way round, and the look goes back inside the ordinary limit.
+  {
+    const p = fresh(gliding());
+    rig.steerBarrel(p, Math.PI / 2, 0, 2.6);
+    p.mode = 'walk';
+    p.onGround = true;
+    run(p, 2);
+    ok(`landing brings you back level  (${deg(rig.roll)})`, rig.roll === 0);
+    ok('and the look back inside the limit', Math.abs(p.pitch) < Math.PI / 2 - 0.01);
+    const yawBefore = p.yaw;
+    rig.applyLook(p, 0.2, 0);
+    ok('and the mouse looks again rather than rolls', near(rig.roll, 0, 1e-9) && near(p.yaw - yawBefore, 0.2, 1e-9));
+  }
+  // Only the wings. Creative flight, the freecam and a headset are as they were.
+  {
+    const p = fresh(gliding({ mode: 'fly' }));
+    rig.applyLook(p, 0.3, 0);
+    ok('creative flight is not the mod', near(p.yaw, 0.3, 1e-9) && rig.pendingRoll === 0);
+    const a = gliding();
+    rig.autopilot = true;
+    rig.applyLook(a, 0.3, 0);
+    ok('nor is auto-travel, which flies a level glide for you', near(a.yaw, 0.3, 1e-9) && rig.pendingRoll === 0);
+    rig.autopilot = false;
+    const g = gliding();
+    rig.forceFirst = true;
+    rig.applyLook(g, 0.3, 0);
+    ok('in a headset the head is the camera: the mouse does not roll', near(g.yaw, 0.3, 1e-9));
+    run(g, 0.3, { axisX: 1 });
+    ok(`and the left stick banks the wings instead  (${deg(rig.roll)})`, rig.roll > 0.5);
+    rig.forceFirst = false;
+    settings.set('barrelRoll', false);
+    rig.forceFirst = true;
+    rig.roll = 0;
+    run(g, 0.3, { axisX: 1 });
+    ok('and with the setting off, not even that', rig.roll === 0);
+    rig.forceFirst = false;
+    settings.set('barrelRoll', true);
+  }
+  // Third person: the camera sits over your back with your own up, so a roll
+  // turns the world and leaves you put in the frame.
+  {
+    const save = settings.get('perspective');
+    settings.set('perspective', 'third');
+    const p = fresh(gliding());
+    rig.steerBarrel(p, 0, 0, Math.PI);
+    camera.position.set(0, 1.6 - 2, 4.7);
+    run(p, 2);
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const yourUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.attitude(p, new THREE.Quaternion()));
+    ok(`upside down in third person, the camera keeps your up  (${camUp.dot(yourUp).toFixed(3)})`, camUp.dot(yourUp) > 0.95);
+    ok('and stays over your back', camera.position.y < 1.6);
+    settings.set('perspective', save);
+  }
+  // The help card and the controller card say what the keys do now.
+  const help = readFileSync(new URL('../src/ui/help.js', import.meta.url), 'utf8');
+  ok('the help card says the strafe keys yaw with it on', /Yaw while gliding, with Do a Barrel Roll on/.test(help));
+  settings.set('barrelRoll', was);
 }
 
 // ---------------------------------------------------------------------------

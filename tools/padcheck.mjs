@@ -210,29 +210,32 @@ try {
   await p.evaluate(() => window.__press(2, 0));
   const wings = await until(p, () => window.terraglide.player.elytraDeployed, null, { timeout: 3000 }).then(() => true, () => false);
   ok('X opens the wings in the air', wings);
+  // Rolling is Do a Barrel Roll, off by default: turned on here, the right
+  // stick rolls in a glide the way the mouse does (camera/cameraRig.js).
   // Half a push, held until the bank passes 0.4 rad, read the frame it does.
   // Held, a roll goes on round, and a frame on a slow machine can be a
   // second and a half long (MAX_FRAME_S): at a full push one frame carried
-  // it past half a turn, where it reads as the other way round. Half a push
-  // turns at most 2.6 rad in a frame.
+  // it past half a turn, where it reads as the other way round.
   await p.evaluate(() => {
     const g = window.terraglide;
+    g.settings.set('barrelRoll', true);
     window.__rolls = [];
     window.__render = g.renderer.render;
     g.renderer.render = (...args) => {
       window.__rolls.push(g.rig.roll);
       return window.__render(...args);
     };
-    window.__pad.axes[0] = 0.5;
+    window.__pad.axes[2] = 0.5;
   });
   await until(p, () => window.__rolls.some((r) => Math.abs(r) > 0.4), null, { timeout: 15000 }).catch(() => {});
   const rolls = await p.evaluate(() => {
-    window.__pad.axes[0] = 0;
+    window.__pad.axes[2] = 0;
     window.terraglide.renderer.render = window.__render;
+    window.terraglide.settings.set('barrelRoll', false);
     return window.__rolls;
   });
   const roll = rolls.find((r) => Math.abs(r) > 0.4) ?? 0;
-  ok(`and the left stick banks them  (roll ${roll.toFixed(2)})`, roll > 0.4);
+  ok(`and with Do a Barrel Roll on, the right stick rolls them  (roll ${roll.toFixed(2)})`, roll > 0.4);
 
   // The triggers: a rocket, and a shake for it.
   const fired0 = await p.evaluate(() => window.terraglide.player.rocketsFired);
