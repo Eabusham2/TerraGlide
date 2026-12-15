@@ -4,6 +4,7 @@ import { sampleImageryAt } from './imagerySample.js';
 import { settings } from '../core/settings.js';
 import { latToNormY, lonToNormX, normXToLon, normYToLat, tileKey } from '../geo/mercator.js';
 import { overpass } from './overpass.js';
+import { bendShader } from './shaders.js';
 
 /**
  * Buildings.
@@ -175,7 +176,7 @@ function pushQuad(positions, normals, colors, a, b, c, d, colour) {
 }
 
 export class Buildings {
-  constructor({ scene, frame, terrain }) {
+  constructor({ scene, frame, terrain, shared = null }) {
     this.frame = frame;
     this.terrain = terrain;
     this.group = new THREE.Group();
@@ -186,6 +187,9 @@ export class Buildings {
       vertexColors: true,
       side: THREE.DoubleSide,
     });
+    // Curved with the ground under them, like everything else. See bendShader.
+    this.material.onBeforeCompile = (shader) => bendShader(shader, shared);
+    this.material.customProgramCacheKey = () => 'buildings-bent';
 
     this.tiles = new Map();
     this.stats = { tiles: 0, buildings: 0, failed: 0 };

@@ -294,7 +294,9 @@ export class Sky {
     shared.uFogEnabled.value = settings.get('fog') ? 1 : 0;
 
     const renderDistance = settings.get('renderDistanceKm') * 1000;
-    shared.uFogDensity.value = 1 / Math.max(2000, renderDistance * 0.92);
+    // Thicker on the higher tiers, whose far edge is so distant that density
+    // set by the edge alone leaves the air nearly clear. See preset().haze.
+    shared.uFogDensity.value = (settings.preset().haze ?? 1) / Math.max(2000, renderDistance * 0.92);
 
     // The stars come out once the sun is well down and the cloud lets them.
     this.frame = skyFrame(BODY, this.date, lat, lon);
@@ -429,7 +431,7 @@ export class Sky {
     // the near one.
     shared.uFogEnabled.value = world.fog > 0 && settings.get('fog') ? 1 : 0;
     const renderDistance = settings.get('renderDistanceKm') * 1000;
-    shared.uFogDensity.value = world.fog > 0 ? 1 / Math.max(2000, renderDistance * world.fog) : 0;
+    shared.uFogDensity.value = world.fog > 0 ? (settings.preset().haze ?? 1) / Math.max(2000, renderDistance * world.fog) : 0;
     shared.uScatterColor.value.copy(world.glow[0]);
     shared.uScatterStrength.value = world.glow[1] * smoothstep(-8, 2, alt);
 

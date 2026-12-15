@@ -13012,6 +13012,72 @@ console.log('\nthe height queue holds only what is still wanted');
   ok('and no request searches the queue', !/this\.queue\.includes\(/.test(elevationSrc));
 }
 
+console.log('\nthe whole world bends with the planet, not only the ground');
+{
+  // The ground, the sea floor and the edge wall have bent by d^2/2R from the
+  // camera since the start. The scanned city, the surveyed buildings, the cloud
+  // deck and the waypoint beams stood on a flat plate on top of it: twenty
+  // kilometres out, the scan sat thirty metres proud of the land under it.
+  const { bendShader, curvatureDrop, BEND_PARS_GLSL } = await import('../src/world/shaders.js');
+  const { WORLD_RADIUS } = await import('../src/geo/mercator.js');
+  const near = curvatureDrop(1000);
+  const far = curvatureDrop(20000);
+  ok(`a kilometre off the drop is centimetres  (${(near * 100).toFixed(1)} cm)`, near > 0.05 && near < 0.1);
+  ok(`twenty kilometres off it is tens of metres  (${far.toFixed(1)} m)`, far > 30 && far < 32);
+  ok('and under your own feet it is nothing', curvatureDrop(0) === 0);
+  ok('the drop is the same one the terrain shader uses',
+    Math.abs(curvatureDrop(5000) - (5000 * 5000) / (2 * WORLD_RADIUS)) < 1e-9);
+  ok('and a shared curvature switch reaches it',
+    curvatureDrop(5000, { uCurvature: { value: 0 }, uEarthRadius: { value: WORLD_RADIUS } }) === 0);
+
+  const shared = { uEarthRadius: { value: WORLD_RADIUS }, uCurvature: { value: 1 } };
+  const shader = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n#include <logdepthbuf_vertex>\n}' };
+  bendShader(shader, shared);
+  ok('a built-in material is bent after three.js places the vertex',
+    /#include <project_vertex>[\s\S]*bendDrop[\s\S]*gl_Position = projectionMatrix \* mvPosition;[\s\S]*#include <logdepthbuf_vertex>/.test(shader.vertexShader));
+  ok('along the world vertical, in view space', /mvPosition\.xyz -= bendDrop \* viewMatrix\[1\]\.xyz;/.test(shader.vertexShader));
+  ok('reading the same uniforms the ground reads',
+    shader.uniforms.uEarthRadius === shared.uEarthRadius && shader.uniforms.uCurvature === shared.uCurvature
+    && shader.vertexShader.startsWith(BEND_PARS_GLSL));
+  const plain = { uniforms: {}, vertexShader: 'void main() { gl_Position = vec4(0.0); }' };
+  bendShader(plain, shared);
+  ok('and a shader with nothing to bend is left alone', !plain.uniforms.uCurvature && !/bend/.test(plain.vertexShader));
+
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  ok('the scanned city bends', /bendShader\(shader, shared\)/.test(src('world/tiles3d.js')));
+  ok('the surveyed buildings bend', /onBeforeCompile = \(shader\) => bendShader\(shader, shared\)/.test(src('world/buildings.js'))
+    && /new Buildings\(\{[^}]*shared: this\.shared/.test(src('game.js')));
+  const weather = src('world/weather.js');
+  ok('the cloud deck bends', /world\.y -= uCurvature \* dot\(fromCamera, fromCamera\) \/ \(2\.0 \* uEarthRadius\)/.test(weather));
+  ok('and has the rows to bend with', /new THREE\.PlaneGeometry\(DECK_SIZE, DECK_SIZE, DECK_SEGMENTS, DECK_SEGMENTS\)/.test(weather)
+    && Number(/const DECK_SEGMENTS = (\d+)/.exec(weather)?.[1]) >= 32);
+  ok('a waypoint beam stands on the ground where it is drawn', /heightAt\(x, z\) - curvatureDrop\(flat/.test(src('world/beacons.js')));
+}
+
+console.log('\nthe higher tiers have more air in front of the far hills');
+{
+  const { GRAPHICS_PRESETS } = await import('../src/core/settings.js');
+  const { low, medium, high, ultra } = GRAPHICS_PRESETS;
+  ok('Low and Medium keep the haze they had', low.haze === 1 && medium.haze === 1);
+  ok(`High is hazier  (${high.haze}x)`, high.haze > 1);
+  ok(`and Ultra hazier still  (${ultra.haze}x)`, ultra.haze > high.haze);
+  // What a ridge at a third of the render distance looks like at sea level,
+  // with the shader's own fade: 1 - exp(-(d * density)^2).
+  const fade = (tier, share) => {
+    const far = tier.applies.renderDistanceKm * 1000;
+    const density = tier.haze / Math.max(2000, far * 0.92);
+    return 1 - Math.exp(-((far * share * density) ** 2));
+  };
+  for (const [name, tier] of Object.entries({ low, medium, high, ultra })) {
+    ok(`${name} still hides its own edge  (${(fade(tier, 1) * 100).toFixed(0)}% at the edge)`, fade(tier, 1) > 0.69);
+  }
+  ok(`Ultra's middle distance is no longer clear air  (${(fade(ultra, 0.4) * 100).toFixed(0)}% at 40% of the way out)`,
+    fade(ultra, 0.4) > 0.3);
+  ok('High never hazes out its near ground', fade(high, 0.1) < 0.05);
+  const sky = readFileSync(new URL('../src/world/sky.js', import.meta.url), 'utf8');
+  ok('both skies read the tier\'s haze', (sky.match(/settings\.preset\(\)\.haze/g) ?? []).length === 2);
+}
+
 console.log('\nevery module still parses');
 {
   /*

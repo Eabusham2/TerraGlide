@@ -766,6 +766,68 @@ export function createTerrainMaterial(shared) {
   });
 }
 
+/**
+ * The planet's curve, for anything drawn with one of three.js's own materials.
+ *
+ * The ground has bent away from you by d^2/2R since the start (TERRAIN_VERT),
+ * and so have the sea floor, the edge wall and other players. The rest of the
+ * world did not: the scanned city, the surveyed buildings and the cloud deck
+ * stood on a flat plate while the land under them curved off. From the street
+ * that is nothing — a kilometre away the drop is eight centimetres — but from a
+ * few thousand metres up, with the city twenty kilometres out, the scan stood
+ * thirty metres proud of ground that had sunk beneath it, and the horizon read
+ * as a table top with a curved cloth over half of it.
+ *
+ * This is the same drop, the same radius and the same uniforms, applied after
+ * three.js has placed the vertex: measured from the camera, so where you are
+ * nothing moves, and it only shows where there is distance for it to show.
+ * Pushed down along the world's vertical, which in view space is the view
+ * matrix's second column, so it costs one multiply-add on top of the drop.
+ *
+ * Raycasts read the geometry unbent, and that is sound for the same reason it
+ * is for the terrain: what a walker or a lander tests against is within a few
+ * hundred metres, where the bend is under a centimetre.
+ */
+export const BEND_PARS_GLSL = /* glsl */ `
+uniform float uEarthRadius;
+uniform float uCurvature;
+`;
+
+const BEND_PROJECT_GLSL = /* glsl */ `#include <project_vertex>
+  {
+    vec4 bendWorld = vec4(transformed, 1.0);
+    #ifdef USE_BATCHING
+      bendWorld = batchingMatrix * bendWorld;
+    #endif
+    #ifdef USE_INSTANCING
+      bendWorld = instanceMatrix * bendWorld;
+    #endif
+    bendWorld = modelMatrix * bendWorld;
+    vec2 bendOffset = bendWorld.xz - cameraPosition.xz;
+    float bendDrop = uCurvature * dot(bendOffset, bendOffset) / (2.0 * uEarthRadius);
+    mvPosition.xyz -= bendDrop * viewMatrix[1].xyz;
+    gl_Position = projectionMatrix * mvPosition;
+  }`;
+
+/**
+ * Bend a built-in material's shader with the planet. Call from onBeforeCompile
+ * with the shared uniforms; it is a no-op on a shader with no project_vertex.
+ */
+export function bendShader(shader, shared) {
+  if (!shader.vertexShader.includes('#include <project_vertex>')) return;
+  shader.uniforms.uEarthRadius = shared?.uEarthRadius ?? { value: WORLD_RADIUS };
+  shader.uniforms.uCurvature = shared?.uCurvature ?? { value: 1 };
+  shader.vertexShader = `${BEND_PARS_GLSL}\n${shader.vertexShader}`
+    .replace('#include <project_vertex>', BEND_PROJECT_GLSL);
+}
+
+/** The same drop on the CPU, for things placed rather than shaded. */
+export function curvatureDrop(distance, shared = null) {
+  const curvature = shared?.uCurvature?.value ?? 1;
+  const radius = shared?.uEarthRadius?.value ?? WORLD_RADIUS;
+  return (curvature * distance * distance) / (2 * radius);
+}
+
 /** The sea's sky share with Realistic water on and off. See uSeaSkyShare. */
 export const SEA_SKY_SHARE = Object.freeze({ on: 0.6, off: 0.85 });
 

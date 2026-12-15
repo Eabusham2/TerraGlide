@@ -1,6 +1,8 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp } from '../core/math.js';
 import { settings } from '../core/settings.js';
+import { BEND_PARS_GLSL } from './shaders.js';
+import { WORLD_RADIUS } from '../geo/mercator.js';
 
 /**
  * What the weather looks like: a cloud deck overhead and precipitation around
@@ -15,6 +17,7 @@ import { settings } from '../core/settings.js';
 
 const DECK_HEIGHT = 2100;
 const DECK_SIZE = 60000;
+const DECK_SEGMENTS = 64;
 const DROPS = 1800;
 const BOX = 34;
 
@@ -29,6 +32,7 @@ const BOX = 34;
 const CLOUD_VERT = `
 #include <common>
 #include <logdepthbuf_pars_vertex>
+${BEND_PARS_GLSL}
 
 varying vec2 vUv;
 varying vec3 vWorld;
@@ -36,6 +40,11 @@ void main() {
   vUv = uv;
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
+  // The deck is a layer of the air, so it curves with the planet like the
+  // ground under it: flat overhead, falling away towards the horizon. Above it
+  // at altitude, a flat sheet over curved land reads as a lid.
+  vec2 fromCamera = world.xz - cameraPosition.xz;
+  world.y -= uCurvature * dot(fromCamera, fromCamera) / (2.0 * uEarthRadius);
   gl_Position = projectionMatrix * viewMatrix * world;
   #include <logdepthbuf_vertex>
 }`;
@@ -124,9 +133,13 @@ export class Weather {
         uSunColor: { value: new THREE.Color(1, 1, 1) },
         uAmbient: { value: new THREE.Color(0.4, 0.44, 0.5) },
         uCameraPos: { value: new THREE.Vector3() },
+        uEarthRadius: shared?.uEarthRadius ?? { value: WORLD_RADIUS },
+        uCurvature: shared?.uCurvature ?? { value: 1 },
       },
     });
-    this.deck = new THREE.Mesh(new THREE.PlaneGeometry(DECK_SIZE, DECK_SIZE), this.cloudMaterial);
+    // Enough rows for the curve to be a curve: about a kilometre each, where
+    // the sheet used to be two triangles.
+    this.deck = new THREE.Mesh(new THREE.PlaneGeometry(DECK_SIZE, DECK_SIZE, DECK_SEGMENTS, DECK_SEGMENTS), this.cloudMaterial);
     this.deck.rotation.x = -Math.PI / 2;
     this.deck.frustumCulled = false;
     this.deck.renderOrder = -900;

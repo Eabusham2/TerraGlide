@@ -247,7 +247,7 @@ export class Game {
     this.weather = new Weather(this.scene, this.shared);
     /** Real photogrammetry, loaded on demand — see loadWorld3D(). */
     this.tiles3d = null;
-    this.buildings = new Buildings({ scene: this.scene, frame: this.frame, terrain: this.terrain });
+    this.buildings = new Buildings({ scene: this.scene, frame: this.frame, terrain: this.terrain, shared: this.shared });
     // Where the woods are, from the same survey the buildings come from and
     // through the same Overpass queue. It draws nothing; it hands the ground
     // shader a mask so a forest reads as canopy instead of as green paint.

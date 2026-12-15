@@ -407,6 +407,24 @@ export const GRAPHICS_PRESETS = {
     maxDrawnTiles: 520,
     maxConcurrentRequests: 12,
     textureCacheSize: 320,
+    /**
+     * How thick the distance haze is, against the render distance.
+     *
+     * The haze was set by how far you can see and nothing else: its density is
+     * one over the render distance, so it always swallows the edge and never
+     * much more. That is right for Low and Medium, where the edge is close and
+     * the haze has work to do hiding it. On High and Ultra the edge is 24 and
+     * 64 km out, and the same rule left the air almost perfectly clear for
+     * most of that — at Ultra, a ridge thirty kilometres away was barely a
+     * fifth faded. Clear air is one of the things that makes a real place
+     * read as a model: distance is judged by how much air is in front of a
+     * thing, and with none the eye takes the far hills to be small and near.
+     *
+     * So the higher tiers get more air than the edge alone asks for. It is a
+     * multiplier on the density, so it still thins with height, still turns
+     * warm towards the sun, and still costs nothing.
+     */
+    haze: 1,
     /*
       Low gives up world, not picture.
 
@@ -461,6 +479,7 @@ export const GRAPHICS_PRESETS = {
     maxDrawnTiles: 760,
     maxConcurrentRequests: 18,
     textureCacheSize: 560,
+    haze: 1,
     anisotropy: 16,
     pixelRatioCap: 2,
     applies: {
@@ -483,6 +502,7 @@ export const GRAPHICS_PRESETS = {
     maxDrawnTiles: 1800,
     maxConcurrentRequests: 26,
     textureCacheSize: 900,
+    haze: 1.35,
     anisotropy: 16,
     applies: {
       renderDistanceKm: 24,
@@ -516,6 +536,7 @@ export const GRAPHICS_PRESETS = {
     maxDrawnTiles: 3000,
     maxConcurrentRequests: 34,
     textureCacheSize: 1400,
+    haze: 1.7,
     anisotropy: 16,
     pixelRatioCap: 3,
     applies: {

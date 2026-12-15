@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { bearing, haversine } from '../geo/mercator.js';
+import { curvatureDrop } from './shaders.js';
 
 /**
  * A beam of light standing on every waypoint, and a label saying what it is.
@@ -251,8 +252,11 @@ export class Beacons {
         this.beams.set(waypoint.id, beam);
       }
 
-      // On the ground under it, not at the height it was dropped from.
-      const ground = this.terrain.heightAt(x, z);
+      // On the ground under it, not at the height it was dropped from — and
+      // where that ground is drawn, which is bent down with the planet. A beam
+      // a hundred kilometres off otherwise stood its foot nearly a kilometre
+      // above the land it marks.
+      const ground = this.terrain.heightAt(x, z) - curvatureDrop(flat, this.shared);
       // Wide enough to still be a beam at this distance. A fixed width lands
       // inside one pixel from ten kilometres off and vanishes.
       const distance = Math.hypot(flat, camera.position.y - ground);

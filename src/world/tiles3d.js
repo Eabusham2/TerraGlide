@@ -3,6 +3,7 @@ import { GLTFLoader } from '../../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../../vendor/three/loaders/DRACOLoader.js';
 import { DRACO_BASE } from '../core/paths.js';
 import { settings } from '../core/settings.js';
+import { bendShader } from './shaders.js';
 import { boundingSphereOf, ecefToLocalMatrix, screenSpaceError } from '../geo/ecef.js';
 
 /**
@@ -1489,6 +1490,8 @@ export class Tiles3D {
       shader.uniforms.uSunColor = shared.uSunColor;
       shader.uniforms.uNight = shared.uNight;
       Object.assign(shader.uniforms, this.water.uniforms);
+      // Curved with the ground under it. See bendShader.
+      bendShader(shader, shared);
       shader.vertexShader = `varying vec3 vTgWorld;\n${shader.vertexShader}`.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n  vTgWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
