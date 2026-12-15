@@ -20,7 +20,7 @@ export const ROWS = [
   ['Open or stow the wings \u2014 works any time you are off the ground', ['wings']],
   ['Random teleport', ['rtp']],
   ['World map', ['worldMap']],
-  ['Drop a waypoint', ['waypoint']],
+  ['Drop a waypoint \u2014 press twice quickly to remove the one you look at, point at on the map, or stand within 250 ft of', ['waypoint']],
   ['Copy coordinates', ['copyCoords']],
   ['Minimap zoom', ['minimapZoomOut', 'minimapZoomIn']],
   ['Freecam \u2014 the wheel changes its speed', ['freecam']],

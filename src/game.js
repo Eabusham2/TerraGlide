@@ -56,7 +56,7 @@ import { Minimap } from './ui/minimap.js';
 import { SettingsPanel, watchLocalAuto } from './ui/settingsPanel.js';
 import { TouchControls } from './ui/touch.js';
 import { trail } from './ui/trail.js';
-import { waypoints } from './ui/waypoints.js';
+import { WaypointKey, waypoints } from './ui/waypoints.js';
 import { WorldMap } from './ui/worldmap.js';
 import { BOOT, ONLINE, takeRelaunchReason } from './core/boot.js';
 import { BODIES, BODY, ON_EARTH } from './geo/bodies.js';
@@ -241,6 +241,9 @@ export class Game {
       terrain: this.terrain,
       frame: this.frame,
     });
+    // The waypoint key: a press drops one, a double press removes one. See
+    // pressWaypoint and ui/waypoints.js.
+    this.waypointKey = new WaypointKey(waypoints);
     this.weather = new Weather(this.scene, this.shared);
     /** Real photogrammetry, loaded on demand — see loadWorld3D(). */
     this.tiles3d = null;
@@ -2520,11 +2523,9 @@ export class Game {
       case 'worldMap':
         this.worldmap.toggle({ lat: player.lat, lon: player.lon, heading: player.yaw });
         break;
-      case 'waypoint': {
-        const waypoint = waypoints.add(player.lat, player.lon, '', player.position.y);
-        this.toast(`${waypoint.name} saved`);
+      case 'waypoint':
+        this.pressWaypoint();
         break;
-      }
       case 'copyCoords':
         this.copyCoords();
         break;
@@ -2782,6 +2783,33 @@ export class Game {
     }
     player.toggleElytra(true);
     this.toast('Wings out');
+  }
+
+  /**
+   * The waypoint key, the HUD's Waypoint button, d-pad down and Left Y in VR.
+   *
+   * One press drops a waypoint where you are. A double press removes one: with
+   * the world map open, the one under the pointer; otherwise the one whose beam
+   * you are looking at; failing either, the nearest one you are standing within
+   * 250 ft of. The first press of the double has already dropped a waypoint;
+   * WaypointKey takes that back before choosing.
+   */
+  pressWaypoint(now = performance.now()) {
+    const player = this.player;
+    const result = this.waypointKey.press({
+      now,
+      lat: player.lat,
+      lon: player.lon,
+      altitude: player.position.y,
+      hovered: () => (this.worldmap.open ? this.worldmap.hoveredWaypointId() : null),
+      aimed: () => (this.worldmap.open ? null : this.beacons.aimedAt(this.camera)),
+    });
+    if (result.kind === 'saved') this.toast(`${result.waypoint.name} saved`);
+    else if (result.kind === 'removed') this.toast(`${result.waypoint.name} removed`);
+    else {
+      const reach = settings.get('units') === 'imperial' ? '250 ft' : '76 m';
+      this.toast(`No waypoint to remove \u2014 look at one, point at one on the map, or stand within ${reach} of one`, 'warn');
+    }
   }
 
   async copyCoords() {

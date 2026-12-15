@@ -84,7 +84,7 @@ crouches and dives, **X** opens or stows the wings, **Y** surges, **RT** fires
 a rocket or swings the sword in hand, **LT** fires a rocket, the bumpers step
 through the hotbar, pressing the left stick sprints (until you stop) and the
 right stick changes perspective, the d-pad opens the world map (up), drops a
-waypoint (down) and zooms the minimap (left and right), **Start** is the menu
+waypoint (down, twice to remove one) and zooms the minimap (left and right), **Start** is the menu
 and **Back** the controls card. In any panel the d-pad moves between its
 buttons, **A** presses and **B** backs out — and a button pressed on a panel
 does nothing in the game until you let go of it. It shakes for a hit and a
@@ -96,7 +96,7 @@ browser with a PC headset, a **VR** button appears on the toolbar. Inside, you
 look with your head and the wings take you where you look; the left hand's
 stick walks and banks, the right turns you thirty degrees a push, the right
 trigger fires a rocket (or swings the sword) and the left one fires a rocket,
-**A** jumps, **B** the wings, **X** surges, **Y** drops a waypoint, the left
+**A** jumps, **B** the wings, **X** surges, **Y** drops a waypoint (twice removes one), the left
 grip crouches and dives, and the right grip and right stick press step through
 the hotbar. A small panel below your view shows speed, height, hearts and the
 rocket in hand. It is first person whatever the view setting says: on foot you
@@ -118,7 +118,7 @@ Leave with the headset's own exit, or the **VR** button again on a desktop.
 | `V` | speed mode — everything at 2x for a while, then a cooldown |
 | `R` | random teleport |
 | `G` | world map · `M` minimap on/off · `=` / `-` minimap zoom |
-| `B` | drop a waypoint · `P` copy coordinates |
+| `B` | drop a waypoint — press twice quickly to remove the one you look at, point at on the map, or stand within 250 ft of · `P` copy coordinates |
 | `F` | open or stow the wings — no double-jump timing needed |
 | `Q` | freecam · `F5` perspective (first / third / second) · `[` / `]` shrink / grow |
 | `L` | swap mouse mode · `F1` hide HUD · `F2` controls · `F3` debug · `F4` copy diagnostics · `Esc` settings |

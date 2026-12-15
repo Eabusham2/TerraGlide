@@ -44,6 +44,8 @@ export class WorldMap {
     this.player = { lat: 0, lon: 0, heading: 0 };
     this.dragging = false;
     this.draggingWaypoint = null;
+    /** Where the pointer last was over the canvas, or null once it left. */
+    this.pointer = null;
     this.dirty = true;
     this.onTeleport = null;
     this.onRandomTeleport = null;
@@ -208,8 +210,14 @@ export class WorldMap {
     // Which one the pointer is over, so the cursor says it can be picked up
     // before you try.
     canvas.addEventListener('mousemove', (event) => {
+      // Kept for the waypoint key, which removes the one under the pointer
+      // on a double press. See hoveredWaypointId.
+      this.pointer = { clientX: event.clientX, clientY: event.clientY };
       if (this.dragging || this.draggingWaypoint) return;
       canvas.classList.toggle('over-waypoint', !!this.waypointAt(event));
+    });
+    canvas.addEventListener('mouseleave', () => {
+      this.pointer = null;
     });
     // Two notches of wheel per half level. The step used to be a quarter of a
     // level while setZoom rounded to halves, so zooming *out* from any settled
@@ -433,6 +441,7 @@ export class WorldMap {
 
   close() {
     this.open = false;
+    this.pointer = null;
     this.element.hidden = true;
     this.resultList.hidden = true;
   }
@@ -458,6 +467,18 @@ export class WorldMap {
     const origin = project(this.centre.lat, this.centre.lon, this.zoom);
     const size = worldPixelSize(this.zoom);
     return unproject(origin.x + dx, clamp(origin.y + dy, 0, size), this.zoom);
+  }
+
+  /**
+   * The id of the waypoint under the pointer right now, or null.
+   *
+   * Asked from where the pointer last was rather than remembered from the
+   * last mousemove, so a map that zoomed or panned under a still pointer
+   * answers for what is under it now.
+   */
+  hoveredWaypointId() {
+    if (!this.open || !this.pointer) return null;
+    return this.waypointAt(this.pointer)?.id ?? null;
   }
 
   /**

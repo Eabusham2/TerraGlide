@@ -47,7 +47,7 @@ export const PAD_BINDS = [
   { button: PAD.LS, label: 'Left stick press', action: 'sprint', latch: true, what: 'Sprint, until you stop', xr: 'Left stick press' },
   { button: PAD.RS, label: 'Right stick press', action: 'perspective', what: 'Change perspective' },
   { button: PAD.UP, label: 'D-pad up', action: 'worldMap', what: 'World map' },
-  { button: PAD.DOWN, label: 'D-pad down', action: 'waypoint', what: 'Drop a waypoint', xr: 'Left Y' },
+  { button: PAD.DOWN, label: 'D-pad down', action: 'waypoint', what: 'Drop a waypoint — twice to remove one', xr: 'Left Y' },
   { button: PAD.LEFT, label: 'D-pad left', action: 'minimapZoomOut', what: 'Minimap zoom out' },
   { button: PAD.RIGHT, label: 'D-pad right', action: 'minimapZoomIn', what: 'Minimap zoom in' },
   { button: PAD.START, label: 'Start / Menu', action: 'settings', what: 'Settings — and back out of anything open' },

@@ -40,6 +40,12 @@ const MIN_SCREEN_SHARE = 0.004;
  * found.
  */
 export const BEACON_REACH_M = 120000;
+/**
+ * How far off the middle of the screen a beam can be and still count as the
+ * one you are looking at, in radians, on top of the beam's own width. About
+ * three degrees: the crosshair on the beam or just beside it.
+ */
+export const AIM_TOLERANCE_RAD = (3 * Math.PI) / 180;
 /** How far inside the screen's edges a pinned label sits, as fractions. */
 const EDGE_X = [0.07, 0.93];
 const EDGE_Y = [0.12, 0.94];
@@ -97,6 +103,8 @@ export class Beacons {
     this.beams = new Map();
     /** What the HUD should draw: one entry per beacon worth labelling. */
     this.labels = [];
+    /** Where each beam stands this frame, for aimedAt: {id, x, z, y0, y1, radius}. */
+    this.targets = [];
     this._geometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
     this._world = { x: 0, z: 0 };
     this._screen = new THREE.Vector3();
@@ -157,6 +165,44 @@ export class Beacons {
     }
     this.beams.clear();
     this.labels.length = 0;
+    this.targets.length = 0;
+  }
+
+  /**
+   * The waypoint whose beam is in the middle of the view, or null.
+   *
+   * A beam is a vertical column, so this takes the point on it closest to the
+   * line of sight and measures the angle to that: looking at the foot, the
+   * middle or high up the column all count. Wider beams — which is every beam
+   * from far off — get their own width added to the tolerance. Only waypoints
+   * still in the store count, so one removed since the last frame is never
+   * the answer.
+   */
+  aimedAt(camera, tolerance = AIM_TOLERANCE_RAD) {
+    const forward = camera.getWorldDirection(this._view);
+    const p = camera.position;
+    const list = this.store?.waypoints ?? [];
+    let best = null;
+    let bestAngle = Infinity;
+    for (const t of this.targets) {
+      if (!list.some((w) => w.id === t.id)) continue;
+      const dx = t.x - p.x;
+      const dz = t.z - p.z;
+      const h2 = dx * dx + dz * dz;
+      const a = forward.x * dx + forward.z * dz;
+      // The height along the column that lines up best with the view; its
+      // tangent is forward.y over the horizontal part of forward.
+      let s = a > 1e-9 ? (forward.y * h2) / a : forward.y >= 0 ? Infinity : -Infinity;
+      s = Math.min(t.y1 - p.y, Math.max(t.y0 - p.y, s));
+      const length = Math.sqrt(h2 + s * s);
+      if (length < 1e-6) continue;
+      const angle = Math.acos(Math.min(1, Math.max(-1, (a + forward.y * s) / length)));
+      if (angle <= tolerance + Math.atan2(t.radius, length) && angle < bestAngle) {
+        bestAngle = angle;
+        best = t.id;
+      }
+    }
+    return best;
   }
 
   /**
@@ -165,6 +211,7 @@ export class Beacons {
    */
   update(camera, player) {
     this.labels.length = 0;
+    this.targets.length = 0;
     const list = this.store?.waypoints ?? [];
     const live = new Set();
 
@@ -182,12 +229,11 @@ export class Beacons {
         // label sits on the horizon along the great-circle bearing, which is
         // the way to fly, at the great-circle distance.
         const towards = geo ? bearing(player, waypoint) : Math.atan2(dx, -dz);
-        const at = this.labelAt(
-          camera,
-          camera.position.x + Math.sin(towards) * 10000,
-          camera.position.y,
-          camera.position.z - Math.cos(towards) * 10000,
-        );
+        const hx = camera.position.x + Math.sin(towards) * 10000;
+        const hz = camera.position.z - Math.cos(towards) * 10000;
+        const at = this.labelAt(camera, hx, camera.position.y, hz);
+        // Looked at where its label is: on the horizon, the way to fly.
+        this.targets.push({ id: waypoint.id, x: hx, z: hz, y0: camera.position.y, y1: camera.position.y, radius: 0 });
         this.labels.push({
           id: waypoint.id,
           name: waypoint.name,
@@ -218,6 +264,7 @@ export class Beacons {
       // blink into existence as you fly toward it.
       beam.material.uniforms.uFade.value = Math.min(1, (BEACON_REACH_M - flat) / 20000);
       beam.mesh.visible = true;
+      this.targets.push({ id: waypoint.id, x, z, y0: ground, y1: ground + BEAM_HEIGHT, radius });
 
       // The label at the foot of the beam when that is on screen, and pinned
       // to the edge of the screen when it is not.

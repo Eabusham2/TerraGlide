@@ -5634,6 +5634,159 @@ console.log('\nA waypoint you can see from the air');
 }
 
 // ---------------------------------------------------------------------------
+console.log('\nA double press of the waypoint key removes one');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const {
+    WaypointStore, WaypointKey, DoublePress, waypointToRemove, REMOVE_REACH_M, DOUBLE_PRESS_MS,
+  } = await import('../src/ui/waypoints.js');
+  const { Beacons } = await import('../src/world/beacons.js');
+  const { LocalFrame } = await import('../src/geo/frame.js');
+
+  ok('the reach is 250 feet', near(REMOVE_REACH_M, 250 * 0.3048, 1e-9), `${REMOVE_REACH_M} m`);
+
+  // Two presses inside the window are a double; a third straight after starts
+  // a new pair, or tapping a rhythm on the key would remove waypoint after waypoint.
+  const dp = new DoublePress();
+  ok('one press is not a double', dp.press(1000) === false);
+  ok('a second inside the window is', dp.press(1000 + DOUBLE_PRESS_MS - 50) === true);
+  ok('a third straight after starts a new pair', dp.press(1000 + DOUBLE_PRESS_MS) === false);
+  ok('and two presses far apart are two singles', dp.press(5000) === false && dp.press(5000 + DOUBLE_PRESS_MS + 1) === false);
+
+  const camp = { lat: 46.5695, lon: 7.91 };
+  const fresh = () => {
+    const store = new WaypointStore();
+    store.waypoints = [];
+    store.nextId = 1;
+    return store;
+  };
+
+  // Which one a double press means.
+  {
+    const list = [
+      { id: 1, name: 'Near', ...destination(camp, 0, 50) },
+      { id: 2, name: 'Looked at', ...destination(camp, 0, 3000) },
+      { id: 3, name: 'Hovered', ...destination(camp, Math.PI, 9000) },
+      { id: 4, name: 'Nearer', ...destination(camp, 1, 20) },
+    ];
+    ok('the one under the map pointer comes first',
+      waypointToRemove(list, { hoveredId: 3, aimedId: 2, at: camp })?.waypoint.id === 3);
+    ok('then the one you are looking at',
+      waypointToRemove(list, { aimedId: 2, at: camp })?.waypoint.id === 2);
+    const nearest = waypointToRemove(list, { at: camp });
+    ok('then the nearest one you are standing within 250 ft of',
+      nearest?.waypoint.id === 4 && nearest.how === 'near', `${nearest?.distance?.toFixed(1)} m`);
+    const just = [{ id: 9, name: 'Edge', ...destination(camp, 0, 75) }];
+    const beyond = [{ id: 9, name: 'Beyond', ...destination(camp, 0, 80) }];
+    ok('75 m away is inside the reach', waypointToRemove(just, { at: camp })?.waypoint.id === 9);
+    ok('80 m away is not', waypointToRemove(beyond, { at: camp }) === null);
+    ok('an id that is no longer in the list is ignored',
+      waypointToRemove(beyond, { hoveredId: 42, aimedId: 43, at: camp }) === null);
+  }
+
+  // The key itself, end to end against a real store.
+  {
+    const store = fresh();
+    const key = new WaypointKey(store);
+    const one = key.press({ now: 0, ...camp });
+    ok('a single press still drops a waypoint', one.kind === 'saved' && store.waypoints.length === 1);
+
+    // Standing in it, a double press removes it, and the waypoint the first
+    // press of the pair dropped goes too, rather than being left behind.
+    const t = 10000;
+    const first = key.press({ now: t, ...camp });
+    ok('the first press of a double drops one, as it cannot know yet',
+      first.kind === 'saved' && store.waypoints.length === 2);
+    const second = key.press({ now: t + 200, ...camp });
+    ok('the second removes the one you are standing in',
+      second.kind === 'removed' && second.waypoint.id === one.waypoint.id && second.how === 'near');
+    ok('and takes back the one the first press dropped', store.waypoints.length === 0);
+
+    // Looked at, far off: removed, and the near one is left alone.
+    const far = store.add(destination(camp, 0, 5000).lat, destination(camp, 0, 5000).lon, 'Far');
+    const close = store.add(destination(camp, 0, 30).lat, destination(camp, 0, 30).lon, 'Close');
+    key.press({ now: 20000, ...camp });
+    const aimedResult = key.press({ now: 20150, ...camp, aimed: () => far.id });
+    ok('looking at a waypoint removes that one, not the one you stand by',
+      aimedResult.kind === 'removed' && aimedResult.waypoint.id === far.id
+      && store.waypoints.length === 1 && store.waypoints[0].id === close.id);
+
+    // Hovered on the map beats both.
+    const other = store.add(10, 10, 'Elsewhere');
+    key.press({ now: 30000, ...camp });
+    const hoveredResult = key.press({ now: 30100, ...camp, hovered: () => other.id, aimed: () => close.id });
+    ok('the one under the map pointer beats the one looked at',
+      hoveredResult.kind === 'removed' && hoveredResult.waypoint.id === other.id
+      && store.waypoints.length === 1 && store.waypoints[0].id === close.id);
+
+    // Nothing to remove: nothing removed, and nothing left behind either.
+    const empty = fresh();
+    const lone = new WaypointKey(empty);
+    lone.press({ now: 0, lat: 0, lon: 0 });
+    const none = lone.press({ now: 100, lat: 0, lon: 0 });
+    ok('with nothing to remove it says so and leaves nothing behind',
+      none.kind === 'none' && empty.waypoints.length === 0);
+
+    // The just-dropped one is gone before the look is asked, so it can never
+    // be the one "looked at" when you are looking down at your feet.
+    const store2 = fresh();
+    const key2 = new WaypointKey(store2);
+    let seen = null;
+    key2.press({ now: 0, lat: 0, lon: 0 });
+    key2.press({ now: 100, lat: 0, lon: 0, aimed: () => { seen = store2.waypoints.length; return null; } });
+    ok('the look is asked after the dropped one is taken back', seen === 0);
+  }
+
+  // Looking at a beam.
+  {
+    const frame = new LocalFrame(46.56, 7.91);
+    const store = { waypoints: [] };
+    const beacons = new Beacons({ scene: new THREE.Scene(), store, frame, terrain: { heightAt: () => 1200 } });
+    const camera = new THREE.PerspectiveCamera(78, 1.6, 0.15, 260000);
+    const view = (yaw, pitch, y = 1400) => {
+      camera.position.set(0, y, 0);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      camera.updateMatrixWorld(true);
+      camera.updateProjectionMatrix();
+      beacons.update(camera, { lat: 46.56, lon: 7.91 });
+    };
+    // North of the anchor (ahead, down -Z) and east of it (to the right).
+    store.waypoints.push({ id: 1, name: 'North', lat: 46.5695, lon: 7.91, colour: '#a9c88f' });
+    store.waypoints.push({ id: 2, name: 'East', lat: 46.56, lon: 7.925, colour: '#8fb3c8' });
+    view(0, 0);
+    ok('looking straight at a beam picks it', beacons.aimedAt(camera) === 1);
+    view(-Math.PI / 2, 0);
+    ok('turning to face another picks that one', beacons.aimedAt(camera) === 2);
+    view(Math.PI, 0);
+    ok('looking away picks none', beacons.aimedAt(camera) === null);
+    view(0.25, 0);
+    ok('a beam well off to the side is not the one looked at', beacons.aimedAt(camera) === null);
+    // High up the column counts: it is the column you are looking at.
+    view(0, 0.5);
+    ok('looking up the column still counts', beacons.aimedAt(camera) === 1);
+    // Looking down at the foot from above it.
+    view(0, -Math.atan2(1400 - 1200, 1055), 1400);
+    ok('looking down at the foot counts', beacons.aimedAt(camera) === 1);
+    // Removed since the last frame: never the answer.
+    view(0, 0);
+    store.waypoints.splice(0, 1);
+    ok('a waypoint removed since the last frame is never the one looked at', beacons.aimedAt(camera) === null);
+  }
+
+  // Wired into the game and the map.
+  const gameSrc = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  ok('the waypoint action goes through the double-press key',
+    /case 'waypoint':\s*this\.pressWaypoint\(\);/.test(gameSrc) && /this\.waypointKey = new WaypointKey\(waypoints\)/.test(gameSrc));
+  ok('on the map it asks the map, in the world it asks the beams',
+    /this\.worldmap\.hoveredWaypointId\(\)/.test(gameSrc) && /this\.beacons\.aimedAt\(this\.camera\)/.test(gameSrc));
+  const mapSrc = readFileSync(new URL('../src/ui/worldmap.js', import.meta.url), 'utf8');
+  ok('the map answers from where the pointer is now',
+    /hoveredWaypointId\(\) \{[\s\S]*?this\.waypointAt\(this\.pointer\)/.test(mapSrc));
+  const helpSrc = readFileSync(new URL('../src/ui/help.js', import.meta.url), 'utf8');
+  ok('the controls card says a double press removes one', /press twice quickly to remove/.test(helpSrc));
+}
+
+// ---------------------------------------------------------------------------
 console.log('\nGreen with holes in it is a wood; green that runs on is a field');
 {
   const { measureCanopy, CANOPY_FROM_ZOOM } = await import('../src/tiles/canopy.js');

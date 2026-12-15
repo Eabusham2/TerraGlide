@@ -20,7 +20,7 @@ export const ACTIONS = [
   { id: 'perspective', label: 'Change perspective', group: 'View' },
   { id: 'wings', label: 'Open or stow the wings', group: 'Flight' },
   { id: 'worldMap', label: 'Open world map', group: 'Map' },
-  { id: 'waypoint', label: 'Place waypoint here', group: 'Map' },
+  { id: 'waypoint', label: 'Place waypoint here (twice: remove one)', group: 'Map' },
   { id: 'copyCoords', label: 'Copy coordinates', group: 'Map' },
   { id: 'minimapZoomIn', label: 'Minimap zoom in', group: 'Map' },
   { id: 'minimapZoomOut', label: 'Minimap zoom out', group: 'Map' },
