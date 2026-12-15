@@ -4,7 +4,7 @@ import { sampleImageryAt } from './imagerySample.js';
 import { settings } from '../core/settings.js';
 import { latToNormY, lonToNormX, normXToLon, normYToLat, tileKey } from '../geo/mercator.js';
 import { overpass } from './overpass.js';
-import { bendShader } from './shaders.js';
+import { bendShader, receivePlayerShadows } from './shaders.js';
 
 /**
  * Buildings.
@@ -188,7 +188,11 @@ export class Buildings {
       side: THREE.DoubleSide,
     });
     // Curved with the ground under them, like everything else. See bendShader.
-    this.material.onBeforeCompile = (shader) => bendShader(shader, shared);
+    // And they catch players' shadows like the ground does.
+    this.material.onBeforeCompile = (shader) => {
+      bendShader(shader, shared);
+      receivePlayerShadows(shader, shared);
+    };
     this.material.customProgramCacheKey = () => 'buildings-bent';
 
     this.tiles = new Map();

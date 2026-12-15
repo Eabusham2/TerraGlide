@@ -21,7 +21,8 @@ import { observedWeather } from './geo/observed.js';
 import { weatherAt } from './geo/weather.js';
 import { Autopilot } from './player/autopilot.js';
 import { Avatar } from './player/avatar.js';
-import { ContactShadow, RocketTrail } from './player/effects.js';
+import { RocketTrail } from './player/effects.js';
+import { PlayerShadows } from './world/playerShadows.js';
 import { PlayerController } from './player/controller.js';
 import { OXYGEN_SECONDS, Player, SURGE_FACTOR } from './player/player.js';
 import { ElevationField } from './tiles/elevation.js';
@@ -282,7 +283,7 @@ export class Game {
     this.avatar = new Avatar(this.scene, this.shared);
     // A shadow to stand on and a trail behind the fireworks. Both are drawn
     // rather than shadow-mapped; see player/effects.js for why.
-    this.shadow = new ContactShadow(this.scene);
+    this.shadows = new PlayerShadows(this.shared);
     this.rocketTrail = new RocketTrail(this.scene);
     this.avatar.loadTextures();
     this.avatar.loadModel();
@@ -1692,17 +1693,6 @@ export class Game {
     const vrOnFoot = this.vr.presenting && !outside && !(player.elytraDeployed && !player.onGround);
     const showAvatar = (thirdPerson || settings.get('showBody')) && !vrOnFoot;
     this.avatar.setVisible(showAvatar);
-    // The shadow goes on the surface the player is actually standing on — the
-    // drawn one, the same answer the controller uses for the floor — so it
-    // sits on a photogrammetric street as readily as on the relief. Drawn in
-    // third person and in first: from inside, a shadow that moves under you is
-    // most of what tells you how high you are.
-    this.shadow.update(
-      player,
-      this.controller.groundHeightAt(player.position.x, player.position.z, player.position.y + 0.6),
-      this.sky?.sunVec,
-      !this.rig.isFreecam,
-    );
     this.rocketTrail.update(player, dt, rebasedX, rebasedZ, this.camera.position);
     // Everyone else: what they are doing, drawn; what you are doing, sent.
     this.session?.update(dt, this.camera, movement, rebasedX, rebasedZ);
@@ -1716,6 +1706,10 @@ export class Game {
     // rather than something that happens to the horizon.
     this.avatar.rollSource = () => this.rig.roll;
     this.avatar.update(player, dt, this.camera);
+    // Shadows, yours and everyone near you, cast along the sun onto whatever is
+    // under them — the relief, the sea, a scanned street. After both the body
+    // and the other players have been posed for this frame. See playerShadows.js.
+    this.shadows.update(this.camera, { avatar: this.avatar, dead: player.dead }, this.session?.remote.players.values());
 
     const fresh = exploration.visit(player.lat, player.lon, player.altitudeAboveGround, this.seenRadius());
     // Onto everybody's map at once as well, so its count on the world map moves

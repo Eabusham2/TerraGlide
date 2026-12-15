@@ -83,6 +83,87 @@ const CLOUD_SHADOW_ONLY_GLSL = /* glsl */ `
 /** The pair together, for anything that has neither yet. */
 export const CLOUD_SHADOW_CHUNK = CLOUD_NOISE_GLSL + CLOUD_SHADOW_ONLY_GLSL;
 
+/** How many players can throw a shadow at once. The tier picks how many of these it fills. */
+export const MAX_PLAYER_SHADOWS = 8;
+
+/**
+ * Players' shadows, worked out where they land rather than drawn as a decal.
+ *
+ * Each figure is a capsule — a line from the hips to the shoulders with a
+ * radius round it, standing or laid along the flight path — and a surface is in
+ * its shadow if the ray from that surface to the sun passes through it. That is
+ * the whole of it, and because it is asked per pixel of whatever is being drawn
+ * it lands on the ground, the sea, a scanned street, the side of a building or a
+ * hillside at any slant, and slides up a wall the way a real one does.
+ *
+ * The sun is not a point. It is half a degree across, so the edge blurs by
+ * about one part in two hundred of the distance from the figure to the ground,
+ * and once the blur is wider than the figure the shadow is the figure's share of
+ * the sun's disc — which is why your shadow is crisp at your feet, soft from a
+ * rooftop and gone from a few hundred metres up. Nothing here fades it with
+ * height by hand; that falls out of the sun's size.
+ *
+ * A capsule is (uCasterA, uCasterB): A.xyz and B.xyz the ends, A.w the radius,
+ * B.w how dark. Positions are in the unbent world the fragment's own position is
+ * in. Needs nothing declared by the includer; the sun comes in as an argument.
+ */
+export const PLAYER_SHADOW_GLSL = /* glsl */ `
+  uniform vec4 uCasterA[${MAX_PLAYER_SHADOWS}];
+  uniform vec4 uCasterB[${MAX_PLAYER_SHADOWS}];
+  uniform int uCasterCount;
+
+  float playerShadow(vec3 p, vec3 sunDir) {
+    if (uCasterCount <= 0 || sunDir.y < 0.02) return 1.0;
+    float lit = 1.0;
+    for (int i = 0; i < ${MAX_PLAYER_SHADOWS}; i++) {
+      if (i >= uCasterCount) break;
+      vec3 a = uCasterA[i].xyz;
+      vec3 w = p - a;
+      // Past a few hundred metres the shadow is too blurred to see; skip the
+      // sum for nearly every pixel on screen.
+      if (dot(w, w) > 160000.0) continue;
+      float r = uCasterA[i].w;
+      vec3 ba = uCasterB[i].xyz - a;
+      // The closest the ray towards the sun comes to the body's line.
+      float a12 = dot(sunDir, ba);
+      float a22 = max(dot(ba, ba), 1e-6);
+      float b1 = dot(sunDir, w);
+      float b2 = dot(ba, w);
+      float den = a22 - a12 * a12;
+      float s = den > 1e-6 ? clamp((b2 - b1 * a12) / den, 0.0, 1.0) : 0.0;
+      // Only towards the sun: a figure behind this point casts nothing on it.
+      float t = max(s * a12 - b1, 0.0);
+      s = clamp((b2 + t * a12) / a22, 0.0, 1.0);
+      float d = length(w + t * sunDir - s * ba);
+      float blur = 0.0047 * t + 0.03;
+      float edge = 1.0 - smoothstep(max(r - blur, 0.0), r + blur, d);
+      float share = min(1.0, (r * r) / (blur * blur));
+      lit *= 1.0 - uCasterB[i].w * edge * share * smoothstep(0.0, r, t);
+    }
+    return lit;
+  }
+`;
+
+/**
+ * Let a built-in material receive players' shadows. Call from onBeforeCompile,
+ * before anything else replaces opaque_fragment.
+ */
+export function receivePlayerShadows(shader, shared) {
+  if (!shared?.uCasterA || !shader.fragmentShader.includes('#include <opaque_fragment>')) return;
+  shader.uniforms.uCasterA = shared.uCasterA;
+  shader.uniforms.uCasterB = shared.uCasterB;
+  shader.uniforms.uCasterCount = shared.uCasterCount;
+  shader.uniforms.uPsSunDir = shared.uSunDir;
+  shader.vertexShader = `varying vec3 vPsWorld;\n${shader.vertexShader}`.replace(
+    '#include <project_vertex>',
+    '#include <project_vertex>\n  vPsWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+  );
+  shader.fragmentShader = `varying vec3 vPsWorld;\nuniform vec3 uPsSunDir;\n${PLAYER_SHADOW_GLSL}\n${shader.fragmentShader}`.replace(
+    '#include <opaque_fragment>',
+    'outgoingLight *= playerShadow(vPsWorld, uPsSunDir);\n  #include <opaque_fragment>',
+  );
+}
+
 const TERRAIN_VERT = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_vertex>
@@ -347,6 +428,7 @@ ${CLOUD_NOISE_GLSL}
   }
 
 ${CLOUD_SHADOW_ONLY_GLSL}
+${PLAYER_SHADOW_GLSL}
 
   /**
    * What the ground looks like when there is no photograph of it yet.
@@ -604,6 +686,9 @@ ${CLOUD_SHADOW_ONLY_GLSL}
 
     lit = mix(lit, lit * vec3(0.46, 0.52, 0.7), uNight);
 
+    // Anyone standing or flying between this patch and the sun.
+    lit *= playerShadow(vWorld, uSunDir);
+
     // Water.
     //
     // The sea here is the ground clamped to sea level, and the photograph over
@@ -760,6 +845,9 @@ export function createTerrainMaterial(shared) {
       // the canopy can be sampled at a crown's width whatever zoom it is at.
       uTileSpan: { value: 1 },
       uWoodStrength: shared.uWoodStrength,
+      uCasterA: shared.uCasterA,
+      uCasterB: shared.uCasterB,
+      uCasterCount: shared.uCasterCount,
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
@@ -879,6 +967,10 @@ export function createSharedUniforms() {
     uCloudTime: { value: 0 },
     uCloudCover: { value: 0.4 },
     uCloudHeight: { value: 2100 },
+    /** Players' shadows, written each frame by PlayerShadows. See PLAYER_SHADOW_GLSL. */
+    uCasterA: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
+    uCasterB: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
+    uCasterCount: { value: 0 },
   };
 }
 

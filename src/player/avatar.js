@@ -1857,6 +1857,30 @@ export class Avatar {
   }
 
   /**
+   * The body as a shadow sees it: a capsule from the hips to the shoulders, in
+   * world space, as the body is posed this frame — standing up on foot, laid
+   * along the flight path in a glide. Returns its radius in metres and fills
+   * `a` and `b` with the ends. See PLAYER_SHADOW_GLSL.
+   *
+   * Worked from the root and the posed body directly, not from the drawn mesh,
+   * so it is there in first person with the body switched off as well: from
+   * inside, the shadow moving under you is most of what tells you how high you
+   * are.
+   */
+  shadowCaster(a, b) {
+    this.root.updateMatrix();
+    this.body.updateMatrix();
+    const m = (this._casterMatrix ??= new THREE.Matrix4()).multiplyMatrices(this.root.matrix, this.body.matrix);
+    // The body is modelled a unit tall, feet at nought; the ends sit a
+    // radius in from the soles and the crown.
+    a.set(0, 0.14, 0).applyMatrix4(m);
+    b.set(0, 0.86, 0).applyMatrix4(m);
+    // Wider with the wings out, which are most of a glider's shadow.
+    const spread = 0.15 + 0.07 * (this.glideBlend ?? 0);
+    return this.root.scale.x * spread;
+  }
+
+  /**
    * Hang the view model off the camera. It rides the camera's transform, so it
    * is stuck to the frame the way a held thing is, and it is depth-tested like
    * everything else — walk your fist into a wall and the wall wins, which is

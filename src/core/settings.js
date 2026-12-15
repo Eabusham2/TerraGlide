@@ -425,6 +425,11 @@ export const GRAPHICS_PRESETS = {
      * warm towards the sun, and still costs nothing.
      */
     haze: 1,
+    /**
+     * How many players throw a shadow at once: you first, then the nearest.
+     * One is you, and it is never fewer. See world/playerShadows.js.
+     */
+    playerShadows: 1,
     /*
       Low gives up world, not picture.
 
@@ -480,6 +485,7 @@ export const GRAPHICS_PRESETS = {
     maxConcurrentRequests: 18,
     textureCacheSize: 560,
     haze: 1,
+    playerShadows: 4,
     anisotropy: 16,
     pixelRatioCap: 2,
     applies: {
@@ -503,6 +509,7 @@ export const GRAPHICS_PRESETS = {
     maxConcurrentRequests: 26,
     textureCacheSize: 900,
     haze: 1.35,
+    playerShadows: 8,
     anisotropy: 16,
     applies: {
       renderDistanceKm: 24,
@@ -537,6 +544,7 @@ export const GRAPHICS_PRESETS = {
     maxConcurrentRequests: 34,
     textureCacheSize: 1400,
     haze: 1.7,
+    playerShadows: 8,
     anisotropy: 16,
     pixelRatioCap: 3,
     applies: {

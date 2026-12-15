@@ -13045,7 +13045,7 @@ console.log('\nthe whole world bends with the planet, not only the ground');
 
   const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
   ok('the scanned city bends', /bendShader\(shader, shared\)/.test(src('world/tiles3d.js')));
-  ok('the surveyed buildings bend', /onBeforeCompile = \(shader\) => bendShader\(shader, shared\)/.test(src('world/buildings.js'))
+  ok('the surveyed buildings bend', /onBeforeCompile = \(shader\) => \{\s*bendShader\(shader, shared\);/.test(src('world/buildings.js'))
     && /new Buildings\(\{[^}]*shared: this\.shared/.test(src('game.js')));
   const weather = src('world/weather.js');
   ok('the cloud deck bends', /world\.y -= uCurvature \* dot\(fromCamera, fromCamera\) \/ \(2\.0 \* uEarthRadius\)/.test(weather));
@@ -13076,6 +13076,110 @@ console.log('\nthe higher tiers have more air in front of the far hills');
   ok('High never hazes out its near ground', fade(high, 0.1) < 0.05);
   const sky = readFileSync(new URL('../src/world/sky.js', import.meta.url), 'utf8');
   ok('both skies read the tier\'s haze', (sky.match(/settings\.preset\(\)\.haze/g) ?? []).length === 2);
+}
+
+console.log('\nplayers throw shadows on whatever is under them');
+{
+  const { PLAYER_SHADOW_GLSL, MAX_PLAYER_SHADOWS, receivePlayerShadows, createSharedUniforms } = await import('../src/world/shaders.js');
+  const { PlayerShadows } = await import('../src/world/playerShadows.js');
+  const { GRAPHICS_PRESETS, settings } = await import('../src/core/settings.js');
+  const THREE = await import('../vendor/three/three.module.js');
+
+  // The same sum the shader does, in JS, so the shape of it can be checked:
+  // how dark a point is behind one capsule from the sun.
+  const shade = (p, sun, a, b, r, strength = 0.55) => {
+    const w = p.clone().sub(a);
+    const ba = b.clone().sub(a);
+    const a12 = sun.dot(ba);
+    const a22 = Math.max(ba.dot(ba), 1e-6);
+    const b1 = sun.dot(w);
+    const b2 = ba.dot(w);
+    const den = a22 - a12 * a12;
+    let s = den > 1e-6 ? Math.min(1, Math.max(0, (b2 - b1 * a12) / den)) : 0;
+    const t = Math.max(s * a12 - b1, 0);
+    s = Math.min(1, Math.max(0, (b2 + t * a12) / a22));
+    const d = w.clone().addScaledVector(sun, t).addScaledVector(ba, -s).length();
+    const blur = 0.0047 * t + 0.03;
+    const ss = (lo, hi, x) => { const k = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return k * k * (3 - 2 * k); };
+    const edge = 1 - ss(Math.max(r - blur, 0), r + blur, d);
+    const share = Math.min(1, (r * r) / (blur * blur));
+    return 1 - strength * edge * share * ss(0, r, t);
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const overhead = V(0, 1, 0);
+  const standing = (h) => [V(0, h + 0.25, 0), V(0, h + 1.55, 0)];
+  const [a0, b0] = standing(0);
+  ok(`standing in a noon sun, the ground under you is dark  (${shade(V(0, 0, 0), overhead, a0, b0, 0.27).toFixed(2)})`,
+    shade(V(0, 0, 0), overhead, a0, b0, 0.27) < 0.5);
+  ok('a metre to the side it is not', shade(V(1, 0, 0), overhead, a0, b0, 0.27) > 0.99);
+  const evening = V(0.8, 0.6, 0).normalize();
+  const along = V(-1.5, 0, 0);
+  ok(`a low sun lays it out away from the sun  (${shade(along, evening, a0, b0, 0.27).toFixed(2)} at 1.5 m)`,
+    shade(along, evening, a0, b0, 0.27) < 0.6 && shade(V(1.5, 0, 0), evening, a0, b0, 0.27) > 0.99);
+  ok('a point on the sunny side of you is never shaded by you', shade(V(0.4, 1, 0), evening, a0, b0, 0.27) > 0.99);
+  const at = (h) => { const [a, b] = standing(h); return shade(V(0, 0, 0), overhead, a, b, 0.27); };
+  ok(`and it fades with height on its own, from the sun's size  (${[2, 50, 150, 350].map((h) => at(h).toFixed(2)).join(', ')} at 2, 50, 150, 350 m)`,
+    at(2) < 0.5 && at(50) < at(150) && at(150) < at(350) && at(350) > 0.97);
+  ok('there is no height gate in it', !/cameraPosition|uAltitude|SHADOW_FADE/.test(PLAYER_SHADOW_GLSL));
+
+  const shared = createSharedUniforms();
+  ok(`room for ${MAX_PLAYER_SHADOWS} at once in the shared uniforms`,
+    shared.uCasterA.value.length === MAX_PLAYER_SHADOWS && shared.uCasterB.value.length === MAX_PLAYER_SHADOWS
+    && new RegExp(`uniform vec4 uCasterA\\[${MAX_PLAYER_SHADOWS}\\]`).test(PLAYER_SHADOW_GLSL));
+  const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
+  ok('the ground catches them', /lit \*= playerShadow\(vWorld, uSunDir\);/.test(shaders)
+    && /uCasterCount: shared\.uCasterCount/.test(shaders));
+  const built = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\nvec3 outgoingLight = vec3(1.0);\n#include <opaque_fragment>\n}' };
+  receivePlayerShadows(built, shared);
+  ok('and so does any built-in material handed to it',
+    /outgoingLight \*= playerShadow\(vPsWorld, uPsSunDir\);\n\s*#include <opaque_fragment>/.test(built.fragmentShader)
+    && /vPsWorld = \(modelMatrix \* vec4\(transformed, 1\.0\)\)\.xyz;/.test(built.vertexShader)
+    && built.uniforms.uCasterA === shared.uCasterA && built.uniforms.uPsSunDir === shared.uSunDir);
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  ok('the scanned city and the buildings are handed to it',
+    /receivePlayerShadows\(shader, shared\)/.test(src('world/tiles3d.js')) && /receivePlayerShadows\(shader, shared\)/.test(src('world/buildings.js')));
+  ok('the flat decal is gone', !/ContactShadow/.test(src('game.js') + src('player/effects.js')));
+
+  // Who is drawn: you, then the nearest others, up to the tier's room.
+  const fake = (x, visible = true) => ({
+    root: { visible },
+    shadowCaster(a, b) { a.set(x, 0.3, 0); b.set(x, 1.5, 0); return 0.27; },
+  });
+  shared.uSunDir.value.set(0, 1, 0);
+  shared.uCloudCover.value = 0;
+  const casters = new PlayerShadows(shared);
+  const camera = { position: new THREE.Vector3(0, 2, 3) };
+  const others = [
+    { avatar: fake(300), distance: 300 },
+    { avatar: fake(20), distance: 20 },
+    { avatar: fake(40, false), distance: 40 },
+    { avatar: fake(30), distance: 30, dead: true },
+    { avatar: fake(90), distance: 90 },
+  ];
+  const before = settings.get('graphics');
+  settings.set('graphics', 'low');
+  casters.update(camera, { avatar: fake(0) }, others);
+  ok(`Low draws yours alone  (${shared.uCasterCount.value})`, shared.uCasterCount.value === 1 && shared.uCasterA.value[0].x === 0);
+  settings.set('graphics', 'ultra');
+  casters.update(camera, { avatar: fake(0) }, others);
+  ok(`higher tiers draw the others too, nearest first, not the hidden or the dead  (${shared.uCasterCount.value})`,
+    shared.uCasterCount.value === 4 && [0, 20, 90, 300].every((x, i) => shared.uCasterA.value[i].x === x));
+  ok('a figure far off goes back up by the curve it was drawn lowered by',
+    shared.uCasterA.value[3].y > 0.3 + 0.005 && Math.abs(shared.uCasterA.value[0].y - 0.3) < 1e-3);
+  ok(`in full sun they are dark  (${shared.uCasterB.value[0].w.toFixed(2)})`, shared.uCasterB.value[0].w > 0.5);
+  casters.update(camera, { avatar: fake(0), dead: true }, []);
+  ok('the dead throw none', shared.uCasterCount.value === 0);
+  shared.uSunDir.value.set(0.9, -0.1, 0).normalize();
+  casters.update(camera, { avatar: fake(0) }, others);
+  ok('and nobody throws one at night', shared.uCasterCount.value === 0);
+  shared.uSunDir.value.set(0, 1, 0);
+  shared.uCloudCover.value = 1;
+  ok(`under overcast they are faint  (${casters.strength().toFixed(2)})`, casters.strength() < 0.2);
+  settings.set('graphics', before);
+  ok('every tier lights at least your own', Object.values(GRAPHICS_PRESETS).every((g) => g.playerShadows >= 1)
+    && GRAPHICS_PRESETS.low.playerShadows === 1 && GRAPHICS_PRESETS.ultra.playerShadows === MAX_PLAYER_SHADOWS);
+  ok('the game updates them after you and the others are posed',
+    /this\.avatar\.update\(player, dt, this\.camera\);\s*(?:\/\/[^\n]*\n\s*)*this\.shadows\.update\(/.test(src('game.js')));
 }
 
 console.log('\nevery module still parses');
