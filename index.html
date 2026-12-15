@@ -252,9 +252,18 @@
               }))
               .catch((e) => done('failed: ' + (e.name === 'AbortError' ? 'no answer in 10 s' : e.message)));
           };
+          /*
+            Probe where the code actually comes from, not the document's folder.
+            The online single file is opened from a downloads folder and loads
+            everything from the published site, so './src/main.js' there asks
+            the reader's own disk and reports a failure that is not the fault.
+            Resolved against the entry, both probes ask the right host in every
+            edition, and the plain page gets the same URLs it always did.
+          */
+          const entry = new URL(window.__TERRAGLIDE_ENTRY__, location.href);
           Promise.all([
-            probe('this site\'s code', './src/main.js'),
-            probe('this site\'s textures', './assets/manifest.json'),
+            probe('this site\'s code', entry.href),
+            probe('this site\'s textures', new URL('../assets/manifest.json', entry).href),
             probe('Esri imagery', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/3/3/4'),
           ]).then(() => { lines.push('\u2014 end of report \u2014'); draw(); });
 

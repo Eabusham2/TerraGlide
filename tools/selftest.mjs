@@ -6418,6 +6418,11 @@ console.log('\nThe hosted page bets the boot on one request, not seventy-seven')
   ok('the online edition rewrites both entry points',
     online.includes('__TERRAGLIDE_PACK__') && online.includes('__TERRAGLIDE_ENTRY__'));
   ok('the site publishes it', /cp -r[^\n]*terraglide\.bundle\.js/.test(flow));
+  // The release carries both single files: the full game inlined, and the
+  // small one that loads it from the site.
+  ok('the release ships the full single file as well as the online one',
+    /gh release upload "\$TAG" terraglide\.html terraglide-online\.html --clobber/.test(flow)
+    && /gh release create "\$TAG" terraglide\.html terraglide-online\.html/.test(flow));
   // Publishing without it silently reinstates the fault, so the build must fail
   // rather than ship a site that still has it.
   ok('and refuses to publish without it', /test -f _site\/terraglide\.bundle\.js/.test(flow));
@@ -6472,6 +6477,14 @@ console.log('\nThe boot watchdog asks whether the game started, not whether it e
   // origin and a provider.
   ok('the dead screen probes this site and a provider',
     /probe\('this site\\?'s code'/.test(code) && /probe\('Esri imagery'/.test(code));
+  // The online single file sits in a downloads folder and loads its code from
+  // the published site, so a probe of the document's own folder asks the
+  // reader's disk. The probes follow the entry instead.
+  ok('the probes ask where the code comes from, not the document\'s folder',
+    /new URL\(window\.__TERRAGLIDE_ENTRY__, location\.href\)/.test(code)
+    && /probe\('this site\\'s code', entry\.href\)/.test(code)
+    && /new URL\('\.\.\/assets\/manifest\.json', entry\)/.test(code)
+    && !/probe\([^)]*'\.\/src\/main\.js'/.test(code));
   ok('every probe is bounded, so a silent network still reports',
     /AbortController/.test(code) && /abort\(\), 10000\)/.test(code));
   ok('and the report can be copied off the machine', /clipboard\.writeText/.test(code));

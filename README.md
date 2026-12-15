@@ -43,8 +43,10 @@ has, photorealistic 3D included.
 
 Both are build outputs rather than sources, so they are not in the source tree.
 `npm run build` writes them, and every push to `main` publishes them to the
-site and to the [`singlefiles`](https://github.com/Eabusham2/TerraGlide/tree/singlefiles)
-branch, where the two sit side by side with a note on which to pick.
+site, to the [`singlefiles`](https://github.com/Eabusham2/TerraGlide/tree/singlefiles)
+branch, where the two sit side by side with a note on which to pick, and to the
+[release](https://github.com/Eabusham2/TerraGlide/releases) for the current
+version.
 
 To run the source copy: browsers refuse to load ES modules from `file://`, so
 the folder has to be served over HTTP. Any static server works; one is
