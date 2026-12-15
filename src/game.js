@@ -963,9 +963,10 @@ export class Game {
     if (settings.get('world3d') === 'off') return null;
     const cesium = settings.get('world3d') === 'cesium';
     if (!(cesium ? settings.get('cesiumToken') : settings.get('googleKey')).trim()) {
-      this.notice3d = cesium
-        ? 'Photorealistic 3D needs a Cesium ion access token'
-        : 'Photorealistic 3D needs a Google Maps Platform key';
+      // Google is the default, so with no key at all that is the ordinary
+      // keyless world and not something to complain about on the status line.
+      // Cesium is only ever picked on purpose, so a missing token is news.
+      this.notice3d = cesium ? 'Photorealistic 3D needs a Cesium ion access token' : '';
       return null;
     }
     this.loading3d = true;
@@ -1061,9 +1062,9 @@ export class Game {
     if (key === 'detailedPlayerModel') {
       this.avatar.loadModel().then(() => this.avatar.applyModelMode());
     }
-    // The scanned body brings the scanned firework with it, so either switch
-    // loads it, and either decides whether it shows.
-    if (key === 'detailedPlayerModel' || key === 'detailedRocketModel') {
+    // The scanned body brings the scanned firework with it: one switch for
+    // all the detailed models.
+    if (key === 'detailedPlayerModel') {
       this.avatar.loadRocketModel().then(() => this.avatar.applyRocketModel());
       // And its sword, generated the same way.
       this.avatar.loadSwordModel().then(() => this.avatar.applySwordModel());

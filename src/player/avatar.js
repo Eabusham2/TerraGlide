@@ -102,11 +102,11 @@ const SCAN_GRIP_LOCK = {
   turn: 1.4403373228047305,
 };
 /**
- * Whether the scanned firework is wanted: asked for on its own, or with the
- * scanned body, whose hand should hold the scanned one rather than the boxes.
+ * Whether the scanned firework (and sword) is wanted. One switch with the
+ * scanned body now: the detailed models come together or not at all.
  */
 function scannedRocketWanted() {
-  return !!settings.get('detailedRocketModel') || !!settings.get('detailedPlayerModel');
+  return !!settings.get('detailedPlayerModel');
 }
 /** White, for lightening the slot colour before it tints a photograph. */
 const WHITE_TINT = new THREE.Color(0xffffff);

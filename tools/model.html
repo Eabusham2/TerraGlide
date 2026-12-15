@@ -57,14 +57,12 @@ scene.add(ground);
 const avatar = new Avatar(scene);
 avatar.setVisible(true);
 // The scanned pieces, when they are asked for: the body and the firework
-// together, because both are off by default and the loaders honour the
-// setting. Turning on only one of them and calling the other loader anyway is
-// how the firework went unphotographed while this tool claimed that a prop you
+// together: one setting now, and the loaders honour it. Calling a loader
+// without it on is how the firework went unphotographed while this tool claimed that a prop you
 // cannot photograph is a prop you cannot judge. A missing file is not an
 // error; it just leaves the built one showing.
 if (new URLSearchParams(location.search).has('scan')) {
   settings.set('detailedPlayerModel', true);
-  settings.set('detailedRocketModel', true);
   await avatar.loadModel('../assets/').catch(() => false);
   await avatar.loadRocketModel('../assets/').catch(() => false);
   avatar.applyModelMode();

@@ -1255,6 +1255,12 @@ input[type='checkbox'] {
   color: var(--text);
 }
 
+/* A section that does nothing here yet, like Online off a server. */
+.settings-nav button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .settings-content {
   padding: 12px 14px;
   overflow-y: auto;

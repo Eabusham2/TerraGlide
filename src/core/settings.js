@@ -37,7 +37,12 @@ export const DEFAULT_SETTINGS = {
   */
   imageryProvider: 'auto',
   elevationProvider: 'auto',
-  panoramaProvider: 'none',
+  /*
+    Google Street View, so "Blend street-level photos" (on, below) actually
+    blends something as soon as there is a Google key. With no key it does
+    nothing at all: nothing is asked for and nothing is shown.
+  */
+  panoramaProvider: 'google',
   /**
    * 'off'    — real imagery, real elevation, real OSM footprints and land cover,
    *            none of which need an account. What you get with no key.
@@ -45,8 +50,11 @@ export const DEFAULT_SETTINGS = {
    *            buildings and trees included, from oblique aerial photogrammetry.
    *            Needs a Google Maps Platform key.
    * 'cesium' — the same dataset through Cesium ion, on an ion token instead.
+   *
+   * On by default: with a Google key the scanned world loads by itself, and
+   * with none it quietly stays on the keyless world, exactly as 'off' does.
    */
-  world3d: 'off',
+  world3d: 'google',
   /**
    * Which Cesium ion dataset the ion route asks for.
    *
@@ -107,23 +115,6 @@ export const DEFAULT_SETTINGS = {
    * the sea at 0.85.
    */
   waterShading: true,
-  /**
-   * The scanned firework in your hand, in place of the five boxes.
-   *
-   * The rocket is the one thing on the character you look at from close up, so
-   * it is the part of the kit worth a generated mesh if any of it is. It was
-   * generated — TRELLIS.2 from a reference image, clustered from 50,000
-   * triangles to 6,494 and from 2.2 MB to 143 KB — and then photographed in the
-   * hand beside the built one, which is the only test that decides it.
-   *
-   * It loses. At the size it is actually seen the built one is a tan tube with
-   * a white nose and reads as a firework; the scan is a dark smudge, because
-   * what it carries is a photograph of a rocket with its own studio lighting
-   * baked in, at a couple of hundred pixels, seen at a couple of dozen. So it
-   * ships, and it is off, and turning it on is one click for anyone who wants
-   * to see it. Off costs nothing: the asset is only fetched when this is on.
-   */
-  detailedRocketModel: false,
   streetLevel: true,
 
   /* graphics */
@@ -185,7 +176,14 @@ export const DEFAULT_SETTINGS = {
   /** 'first' | 'third' — F5 cycles it, the same key Minecraft uses. */
   perspective: 'first',
   showBody: true,
-  detailedPlayerModel: false,
+  /**
+   * The detailed models, all together: the generated character, and the
+   * scanned firework and sword in its hand. They were two switches, and the
+   * scanned body always held the scanned kit anyway, so one switch is what
+   * they were. On by default. The single-file build has no scanned assets and
+   * draws the built ones whatever this says.
+   */
+  detailedPlayerModel: true,
 
   /* player */
   /**
@@ -289,7 +287,37 @@ export const DEFAULT_SETTINGS = {
   voiceMode: 'off',
   /** How loud other people are, 0 to 1. */
   voiceVolume: 0.9,
+
+  /* bookkeeping */
+  /**
+   * Which set of defaults this save was last brought up to. Not shown in the
+   * panel. See DEFAULTS_UPGRADES.
+   */
+  defaultsVersion: 2,
 };
+
+/**
+ * Defaults that changed after people already had a save.
+ *
+ * A save holds every setting, chosen or not, so a new default never reached
+ * anybody who had played before: their old default was written down and read
+ * back as if they had picked it. Each step here is applied once, to a save
+ * older than it, and only moves a value that is still the old default.
+ * After that the setting is yours again.
+ */
+const DEFAULTS_UPGRADES = [
+  {
+    version: 2,
+    // Street level, 3D and the detailed models on by default; the scanned
+    // firework and sword folded into the detailed player model.
+    apply(values) {
+      values.streetLevel = true;
+      if (values.panoramaProvider === 'none') values.panoramaProvider = 'google';
+      if (values.world3d === 'off') values.world3d = 'google';
+      values.detailedPlayerModel = true;
+    },
+  },
+];
 
 /**
  * Per-quality tuning.
@@ -396,7 +424,7 @@ export const GRAPHICS_PRESETS = {
       neither can be what separates a machine that can run this from one that
       cannot. What separates them is still here and untouched — eight
       kilometres of ground against sixteen, 520 squares against 760, and no
-      buildings, weather, street level or 3D. Those are what cost a frame.
+      buildings, weather or 3D. Those are what cost a frame.
 
       Someone who really does need pixels back has the lever for it:
       Settings -> Graphics -> Adaptive resolution, which trades them
@@ -415,7 +443,7 @@ export const GRAPHICS_PRESETS = {
       maxTileZoom: NO_ZOOM_CEILING,
       fog: true,
       weather: false,
-      streetLevel: false,
+      streetLevel: true,
       world3dDetail: 'low',
     },
   },
@@ -536,6 +564,19 @@ export class SettingsStore extends Emitter {
     }
     /** Which keys came from storage rather than from the defaults above. */
     this.stored = new Set(Object.keys(saved ?? {}));
+    this.upgradeDefaults(saved);
+  }
+
+  /** Bring an older save up to today's defaults, once. See DEFAULTS_UPGRADES. */
+  upgradeDefaults(saved) {
+    if (!saved || typeof saved !== 'object' || Object.keys(saved).length === 0) return;
+    const from = Number.isFinite(saved.defaultsVersion) ? saved.defaultsVersion : 1;
+    if (from >= DEFAULT_SETTINGS.defaultsVersion) return;
+    for (const step of DEFAULTS_UPGRADES) {
+      if (step.version > from) step.apply(this.values);
+    }
+    this.values.defaultsVersion = DEFAULT_SETTINGS.defaultsVersion;
+    this.persist();
   }
 
   /** Has this key ever been chosen — by the player, or by anything else? */

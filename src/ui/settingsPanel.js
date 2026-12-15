@@ -127,8 +127,8 @@ const SECTIONS = [
         label: 'Photorealistic 3D',
         type: 'select',
         options: () => [
-          { value: 'off', label: 'Off \u2014 imagery, elevation and OpenStreetMap (recommended, keyless)' },
-          { value: 'google', label: 'Google Photorealistic 3D Tiles (needs a key)' },
+          { value: 'off', label: 'Off \u2014 imagery, elevation and OpenStreetMap (keyless)' },
+          { value: 'google', label: 'Google Photorealistic 3D Tiles (default, needs a key)' },
           { value: 'cesium', label: 'The same, via Cesium ion (needs a key)' },
         ],
         help: (value) =>
@@ -181,11 +181,10 @@ const SECTIONS = [
       { key: 'maxarConnectId', label: 'Maxar SecureWatch connect ID', type: 'secret', help: 'Maxar\'s own imagery service. An enterprise credential \u2014 Esri, Bing and Google all serve Maxar scenes without one.' },
       { key: 'addressLookup', label: 'Look up addresses', type: 'toggle', help: 'Reverse geocodes your position for the readout. Rate limited.' },
       { key: 'buildings', label: 'OpenStreetMap buildings', type: 'toggle', help: 'Extrudes real footprints near the ground to their surveyed height. Solid \u2014 there is no invented inside.' },
-      { key: 'detailedRocketModel', label: 'Scanned firework and sword', type: 'toggle', help: 'Puts generated meshes of a firework and a sword in your hand in place of the boxes they are built from. Off by default: side by side at the size it is actually seen, the built firework reads as a tube with a nose and the scan reads as a dark smudge, because it carries a photograph with its own lighting baked in. Judge it yourself. The scanned character always holds these.' },
       { key: 'seasonalSnow', label: 'Seasonal snow', type: 'toggle', help: 'Tints ground above the seasonal snow line white, up to 45%, fading in over a kilometre of height and shedding off any real slope. Satellite mosaics are stitched from cloud-free days, which are usually summer, so a January alp photographs green - this is the one seasonal thing the picture cannot say for itself. Turn it off and the ground is the photograph and the daylight, nothing else.' },
       { key: 'waterShading', label: 'Realistic water', type: 'toggle', help: 'Shades rivers, bays and the sea as water. Over the photorealistic 3D world, the places the ground\'s own heights say are water get a surface reflecting the sky and the sun, instead of the flat grey sheet photogrammetry leaves there \u2014 water moves between the photographs, so the scan cannot reconstruct it. Bridges, piers and land are never touched. Everywhere, distant water reflects less of the horizon, so far-off bays no longer read as holes in the world. Off puts the photograph and the old sea back exactly as they were.' },
       { key: 'woodlandRelief', label: 'Woodland canopy relief', type: 'toggle', help: 'Stands the crowns of a wood up out of the photograph, so a forest reads as a canopy instead of green paint. The crowns are read off the imagery itself — nothing is invented, and nothing changes where the photograph has no wood in it. Shading only: the ground you walk on does not move.' },
-      { key: 'streetLevel', label: 'Blend street-level photos', type: 'toggle', help: 'Fades ground photography in when you stand still. Needs a key.' },
+      { key: 'streetLevel', label: 'Blend street-level photos', type: 'toggle', help: 'Fades ground photography in when you stand still. On by default, from Google Street View unless Street-level imagery above says otherwise. Needs that provider\'s key; with none it does nothing.' },
     ],
   },
   {
@@ -264,9 +263,9 @@ const SECTIONS = [
       },
       {
         key: 'detailedPlayerModel',
-        label: 'Detailed player model',
+        label: 'Detailed player model, firework and sword',
         type: 'toggle',
-        help: 'A generated character mesh instead of the built one. It arrived as one fused surface with no skeleton, so it is given the joints the built figure has, at load: it walks, glides, swings and holds a firework or the generated sword the way the built one does. It came with its own feathered wings, which it wears instead of the elytra rather than as well as it. In first person you see its hands. Online, the players nearest you are drawn with it too. The face is a bake rather than a face. Not in the single-file build.',
+        help: 'One switch for the detailed models, on by default: a generated character mesh instead of the built one, holding a scanned firework and sword instead of the boxes they are built from. It arrived as one fused surface with no skeleton, so it is given the joints the built figure has, at load: it walks, glides, swings and holds a firework or the generated sword the way the built one does. It came with its own feathered wings, which it wears instead of the elytra rather than as well as it. In first person you see its hands. Online, the players nearest you are drawn with it too. The face is a bake rather than a face. Not in the single-file build.',
       },
       { key: 'showBody', label: 'Show your body in first person', type: 'toggle', help: 'Your legs and boots below you when you look down. Your arms and the rocket in your hand are drawn either way.' },
       {
@@ -427,6 +426,15 @@ const SECTIONS = [
   },
 ];
 
+/**
+ * Whether a section can be opened. Online is about other players and the
+ * server, so off a server it is shown greyed out rather than hidden: you can
+ * see it is there and why it does nothing yet.
+ */
+function sectionAvailable(section) {
+  return section.id !== 'online' || ONLINE;
+}
+
 function providerNote(list, value) {
   const provider = list.find((p) => p.id === value);
   if (!provider) return '';
@@ -456,8 +464,10 @@ export class SettingsPanel {
       <div class="settings-body">
         <nav class="settings-nav">
           ${SECTIONS.map(
-            (section) =>
-              `<button type="button" data-section="${section.id}">${escapeHtml(section.label)}</button>`,
+            (section) => (sectionAvailable(section)
+              ? `<button type="button" data-section="${section.id}">${escapeHtml(section.label)}</button>`
+              : `<button type="button" data-section="${section.id}" disabled aria-disabled="true"`
+                + ` title="Join an online server to change these">${escapeHtml(section.label)}</button>`),
           ).join('')}
           <button type="button" data-section="data">Data</button>
         </nav>
@@ -474,7 +484,7 @@ export class SettingsPanel {
         return;
       }
       const nav = event.target.closest('[data-section]');
-      if (nav) {
+      if (nav && !nav.disabled) {
         this.activeSection = nav.dataset.section;
         this.render();
       }
@@ -528,7 +538,7 @@ export class SettingsPanel {
       return;
     }
 
-    const section = SECTIONS.find((s) => s.id === this.activeSection) ?? SECTIONS[0];
+    const section = SECTIONS.find((s) => s.id === this.activeSection && sectionAvailable(s)) ?? SECTIONS[0];
     const parts = [];
     if (section.intro) parts.push(`<p class="settings-intro">${escapeHtml(section.intro)}</p>`);
     // A field may declare showWhen(); a control that cannot do anything yet is

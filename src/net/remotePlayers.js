@@ -44,7 +44,7 @@ const SCAN_CHOOSE_MS = 500;
 const SCAN_SWAP_SHARE = 0.85;
 const SCAN_SWAP_M = 30;
 /** The settings that decide which body and which kit are drawn. */
-const BODY_SETTINGS = ['detailedPlayerModel', 'detailedRocketModel'];
+const BODY_SETTINGS = ['detailedPlayerModel'];
 
 /** How far behind the newest update everyone is drawn, milliseconds. */
 const INTERP_MS = 120;
@@ -193,7 +193,7 @@ export class RemotePlayers {
    */
   loadScan(p) {
     if (!p.avatar || p.scanAsked || this.scanned >= MAX_SCANNED) return;
-    if (!settings.get('detailedPlayerModel') && !settings.get('detailedRocketModel')) return;
+    if (!settings.get('detailedPlayerModel')) return;
     p.scanAsked = true;
     this.scanned += 1;
     this.requestScan(p);
@@ -235,7 +235,7 @@ export class RemotePlayers {
   chooseScanned(now) {
     if (now - (this.chosenAt ?? 0) < SCAN_CHOOSE_MS) return;
     this.chosenAt = now;
-    const wanted = !!settings.get('detailedPlayerModel') || !!settings.get('detailedRocketModel');
+    const wanted = !!settings.get('detailedPlayerModel');
     for (const p of this.players.values()) {
       if (!p.scanAsked) continue;
       const near = wanted && p.avatar && p.visible && p.distance < SCAN_NEAR_M;
