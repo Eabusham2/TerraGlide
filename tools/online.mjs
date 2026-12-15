@@ -40,7 +40,7 @@ async function writeWhole(path, data) {
 }
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const DEFAULT_BASE = 'https://eabusham2.github.io/terraglide/';
+const DEFAULT_BASE = 'https://eabusham2.github.io/TerraGlide/';
 const base = (process.argv[2] ?? DEFAULT_BASE).replace(/\/*$/, '/');
 const OUT = process.argv[3] ?? join(ROOT, 'terraglide-online.html');
 
@@ -78,7 +78,7 @@ const page = html
       place.
 
       Change the URLs below to point at your own mirror. TerraGlide by
-      Eabusham2 — https://github.com/eabusham2/terraglide
+      Eabusham2 — https://github.com/Eabusham2/TerraGlide
     -->`,
   );
 

@@ -10618,7 +10618,7 @@ console.log('\nthe online single file finds the assets it was told to use');
   // than described: a module inside a bundle served from the site resolves the
   // assets folder onto that site.
   const tgUrl = (id, base) => new URL(id, base).href;
-  const site = 'https://eabusham2.github.io/terraglide/';
+  const site = 'https://eabusham2.github.io/TerraGlide/';
   const fromSite = new URL('../../assets/', tgUrl('src/core/paths.js', site + 'terraglide.bundle.js')).href;
   ok(`a bundle served from the site points assets at the site  (${fromSite})`,
     fromSite === site + 'assets/');

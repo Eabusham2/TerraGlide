@@ -1,8 +1,8 @@
 # TerraGlide
 
-[![Gliding over Manhattan in TerraGlide](https://github.com/Eabusham2/terraglide/raw/main/media/TerraGlide-thumbnail-max.png)](https://github.com/Eabusham2/terraglide/raw/main/media/TerraGlide-thumbnail-max.png)
+[![Gliding over Manhattan in TerraGlide](https://github.com/Eabusham2/TerraGlide/raw/main/media/TerraGlide-thumbnail-max.png)](https://github.com/Eabusham2/TerraGlide/raw/main/media/TerraGlide-thumbnail-max.png)
 
-**Play it: <https://eabusham2.github.io/terraglide/>**
+**Play it: <https://eabusham2.github.io/TerraGlide/>**
 
 **Play online with everyone: <https://terraglide.dpdns.org/>**
 
@@ -24,17 +24,17 @@ install, no framework. The only dependency is three.js, which is vendored into
 
 ## Run it
 
-The published build is at <https://eabusham2.github.io/terraglide/> — nothing to
+The published build is at <https://eabusham2.github.io/TerraGlide/> — nothing to
 install, it runs in the tab.
 
 **No internet at all?** Download
-[terraglide.html](https://eabusham2.github.io/terraglide/terraglide.html) — the
+[terraglide.html](https://eabusham2.github.io/TerraGlide/terraglide.html) — the
 whole game in one file. Save it anywhere and double-click it; no server, no
 install, works on a Chromebook. It still needs a network for the map data, because
 the map data is the world — there is no offline stand-in for it.
 
 **One file, always current?** Download
-[terraglide-online.html](https://eabusham2.github.io/terraglide/terraglide-online.html)
+[terraglide-online.html](https://eabusham2.github.io/TerraGlide/terraglide-online.html)
 instead. It is about 15 KB and holds no game: it loads everything from the
 published site, so it never goes stale and never needs rebuilding. The two are
 opposites — one carries the whole game inside it, the other fetches it each
@@ -43,7 +43,7 @@ has, photorealistic 3D included.
 
 Both are build outputs rather than sources, so they are not in the source tree.
 `npm run build` writes them, and every push to `main` publishes them to the
-site and to the [`singlefiles`](https://github.com/eabusham2/terraglide/tree/singlefiles)
+site and to the [`singlefiles`](https://github.com/Eabusham2/TerraGlide/tree/singlefiles)
 branch, where the two sit side by side with a note on which to pick.
 
 To run the source copy: browsers refuse to load ES modules from `file://`, so
@@ -777,7 +777,7 @@ Restricted Source Licence: source-available for reading and private use, and you
 are free to host it, put it on a game site or mirror the repository **as long as
 the credit "TerraGlide by Eabusham2" is visible with it**. If the publication
 makes money in any way — ads, sponsorship, donations, a paywall — a clickable
-link to <https://github.com/Eabusham2/terraglide> has to sit next to that credit.
+link to <https://github.com/Eabusham2/TerraGlide> has to sit next to that credit.
 
 Selling it, licensing it on, or bundling it into another product still needs
 written permission, and none of it grants you any rights to anybody's map data.

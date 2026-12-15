@@ -370,7 +370,7 @@ export function inviteLink(info = null) {
   // TerraGlide server is one: its own.
   if (server.startsWith('ws:')) return ownPage(server);
   if (server && server === hostedServer() && here?.protocol?.startsWith('http')) return `${here.origin}/`;
-  const page = here?.protocol?.startsWith('http') ? `${here.origin}${here.pathname}` : 'https://eabusham2.github.io/terraglide/';
+  const page = here?.protocol?.startsWith('http') ? `${here.origin}${here.pathname}` : 'https://eabusham2.github.io/TerraGlide/';
   return `${page}?server=${encodeURIComponent(server)}`;
 }
 

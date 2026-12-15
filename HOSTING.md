@@ -176,8 +176,8 @@ Anything from `v18` up is fine.
 **2. Get TerraGlide.** Either with git:
 
 ```sh
-git clone https://github.com/Eabusham2/terraglide.git
-cd terraglide
+git clone https://github.com/Eabusham2/TerraGlide.git
+cd TerraGlide
 ```
 
 or on the GitHub page press **Code → Download ZIP**, unzip it, and open a
@@ -196,7 +196,7 @@ You will see:
 TerraGlide server "TerraGlide server" is running.
   Play here:        http://localhost:8080
   Others connect:   ws://<this machine's address>:8080/ws  (wss:// behind HTTPS)
-  Data is saved in: /…/terraglide/server/data
+  Data is saved in: /…/TerraGlide/server/data
 Press Ctrl+C to stop.
 ```
 
@@ -308,7 +308,7 @@ cloudflared tunnel --url http://127.0.0.1:8080
 After a few seconds it prints a box containing an address like
 `https://some-random-words.trycloudflare.com`. **That is your server.** Send
 it to your friends; opening it is joining it. It also works from the
-published game: `https://eabusham2.github.io/terraglide/?server=wss://some-random-words.trycloudflare.com`.
+published game: `https://eabusham2.github.io/TerraGlide/?server=wss://some-random-words.trycloudflare.com`.
 
 **4. Tell the server it is behind a tunnel.** Every connection now arrives
 from the tunnel, on your own machine, so without this the server thinks all
@@ -614,7 +614,7 @@ node --version
 
 ```sh
 sudo useradd --system --create-home --home-dir /srv/terraglide --shell /usr/sbin/nologin terraglide
-sudo -u terraglide git clone https://github.com/Eabusham2/terraglide.git /srv/terraglide/app
+sudo -u terraglide git clone https://github.com/Eabusham2/TerraGlide.git /srv/terraglide/app
 sudo -u terraglide node /srv/terraglide/app/tools/bundle.mjs
 ```
 
@@ -759,7 +759,7 @@ in front of it as above, and add `-e TERRAGLIDE_TRUST_PROXY=1` when you do.
 The server's own address is always the simplest way in. But people can also
 join your server from the game they already use:
 
-- **An invite link.** `https://eabusham2.github.io/terraglide/?server=wss://play.example.com`
+- **An invite link.** `https://eabusham2.github.io/TerraGlide/?server=wss://play.example.com`
   opens the published game and joins that server. The `?server=` part is
   remembered and then taken off the address, so reloading does not undo a
   later choice; `?local` goes back to playing alone.
@@ -782,8 +782,8 @@ and Fly above) but **not** a plain `http://192.168…` server on a home network;
 for those, open the server's own page instead.
 
 **The single-file downloads** —
-[terraglide.html](https://eabusham2.github.io/terraglide/terraglide.html) and
-[terraglide-online.html](https://eabusham2.github.io/terraglide/terraglide-online.html),
+[terraglide.html](https://eabusham2.github.io/TerraGlide/terraglide.html) and
+[terraglide-online.html](https://eabusham2.github.io/TerraGlide/terraglide-online.html),
 opened from your disk — are not https pages, so they can join both `ws://` and
 `wss://` servers, through the Online panel or with `?server=` added to the
 file's address.
@@ -1164,7 +1164,7 @@ it contains every account's password hash.
 Copy the data folder. That is the whole backup.
 
 On your own computer, copy the `server/data` folder somewhere safe — in your
-file manager, or from the `terraglide` folder in a terminal:
+file manager, or from the `TerraGlide` folder in a terminal:
 
 ```sh
 tar czf terraglide-backup.tgz -C server data
@@ -1731,7 +1731,7 @@ website. Publishing is allowed, on the licence's conditions, in short:
   sign-in form and in the welcome line, as in the examples above), and in
   whatever post or page you share the link from.
 - If money is involved in any way — ads, sponsorship, donations tied to it —
-  also show a working, clickable link to <https://github.com/Eabusham2/terraglide>
+  also show a working, clickable link to <https://github.com/Eabusham2/TerraGlide>
   in the same place as the credit. (The `motd` is plain text, so put the link
   on the page or post you share the server from.)
 - Keep the licence and every notice and attribution where they are (the server

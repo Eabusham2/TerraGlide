@@ -36,7 +36,7 @@ function moduleRelative(path, fallback) {
  * the host is blocked, the fetch fails and everything falls back to flat
  * colour exactly as it did before.
  */
-export const PUBLISHED_BASE = 'https://eabusham2.github.io/terraglide/';
+export const PUBLISHED_BASE = 'https://eabusham2.github.io/TerraGlide/';
 
 /** Folder holding the optional generated textures and the player mesh. */
 export const ASSET_BASE = moduleRelative('../../assets/', `${PUBLISHED_BASE}assets/`);
