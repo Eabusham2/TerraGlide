@@ -14,7 +14,7 @@ import {
   formatTemperature,
   formatWind,
 } from '../core/units.js';
-import { HOTBAR, SLOTS } from '../player/player.js';
+import { HOTBAR, slotsForMode } from '../player/player.js';
 import { escapeHtml } from './worldmap.js';
 import { formatFriends, formatPing, formatPlayers, setSignal, signalLevel, signalMarkup } from './signal.js';
 
@@ -33,6 +33,7 @@ export class HUD {
    */
   constructor(root, { online = false } = {}) {
     this.root = root;
+    this.slots = slotsForMode(online);
     this.cache = new Map();
 
     this.element = document.createElement('div');
@@ -190,8 +191,8 @@ export class HUD {
     const host = this.refs.hotbar;
     if (!host) return;
     // As many slots as there are, for the touch layout's widths (main.css).
-    host.style.setProperty('--slots', String(SLOTS.length));
-    host.innerHTML = SLOTS.map((item, index) => {
+    host.style.setProperty('--slots', String(this.slots.length));
+    host.innerHTML = this.slots.map((item, index) => {
       const key = keybinds.labelFor(`hotbar${index + 1}`);
       return `
         <button type="button" class="slot${item.sword ? ' sword' : ''}" data-slot="${index}" style="--rocket:${item.colour}">

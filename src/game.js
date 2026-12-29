@@ -274,7 +274,7 @@ export class Game {
     };
     this.panorama = new Panorama({ scene: this.scene, frame: this.frame, worker: this.worker });
 
-    this.player = new Player(this.frame);
+    this.player = new Player(this.frame, { online: ONLINE });
     this.controller = new PlayerController({
       player: this.player,
       terrain: this.terrain,
@@ -288,7 +288,7 @@ export class Game {
     this.avatar.loadTextures();
     this.avatar.loadModel();
     this.avatar.loadRocketModel();
-    this.avatar.loadSwordModel();
+    if (ONLINE) this.avatar.loadSwordModel();
     // The held view model rides the camera, so it is hung off it rather than
     // off the scene root.
     this.avatar.attachTo(this.camera);
@@ -1071,7 +1071,7 @@ export class Game {
     if (key === 'detailedPlayerModel') {
       this.avatar.loadRocketModel().then(() => this.avatar.applyRocketModel());
       // And its sword, generated the same way.
-      this.avatar.loadSwordModel().then(() => this.avatar.applySwordModel());
+      if (ONLINE) this.avatar.loadSwordModel().then(() => this.avatar.applySwordModel());
     }
     if (key === 'resolutionScale' || key === 'graphics' || key === 'autoTier') this.resize();
     // The mesh grid is read from the preset, so a preset that changes changes
@@ -2610,7 +2610,9 @@ export class Game {
    * sword's number just draws the sword: pressing it again does nothing.
    */
   useSlot(index) {
-    if (index === SWORD_SLOT) this.player.selectSlot(index);
+    if (index === SWORD_SLOT) {
+      if (ONLINE) this.player.selectSlot(index);
+    }
     else if (index === this.player.selectedSlot) this.fireRocket();
     else this.player.selectSlot(index);
   }
@@ -2630,7 +2632,7 @@ export class Game {
    */
   attack() {
     const player = this.player;
-    if (player.dead || this.rig.isFreecam || !player.holdingSword) return;
+    if (!ONLINE || player.dead || this.rig.isFreecam || !player.holdingSword) return;
     this.releaseSettle();
     player.swings += 1;
     player.lastSwingAt = player.clock;

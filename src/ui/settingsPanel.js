@@ -264,9 +264,9 @@ const SECTIONS = [
       },
       {
         key: 'detailedPlayerModel',
-        label: 'Detailed player model, firework and sword',
+        label: 'Real 3D character and assets',
         type: 'toggle',
-        help: 'One switch for the detailed models, on by default: a generated character mesh instead of the built one, holding a scanned firework and sword instead of the boxes they are built from. It arrived as one fused surface with no skeleton, so it is given the joints the built figure has, at load: it walks, glides, swings and holds a firework or the generated sword the way the built one does. It came with its own feathered wings, which it wears instead of the elytra rather than as well as it. In first person you see its hands. Online, the players nearest you are drawn with it too. The face is a bake rather than a face. Not in the single-file build.',
+        help: 'One switch for the detailed models, on by default: a generated character mesh instead of the built one, holding a scanned firework and, on a server, a sword instead of the boxes they are built from. It arrived as one fused surface with no skeleton, so it is given the joints the built figure has, at load: it walks, glides, swings and holds a firework or the generated sword the way the built one does. It came with its own feathered wings, which it wears instead of the elytra rather than as well as it. In first person you see its hands. Online, the players nearest you are drawn with it too. The face is a bake rather than a face. Not in the single-file build.',
       },
       { key: 'showBody', label: 'Show your body in first person', type: 'toggle', help: 'Your legs and boots below you when you look down. Your arms and the rocket in your hand are drawn either way.' },
       {
@@ -665,6 +665,7 @@ export class SettingsPanel {
   renderKeybinds() {
     const groups = new Map();
     for (const action of ACTIONS) {
+      if (!ONLINE && action.id === 'hotbar6') continue;
       if (!groups.has(action.group)) groups.set(action.group, []);
       groups.get(action.group).push(action);
     }

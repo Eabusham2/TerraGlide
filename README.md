@@ -350,7 +350,7 @@ On a server you get:
 - **Proximity voice**, if you switch it on in *Settings → Online*: players near
   you hear you from where you are, fading out with distance — push to talk on
   `Z`, or always on.
-- **Swords.** Slot 6 is a sword. Click to swing, Minecraft's way: a full swing
+- **Swords.** Slot 6 is a sword in server play only; local play keeps five rocket slots. Click to swing, Minecraft's way: a full swing
   every 0.625 s does full damage, a falling swing is a critical, and ten
   hearts is a life. The server decides every hit, so nobody can reach
   further or hit harder than the rules allow. Nobody can be hurt within a short

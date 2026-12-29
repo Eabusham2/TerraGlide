@@ -86,8 +86,11 @@ export const SWORD = {
   slot: SWORD_SLOT,
 };
 
-/** Every slot on the bar: the five rockets, then the sword. */
+/** Server play adds the sword; local play has only the five rockets. */
 export const SLOTS = [...HOTBAR, SWORD];
+export function slotsForMode(online) {
+  return online ? SLOTS : HOTBAR;
+}
 
 /** The fastest any firework holds you, level: the biggest one's cruise. */
 const FASTEST_CRUISE = Math.max(...HOTBAR.map((item) => item.topSpeed));
@@ -125,9 +128,10 @@ export { OXYGEN_REFILL_PER_S, OXYGEN_SECONDS, SUFFOCATION_PER_S };
 export { SPEED_MODE_COOLDOWN_S, SPEED_MODE_SECONDS, SURGE_FACTOR };
 
 export class Player extends Emitter {
-  constructor(frame) {
+  constructor(frame, { online = false } = {}) {
     super();
     this.frame = frame;
+    this.online = online;
     this.position = new THREE.Vector3();
     /**
      * Where to *draw* you.
@@ -302,7 +306,7 @@ export class Player extends Emitter {
 
   /** Is the sword in your hand rather than a rocket? */
   get holdingSword() {
-    return this.selectedSlot === SWORD_SLOT;
+    return this.online && this.selectedSlot === SWORD_SLOT;
   }
 
   /**
@@ -454,7 +458,9 @@ export class Player extends Emitter {
   }
 
   selectSlot(index) {
-    const next = clamp(index, 0, SLOTS.length - 1);
+    // The sixth key is a no-op locally, rather than selecting rocket V.
+    if (!this.online && index >= SWORD_SLOT) return;
+    const next = clamp(index, 0, slotsForMode(this.online).length - 1);
     if (next === this.selectedSlot) return;
     if (this.selectedSlot < HOTBAR.length) this.lastRocketSlot = this.selectedSlot;
     this.selectedSlot = next;
@@ -462,7 +468,7 @@ export class Player extends Emitter {
   }
 
   cycleSlot(delta) {
-    const count = SLOTS.length;
+    const count = slotsForMode(this.online).length;
     this.selectSlot((((this.selectedSlot + delta) % count) + count) % count);
   }
 

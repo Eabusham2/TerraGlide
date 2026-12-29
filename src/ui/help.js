@@ -1,4 +1,5 @@
 import { PAD_BINDS, PAD_STICKS } from '../camera/gamepad.js';
+import { ONLINE } from '../core/boot.js';
 import { keybinds } from '../core/keybinds.js';
 import { settings } from '../core/settings.js';
 import { formatHeight } from '../core/units.js';
@@ -113,7 +114,7 @@ export class HelpCard {
           <kbd>${escapeHtml(keybinds.labelFor('left'))}</kbd> <kbd>${escapeHtml(keybinds.labelFor('right'))}</kbd> yaw. A bank turns
           you, a loop goes all the way over, and you come back level when you land.</p>` : ''}
         <div class="help-grid">
-          ${ROWS.map(
+          ${ROWS.filter(([, actions]) => ONLINE || !actions.includes('hotbar6')).map(
             ([label, actions]) => `
               <div class="help-row">
                 <span class="help-keys">${actions

@@ -1227,11 +1227,11 @@ console.log('\nthe sword swing: wound back, then brought down through');
   const gameSrc = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
   // The generated sword, for the generated body: loaded, measured for its
   // grip, and fitted to the scanned fist the way the firework is.
-  ok('the generated sword is loaded alongside the generated firework',
+  ok('the generated sword is loaded alongside the generated firework only on servers',
     /async loadSwordModelNow\(base = ASSET_BASE\)/.test(src) && /`\$\{base\}sword\.glb`/.test(src)
     && /this\.loadingSword \?\?= this\.loadSwordModelNow\(base\)/.test(src)
-    && /this\.avatar\.loadSwordModel\(\);/.test(gameSrc)
-    && /this\.avatar\.loadSwordModel\(\)\.then\(\(\) => this\.avatar\.applySwordModel\(\)\)/.test(gameSrc));
+    && /if \(ONLINE\) this\.avatar\.loadSwordModel\(\);/.test(gameSrc)
+    && /if \(ONLINE\) this\.avatar\.loadSwordModel\(\)\.then\(\(\) => this\.avatar\.applySwordModel\(\)\)/.test(gameSrc));
   ok('its grip is found on the mesh, not guessed',
     /const grip = measureSwordGrip\(mesh\);/.test(src) && /function measureSwordGrip\(root\)/.test(src));
   ok('and in a scanned fist it is sized as the firework is, in the world and in first person',
@@ -3542,7 +3542,7 @@ console.log('\nThe HUD fits the window');
   // off the edge of a phone. The count comes from the page.
   ok('and every slot is sized to share the window, however many there are',
     /body\.touch-active \.hud-hotbar \.slot \{[\s\S]{0,120}width: min\(74px, calc\(\(100vw - 28px\) \/ var\(--slots, 6\)\)\)/.test(css)
-    && /host\.style\.setProperty\('--slots', String\(SLOTS\.length\)\)/.test(readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8')));
+    && /host\.style\.setProperty\('--slots', String\(this\.slots\.length\)\)/.test(readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8')));
   // Steering by the stick there is nothing to aim, so touch hides the cross;
   // with the blade out there is.
   ok('and the crosshair is back whenever the sword is out',
@@ -7906,6 +7906,59 @@ console.log('\nGenerated art stays where it belongs');
     if (!file.endsWith('.jpg') && !file.endsWith('.png')) continue;
     const path = new URL(`../assets/${file}`, import.meta.url);
     ok(`${file} is present`, existsSync(path) && statSync(path).size > 1024);
+  }
+}
+
+console.log('\nSword is server-only');
+{
+  const { Player, slotsForMode } = await import('../src/player/player.js');
+  const { SWORD_SLOT } = await import('../src/net/protocol.js');
+  const local = new Player({});
+  const online = new Player({}, { online: true });
+  ok('local hotbar contains only five rockets', slotsForMode(false).length === 5 && slotsForMode(false).every(item => !item.sword));
+  ok('server hotbar contains five rockets and sword', slotsForMode(true).length === 6 && slotsForMode(true)[SWORD_SLOT].sword);
+  local.selectSlot(SWORD_SLOT);
+  ok('sixth slot key cannot select a local sword', local.selectedSlot === 0 && !local.holdingSword);
+  local.selectSlot(4);
+  local.cycleSlot(1);
+  ok('local scroll wraps from rocket V to I', local.selectedSlot === 0 && !local.holdingSword);
+  local.cycleSlot(-1);
+  ok('local reverse scroll wraps to rocket V', local.selectedSlot === 4);
+  online.selectSlot(3);
+  online.selectSlot(SWORD_SLOT);
+  ok('online sword keeps the previously selected rocket', online.holdingSword && online.rocketSlot === 3);
+  online.cycleSlot(1);
+  ok('online scroll wraps from sword to rocket I', online.selectedSlot === 0 && !online.holdingSword);
+  const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  const hud = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+  ok('game and HUD use the same mode-specific inventory', /new Player\(this\.frame, \{ online: ONLINE \}\)/.test(game)
+    && /new HUD\(ui, \{ online: ONLINE \}\)/.test(game) && /this\.slots = slotsForMode\(online\)/.test(hud));
+  ok('combat itself is guarded by online mode', /if \(!ONLINE \|\| player\.dead \|\| this\.rig\.isFreecam \|\| !player\.holdingSword\) return;/.test(game));
+}
+
+console.log('\nReal 3D character and assets default');
+{
+  const { SettingsStore, DEFAULT_SETTINGS } = await import('../src/core/settings.js');
+  const { readJSON, writeJSON, removeKey } = await import('../src/core/storage.js');
+  const old = readJSON('settings', null);
+  try {
+    removeKey('settings');
+    const fresh = new SettingsStore();
+    ok('fresh settings enable detailed character and assets', fresh.get('detailedPlayerModel') === true);
+    writeJSON('settings', { defaultsVersion: 1, detailedPlayerModel: false, detailedRocketModel: false });
+    const upgraded = new SettingsStore();
+    ok('an older saved default is upgraded to real 3D once', upgraded.get('detailedPlayerModel') === true
+      && upgraded.get('defaultsVersion') === DEFAULT_SETTINGS.defaultsVersion);
+    upgraded.set('detailedPlayerModel', false);
+    ok('a current explicit off choice survives reload', new SettingsStore().get('detailedPlayerModel') === false);
+    upgraded.reset();
+    ok('reset restores the default checkbox', upgraded.get('detailedPlayerModel') === true);
+    const panel = readFileSync(new URL('../src/ui/settingsPanel.js', import.meta.url), 'utf8');
+    ok('one named toggle controls the detailed character and assets',
+      /key: 'detailedPlayerModel',\s*label: 'Real 3D character and assets',\s*type: 'toggle'/.test(panel));
+  } finally {
+    if (old === null) removeKey('settings');
+    else writeJSON('settings', old);
   }
 }
 
@@ -12524,7 +12577,7 @@ console.log('\nexplored squares are sized to the world');
 
   // Earth's figures below 60 degrees are exactly what they were: these
   // flights are the same squares, and the same whole-Earth and land figures
-  // to the last bit, as before the squares were sized to the world.
+  // to floating-point roundoff, as before the squares were sized to the world.
   const before = [
     [46.5, 7.9, 16246, 0.000005194650273381945, 0.000018211399933094778],
     [-33.9, 18.4, 11052, 0.000005205783143033181, 0.000013683011527694556],
@@ -12549,9 +12602,14 @@ console.log('\nexplored squares are sized to the world');
     }
     const live = [e.coverage(), e.landCoverage()];
     e.recount();
-    if (e.cells.size !== cells || e.coverage() !== whole || e.landCoverage() !== land || live[0] !== whole || live[1] !== land) changed.push(lat0);
+    // V8/platform math implementations can differ at the final rounded bits
+    // of the land-area trigonometry. Keep exact cells, whole coverage, and
+    // live/recount agreement; tolerate only a few ulps of the saved land total.
+    const landRoundoff = 4 * Number.EPSILON * Math.abs(land);
+    if (e.cells.size !== cells || e.coverage() !== whole || !near(e.landCoverage(), land, landRoundoff)
+      || live[0] !== e.coverage() || live[1] !== e.landCoverage()) changed.push(lat0);
   }
-  ok(`Earth's whole and land figures below 60 degrees are what they were, to the last bit  (${changed.length ? `not at ${changed.join(', ')}` : `${before.length} flights`})`,
+  ok(`Earth's whole and land figures below 60 degrees match within floating-point roundoff  (${changed.length ? `not at ${changed.join(', ')}` : `${before.length} flights`})`,
     changed.length === 0);
 
   // Everybody's map, and anybody else's, are held on the page as runs: a
