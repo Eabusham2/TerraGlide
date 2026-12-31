@@ -1072,6 +1072,25 @@ console.log('\nthe scanned city is something you stand on, not something you fal
   const stood = controller.groundHeightAt(0, 0, 42);
   ok(`with one, it is the street you can see  (${stood})`, Math.abs(stood - 40) < 0.01);
 
+  // The other sign of the same error. The scan is lined up with the height
+  // field on average, so half the time the field runs over the street, and
+  // where the terrain has stepped aside for the scan nothing is drawn there:
+  // standing on it is standing in the air above the pavement.
+  const over = new PlayerController({ player, terrain: { ...flat, heightAt: () => 42.5 }, buildings: null });
+  over.scanned = tiles;
+  const low = over.groundHeightAt(0, 0, 42.5);
+  ok(`a field above the street does not hold you up in the air  (${low})`, Math.abs(low - 40) < 0.01);
+  const crack = tiles.floorAt;
+  tiles.floorAt = () => null;
+  ok('a crack in the scan does not lift you out of the street',
+    Math.abs(over.groundHeightAt(0.5, 0, 40.5) - 40) < 0.01);
+  ok('but open ground with no scan is the field again', over.groundHeightAt(30, 0, 40.5) === 42.5);
+  tiles.floorAt = crack;
+  const drawn = new PlayerController({ player, terrain: { ...flat, heightAt: () => 42.5, meshHeightAt: () => 42.5 }, buildings: null });
+  drawn.scanned = tiles;
+  ok('and terrain that is drawn over the street is still what you stand on',
+    drawn.groundHeightAt(0, 0, 42.5) === 42.5);
+
   // Walk into the wall and be stopped short of it. The wall's near face is at
   // x = 4.75, so a 0.35 m capsule may stand at 4.40 and no further.
   controller.prevPosition.set(4.0, 40, 0);
@@ -6463,6 +6482,45 @@ console.log('\nThe view widens with how fast you are actually going');
   ok(`but it stops widening  (${at(400).toFixed(1)}\u00b0)`, at(400) === at(90));
 }
 
+console.log('\nOn foot the view is seven degrees narrower, until you run');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { CameraRig } = await import('../src/camera/cameraRig.js');
+  const { settings } = await import('../src/core/settings.js');
+  const was = { fov: settings.get('fov'), kick: settings.get('speedFovKick'), view: settings.get('perspective') };
+  settings.set('perspective', 'first');
+  settings.set('speedFovKick', true);
+  // The view the rig settles on, three seconds in.
+  const settled = (over, seconds = 3) => {
+    const camera = new THREE.PerspectiveCamera(settings.get('fov'), 1, 0.15, 1000);
+    const rig = new CameraRig(camera);
+    const player = {
+      position: new THREE.Vector3(), renderPosition: new THREE.Vector3(), velocity: new THREE.Vector3(),
+      height: 1.83, eyeHeight: 1.72, scale: 1, pitch: 0, yaw: 0, mode: 'walk', onGround: true,
+      swimming: false, sprinting: false, elytraDeployed: false, horizontalSpeed: 0, airborneSeconds: 0,
+      ...over,
+    };
+    for (let t = 0; t < seconds; t += 1 / 60) rig.update(player, 1 / 60, null, {});
+    return camera.fov;
+  };
+  for (const fov of [78, 100]) {
+    settings.set('fov', fov);
+    ok(`standing is ${fov - 7} on a setting of ${fov}  (${settled({}).toFixed(1)})`, near(settled({}), fov - 7, 0.1));
+    ok(`sprinting has the seven back  (${settled({ sprinting: true }).toFixed(1)})`, near(settled({ sprinting: true }), fov, 0.1));
+  }
+  settings.set('fov', 78);
+  const hop = { mode: 'fall', onGround: false };
+  ok('a hop is still on foot', near(settled({ ...hop, airborneSeconds: 0.5 }), 71, 0.1));
+  ok('a real fall is not', near(settled({ ...hop, airborneSeconds: 2 }), 78, 0.1));
+  ok('nor is a glide', near(settled({ mode: 'glide', onGround: false, elytraDeployed: true }), 78, 0.1));
+  ok('nor is swimming', near(settled({ swimming: true }), 78, 0.1));
+  settings.set('speedFovKick', false);
+  ok('with widening off a sprint leaves the view alone', near(settled({ sprinting: true }), 71, 0.1));
+  settings.set('fov', was.fov);
+  settings.set('speedFovKick', was.kick);
+  settings.set('perspective', was.view);
+}
+
 // ---------------------------------------------------------------------------
 console.log('\nThe tab icon is the thing you fly with');
 {
@@ -9262,7 +9320,7 @@ console.log('\nDive and zoom: what a pull-up is worth');
   }
 }
 
-console.log('\nWalking, jumping and falling like Minecraft');
+console.log('\nWalking like a person, jumping and falling like Minecraft');
 {
   const { Player } = await import('../src/player/player.js');
   const { PlayerController } = await import('../src/player/controller.js');
@@ -9293,11 +9351,16 @@ console.log('\nWalking, jumping and falling like Minecraft');
     const r = rig();
     r.player.onGround = true;
     run(r, 180, { forward: true });
-    ok('walking is 4.32 m/s', near(r.player.horizontalSpeed, 4.32, 0.05),
-      `${r.player.horizontalSpeed.toFixed(2)} m/s`);
+    const mph = () => r.player.horizontalSpeed / 0.44704;
+    ok('walking is 3 mph', near(mph(), 3, 0.03), `${mph().toFixed(2)} mph`);
+    ok('and is not a sprint', r.player.sprinting === false);
     run(r, 180, { forward: true, sprint: true });
-    ok('sprinting is 5.61 m/s', near(r.player.horizontalSpeed, 5.61, 0.05),
-      `${r.player.horizontalSpeed.toFixed(2)} m/s`);
+    ok('sprinting is 7 mph', near(mph(), 7, 0.05), `${mph().toFixed(2)} mph`);
+    ok('and says so', r.player.sprinting === true);
+    run(r, 180, { forward: true, crouch: true });
+    ok('sneaking is slower than walking', near(mph(), 0.9, 0.05), `${mph().toFixed(2)} mph`);
+    run(r, 30, { sprint: true });
+    ok('the sprint key held standing still is not a sprint', r.player.sprinting === false);
   }
   {
     const r = rig();
@@ -9413,7 +9476,7 @@ console.log('\nWalking, jumping and falling like Minecraft');
 // J2: a test on every mode.
 //
 // The individual behaviours are tested above and throughout — a fall reaches
-// 78.4, a walk is 4.32, a glide is Minecraft's tick. What was missing is the
+// 78.4, a walk is 3 mph, a glide is Minecraft's tick. What was missing is the
 // thing the request actually names: that the controller *picks* the right mode
 // for each state, and that each one moves you at all when it is picked. Those
 // are different failures. A mode that is never selected passes every test of
@@ -9458,7 +9521,7 @@ console.log('\nEvery mode, through the selector that chooses it');
     r.player.onGround = true;
     const went = moved(r, 120, { forward: true });
     ok(`standing on the ground is 'walk', and it moves you  (${went.toFixed(1)} m)`,
-      r.player.mode === 'walk' && went > 4, r.player.mode);
+      r.player.mode === 'walk' && went > 2, r.player.mode);
   }
   {
     const r = rig();

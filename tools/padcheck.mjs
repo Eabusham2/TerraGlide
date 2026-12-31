@@ -183,8 +183,8 @@ try {
   };
   const full = await pace(1);
   const half = await pace(0.55);
-  ok(`the left stick walks you the way you face  (${full.speed.toFixed(2)} m/s, ${full.along.toFixed(3)} along)`, full.speed > 2 && full.along > 0.95);
-  ok(`and half a push walks slower  (${half.speed.toFixed(2)} m/s)`, half.speed > 0.4 && half.speed < full.speed * 0.8);
+  ok(`the left stick walks you the way you face  (${full.speed.toFixed(2)} m/s, ${full.along.toFixed(3)} along)`, full.speed > 0.9 && full.along > 0.95);
+  ok(`and half a push walks slower  (${half.speed.toFixed(2)} m/s)`, half.speed > 0.3 && half.speed < full.speed * 0.8);
 
   const yaw0 = await p.evaluate(() => window.terraglide.player.yaw);
   await p.evaluate(() => { window.__pad.axes[2] = 1; });
@@ -395,7 +395,7 @@ try {
   await frames(v, 30);
   await v.evaluate(() => window.__xr.controllers.left.updateAxes('thumbstick', 0, 0));
   const at1 = await v.evaluate(() => ({ x: window.terraglide.player.position.x, z: window.terraglide.player.position.z }));
-  ok(`the left hand's stick walks you  (${Math.hypot(at1.x - at0.x, at1.z - at0.z).toFixed(1)} m)`, Math.hypot(at1.x - at0.x, at1.z - at0.z) > 1.5);
+  ok(`the left hand's stick walks you  (${Math.hypot(at1.x - at0.x, at1.z - at0.z).toFixed(1)} m)`, Math.hypot(at1.x - at0.x, at1.z - at0.z) > 0.4);
 
   // Standing, a head turned a quarter round: the eye stays where it is.
   // An eye leant forward along the bearing swung round the body as the

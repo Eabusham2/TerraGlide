@@ -5,6 +5,7 @@ import { FixedStep, catchUpSteps } from '../core/perf.js';
 import { settings } from '../core/settings.js';
 import { ON_EARTH, aeroFactor, gravityRatio, terminalSpeed } from '../geo/bodies.js';
 import { TICK, stepGlide, stepRocket } from './elytra.js';
+import { SPRINT_MPS, WALK_MPS } from './player.js';
 
 /**
  * Movement, collision and the two flight modes.
@@ -17,15 +18,10 @@ import { TICK, stepGlide, stepRocket } from './elytra.js';
 
 const GRAVITY = 32; // metres / second^2, Minecraft-flavoured rather than 9.81
 /**
- * Minecraft's own ground speeds, converted from blocks per tick.
- *
- * Walking is 0.21585 b/t, sprinting 0.2806 and sneaking 0.06475 — 4.32, 5.61
- * and 1.30 metres a second. Sprinting used to be 8.2, which is a fast jog for
- * a helicopter and made every other number in the movement model a guess.
+ * Sneaking, as Minecraft has it: three tenths of a walk. It was 1.30 m/s
+ * against a walk of 4.32, and left there it would have been a walk.
  */
-const WALK_SPEED = 4.32;
-const SPRINT_SPEED = 5.61;
-const CROUCH_SPEED = 1.3;
+const CROUCH_SPEED = WALK_MPS * 0.3;
 /** 0.42 blocks per tick off the ground, which clears a block and a quarter. */
 const JUMP_SPEED = 8.4;
 /**
@@ -73,6 +69,8 @@ const BANK_TURN = 0.8;
  */
 const TERMINAL_EASE = 0.85;
 const RESYNC_M = 200;
+/** How far a hole in the scanned street is bridged at the height of its edge, metres. */
+const SCAN_CRACK_M = 2;
 /** How far the feet can be lifted per second when walking up a slope. */
 const STEP_SMOOTHING = 12;
 /** Creative flight, metres per second, cruise and sprint. */
@@ -146,6 +144,10 @@ export class PlayerController {
      * not drop the floor to sea level under you. See groundHeightAt.
      */
     this.lastKnownFloor = NaN;
+    /** The last scanned street stood on, for the cracks in it. See groundHeightAt. */
+    this.scanFloor = { x: NaN, y: NaN, z: NaN };
+    /** Whether the floor last answered with was the scan's. */
+    this.onScan = false;
   }
 
   /**
@@ -191,6 +193,9 @@ export class PlayerController {
 
     player.syncGeo();
     player.groundHeight = this.groundHeightAt(player.position.x, player.position.z, player.position.y);
+    player.floorDrop = this.onScan
+      ? Math.max(0, this.terrain.heightAt(player.position.x, player.position.z) - player.groundHeight)
+      : 0;
     this.readGroundSlope(player);
     // Under water the useful floor is the sea bed, not the surface above you.
     if (player.swimming) {
@@ -251,6 +256,8 @@ export class PlayerController {
     const gliding = !flying && player.elytraDeployed && !player.onGround;
     player.mode = flying ? 'fly' : gliding ? 'glide' : player.onGround ? 'walk' : 'fall';
 
+    // Only tickGround can say otherwise.
+    player.sprinting = false;
     if (flying) this.tickFly(step, input, scale);
     else if (gliding) this.tickGlide(step, input);
     else this.tickGround(step, input, scale);
@@ -411,13 +418,15 @@ export class PlayerController {
     const strideScale = Math.pow(scale, 0.75);
     const swimming = player.swimming;
 
-    let speed = swimming ? SWIM_SPEED : WALK_SPEED;
-    if (!swimming && input.sprint) speed = SPRINT_SPEED;
+    let speed = swimming ? SWIM_SPEED : WALK_MPS;
+    if (!swimming && input.sprint) speed = SPRINT_MPS;
     if (!swimming && input.crouch) speed = CROUCH_SPEED;
     if (swimming && input.sprint) speed = SWIM_SPEED * 1.7;
     speed *= strideScale;
 
     const [forward, strafe, push] = moveAxes(input);
+    player.sprinting = Boolean(input.sprint) && !input.crouch && !swimming
+      && (forward !== 0 || strafe !== 0);
     let targetX = 0;
     let targetZ = 0;
     if (forward !== 0 || strafe !== 0) {
@@ -657,6 +666,8 @@ export class PlayerController {
   /** Highest walkable surface under a point: the terrain, or a building roof. */
   groundHeightAt(x, z, referenceY, colliders) {
     let ground = this.terrain.heightAt(x, z);
+    let drawnHere = false;
+    this.onScan = false;
 
     // Stand on the ground you can see.
     //
@@ -707,6 +718,7 @@ export class PlayerController {
       // the mesh refines it morphs, and the player rides the morph.
       if (drawn !== null) {
         ground = drawn;
+        drawnHere = true;
         this.lastKnownFloor = ground;
       }
       // Nothing drawn here at all — the tile has not been built yet. Sea level
@@ -730,8 +742,33 @@ export class PlayerController {
     // in the street outside a tower every surface of the tower is over your
     // head and none of them is what you are standing on.
     if (this.scanned?.floorAt && Number.isFinite(referenceY)) {
-      const scanned = this.scanned.floorAt(x, z, referenceY);
-      if (scanned !== null && scanned > ground) ground = scanned;
+      let scanned = this.scanned.floorAt(x, z, referenceY);
+      const last = this.scanFloor;
+      if (scanned !== null) {
+        last.x = x;
+        last.y = scanned;
+        last.z = z;
+      } else if (!drawnHere
+        && Math.hypot(x - last.x, z - last.z) < SCAN_CRACK_M
+        && Math.abs(referenceY - last.y) < SCAN_CRACK_M) {
+        // A crack between two tiles is not a place to be lifted out of.
+        scanned = last.y;
+      }
+      // And where the scan is all there is to see, it is the floor whichever
+      // side of the height field it falls.
+      //
+      // The terrain steps aside under the scan, so nothing is drawn at the
+      // field's height there, but the field was still the least the floor
+      // could be. The two are lined up by one lift for the whole view and
+      // agree only on average: a survey sampled every ten or thirty metres,
+      // with half the rooftops smeared into it, runs metres over a street as
+      // often as under it. Over it, you stood on nothing at the field's height
+      // and looked down at the pavement from there — two metres of error is an
+      // eye at 3.7 m, and every car and doorway half the size it should be.
+      if (scanned !== null && (scanned > ground || !drawnHere)) {
+        ground = scanned;
+        this.onScan = true;
+      }
     }
 
     const list =
