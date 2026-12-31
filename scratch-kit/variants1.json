@@ -1,0 +1,37 @@
+{
+ "asIs": [],
+ "noSnowInFragment": [
+  [
+   "#ifdef REAL_SNOW",
+   "#ifdef NO_SUCH_THING"
+  ]
+ ],
+ "noTrail": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (false) {"
+  ]
+ ],
+ "nearTestTight": [
+  [
+   "if (troddenNear(at + go * reach * 0.5, max(0.45, reach * length(go)))) {",
+   "if (troddenNear(at, 0.15)) {"
+  ]
+ ],
+ "noLumps": [
+  [
+   "if (away < 45.0) {\n        vec2 on",
+   "if (false) {\n        vec2 on"
+  ]
+ ],
+ "noTrailNoLumps": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (false) {"
+  ],
+  [
+   "if (away < 45.0) {\n        vec2 on",
+   "if (false) {\n        vec2 on"
+  ]
+ ]
+}

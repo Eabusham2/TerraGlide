@@ -82,6 +82,31 @@ if (flag('tour', '')) {
   }
   writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 1)); await browser.close(); process.exit(0);
 }
+// node snowrig.mjs --root <checkout> --real --cost <out.json> [--rounds 5] [--ratio 2] [--variants file.json]: times a frame with one thing in the ground's shader changed at a time, round and round, and ends.
+if (flag('cost', '')) {
+  const { writeFileSync } = await import('node:fs'); const out = resolve(flag('cost')); mkdirSync(dirname(out), { recursive: true });
+  const VARIANTS = flag('variants', '') ? JSON.parse(readFileSync(resolve(flag('variants')), 'utf8')) : { asIs: [] };
+  const run = (body) => page.evaluate(new Function(`return (async () => { ${body} })()`)); const report = { size: `${W}x${H}`, ratio: Number(flag('ratio', '2')), places: {} };
+  report.gpu = await run(`const gl = g.renderer.getContext(); const i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : '';`);
+  const measure = () => run(`const VARIANTS = ${JSON.stringify(VARIANTS)}; const gl = g.renderer.getContext(); const px = new Uint8Array(4); const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    const mats = []; g.scene.traverse((o) => { const m = o.material; if (m?.uniforms?.uTrail && !mats.includes(m)) mats.push(m); }); for (const m of mats) m.__text ??= m.fragmentShader;
+    const missing = []; const wear = (name) => { for (const m of mats) { let t = m.__text; for (const [a, b] of VARIANTS[name]) { if (!t.includes(a)) { missing.push(name + ': ' + a.slice(0, 50)); continue; } t = t.split(a).join(b); } if (m.fragmentShader !== t) { m.fragmentShader = t; m.needsUpdate = true; } } };
+    g.renderer.setPixelRatio(${Number(flag('ratio', '2'))}); g.drawAhead(); const all = {}; const frame = () => { const t = performance.now(); g.renderer.render(g.scene, g.camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+    for (let round = 0; round <= ${Number(flag('rounds', '5'))}; round++) for (const name of Object.keys(VARIANTS)) { wear(name); frame(); if (!round) continue; frame(); const some = []; for (let i = 0; i < ${Number(flag('frames', '9'))}; i++) { some.push(frame()); await new Promise((r) => setTimeout(r, 1)); } (all[name] ??= []).push(med(some)); }
+    for (const m of mats) { m.fragmentShader = m.__text; m.needsUpdate = true; } g.renderer.setPixelRatio(1); const res = {}; for (const [k, v] of Object.entries(all)) res[k] = { ms: +med(v).toFixed(1), rounds: v.map((x) => +x.toFixed(1)) }; return { res, missing: [...new Set(missing)], materials: mats.length };`);
+  for (const [name, [lat, lon, yaw]] of Object.entries(JSON.parse(flag('places', '{"valley":[46.6235,8.0365,2.6],"pass":[46.585,7.961,0.4]}')))) {
+    const r = report.places[name] = {};
+    try {
+      await run(`g.settings.set('perspective', 'first'); await go(${lat}, ${lon}, { s: ${Number(flag('settle', 30))}, yaw: ${yaw}, pitch: -0.12 }); steps(10, 1 / 30, {}); g.player.yaw = ${yaw}; g.player.pitch = -0.12; steps(1, 1 / 30, {});`);
+      r.stand = await measure();
+      await run(`g.snow.moved(null); steps(234, 1 / 30, { forward: true }); g.player.yaw = ${yaw} + Math.PI; await wait(4); steps(1, 1 / 30, {}); g.player.yaw = ${yaw} + Math.PI; g.player.pitch = -0.45; steps(1, 1 / 30, {});`);
+      r.lookingBack = await measure();
+    } catch (e) { r.error = String(e.message).slice(0, 900); }
+    r.log = log.splice(0).slice(0, 8);
+    for (const view of ['stand', 'lookingBack']) if (r[view]) console.log(name, view, Object.entries(r[view].res).map(([k, v]) => `${k} ${v.ms}`).join('  |  '), r[view].missing.join('; ')); if (r.error || r.log.length) console.log(name, r.error ?? '', r.log.join('\n'));
+  }
+  writeFileSync(out, JSON.stringify(report, null, 1)); await browser.close(); process.exit(0);
+}
 // node snowrig.mjs --root <checkout> --real --phone <folder>: the game as a phone shows it, upright and on its side, with everything on the screen.
 if (flag('phone', '')) {
   const { writeFileSync } = await import('node:fs'); const out = resolve(flag('phone')); mkdirSync(out, { recursive: true }); const [lat, lon, alt, yaw] = flag('at', '40.595,14.5,700,55').split(',').map(Number);
