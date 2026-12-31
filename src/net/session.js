@@ -806,7 +806,9 @@ export class OnlineSession extends Emitter {
       seq: ++this.seq,
       lat: geo.lat,
       lon: geo.lon,
-      alt: player.position.y,
+      // Without the snow you are standing on: how deep it is drawn is up to
+      // whoever is looking, and they may not have it on at all.
+      alt: player.position.y - (this.game.controller?.snowLift ?? 0),
       agl: player.altitudeAboveGround,
       vel: [
         player.velocity.x * player.speedMultiplier,

@@ -2,7 +2,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { settings } from '../core/settings.js';
 import { BODY, ON_EARTH, gravityRatio } from '../geo/bodies.js';
-import { climateAt, snowLineM } from '../geo/climate.js';
+import { climateAt, snowLiesFromM } from '../geo/climate.js';
 import { skyFrame } from '../geo/ephemeris.js';
 import { skyDate, solarPosition, sunDirection } from '../geo/sun.js';
 import { Atmosphere, SKY_COLUMNS, SKY_ROWS, groundLight } from './atmosphere.js';
@@ -337,11 +337,7 @@ export class Sky {
       date: this.date,
       landFraction: this.landFraction ?? 0.6,
     });
-    // Off is a line nothing can reach: the shader's own smoothstep then never
-    // leaves zero, so there is no second code path to keep in step.
-    shared.uSnowLine.value = settings.get('seasonalSnow')
-      ? snowLineM(this.climate.seaLevelAvgC)
-      : 1e9;
+    this.climate.snowFromM = snowLiesFromM(this.climate.seaLevelAvgC);
   }
 
   /**
@@ -563,7 +559,6 @@ export class Sky {
       band: BODY.density > 0 ? `air ${airFraction(BODY.density)} of Earth's` : 'no air',
       gravity: gravityRatio(),
     };
-    shared.uSnowLine.value = 1e9;
   }
 
   setLandFraction(value) {

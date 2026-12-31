@@ -5,6 +5,8 @@ import {
   AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LAND_LIGHT_GLSL, airUniforms, bestUniforms, landLightUniforms, wearLook, whenBest,
 } from './bestGraphics.js';
 import { CLOUD_SHAPE_GLSL, cloudSharedUniforms, cloudUniforms } from './clouds.js';
+import { NO_SNOW_M } from '../geo/snowCover.js';
+import { SNOW_DEPTH_GLSL, SNOW_TRAIL_GLSL, createSnowUniforms, snowUniforms } from './snow.js';
 import { WATER_LIGHT_GLSL, waterUniforms, waveUniforms } from './waves.js';
 
 /**
@@ -320,7 +322,7 @@ const TERRAIN_VERT = /* glsl */ `
   varying float vHeight;
   varying float vBed;
   varying vec3 vWorld;
-
+${whenBest(SNOW_DEPTH_GLSL, 'snow')}
   void main() {
     vUv = uv;
     // The unclamped ground height, sea floor included. The surface is clamped
@@ -330,6 +332,11 @@ const TERRAIN_VERT = /* glsl */ `
     vec3 settling = vec3(position.x, mix(prevY, position.y, uMorph), position.z);
     vec4 worldPos = modelMatrix * vec4(settling, 1.0);
     vHeight = worldPos.y;
+    #ifdef REAL_SNOW
+    // Up by what is lying on it. You stand on this, less what your feet have
+    // pressed down: Snow.footing is the other half of the same sum.
+    worldPos.y += snowDepth(vHeight);
+    #endif
     vWorld = worldPos.xyz;
     // "flat" is a reserved interpolation qualifier in GLSL ES 3, hence the name.
     vec2 groundOffset = worldPos.xz - cameraPosition.xz;
@@ -385,7 +392,6 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform float uFogEnabled;
-  uniform float uSnowLine;
   // How much of the horizon's colour the sea reflects at a grazing angle.
   uniform float uSeaSkyShare;
   uniform float uHasTexture;
@@ -532,7 +538,7 @@ ${CLOUD_NOISE_GLSL}
 
 ${CLOUD_SHADOW_ONLY_GLSL}
 ${PLAYER_SHADOW_GLSL}
-${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATER_LIGHT_GLSL, 'water')}
+${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATER_LIGHT_GLSL, 'water')}${whenBest(SNOW_DEPTH_GLSL + SNOW_TRAIL_GLSL, 'snow')}
   /**
    * What the ground looks like when there is no photograph of it yet.
    *
@@ -800,17 +806,116 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     vec3 bare = groundNotLoaded(flatness) * (uAmbient * (0.78 + 0.34 * sky) + uSunColor * wrapped * shade);
     lit = mix(bare, lit, uHasTexture);
 
-    // Snow above the seasonal snow line, on ground that is not too steep.
+    #ifdef REAL_SNOW
+    // Snow, as deep as it lies here.
     //
-    // Deliberately weak and deliberately gradual. Snow used to arrive as a
-    // switch — one flat tile crossed the line and turned into a white
-    // rectangle while its neighbour stayed green. It now fades in over a full
-    // kilometre of height, drifts about with the ground so the line is never
-    // straight, sheds off any real slope, and only ever tints what is already
-    // there rather than painting over it.
-    float snow = smoothstep(uSnowLine, uSnowLine + 1000.0, vHeight) * flatness;
-    vec3 snowColour = vec3(0.86, 0.88, 0.92) * (uAmbient + uSunColor * wrapped);
-    lit = mix(lit, snowColour, snow * 0.45);
+    // It used to be the same white over everything, and that is a film: the
+    // woods went as pale as the fields, and what it looked like was a photograph
+    // left in the sun. So the photograph says what is under it. A field, a
+    // pasture or a scree goes white; a wood is dark from above all winter,
+    // dusted and no more; a lake stays a lake; and a cliff keeps none.
+    vec3 white = vec3(0.0);
+    float laid = snowDepth(vHeight - 60.0 * vNormalW.z * sign(uLatitude));
+    if (laid > 0.0) {
+      vec3 ray = vWorld - cameraPosition;
+      float away = length(ray);
+      ray /= max(away, 1e-3);
+      float holds = smoothstep(0.35, 0.80, flatness);
+      vec3 top = n;
+      vec2 at = vWorld.xz;
+      float down = 0.0;
+      float hollow = 1.0;
+      float sunIn = 1.0;
+      // What has been trodden into it. The ground is drawn at the top of the
+      // snow, so from there the line of sight goes on down until it meets what
+      // is left of it: the wall of a print, or its floor.
+      if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {
+        float all = snowDepth(vHeight);
+        float fall = max(-dot(n, ray) / max(n.y, 0.2), 0.03);
+        float reach = min(all / fall, 5.0);
+        vec2 go = ray.xz;
+        if (troddenNear(at + go * reach * 0.5, max(0.45, reach * length(go)))) {
+          float strides = clamp(reach * length(go) / 0.05, 8.0, 32.0);
+          float stride = reach / strides;
+          float t = 0.0;
+          float deep = min(trodden(at).x, all);
+          for (int i = 0; i < 32; i++) {
+            if (t * fall >= deep || t > reach) break;
+            t += stride;
+            deep = min(trodden(at + go * t).x, all);
+          }
+          if (t > 0.0) {
+            float over = t - stride;
+            for (int i = 0; i < 5; i++) {
+              float half_ = 0.5 * (over + t);
+              if (half_ * fall < min(troddenSmooth(at + go * half_).x, all)) over = half_; else t = half_;
+            }
+          }
+          down = t * fall;
+          at += go * t;
+          float e = max(0.8 * trailTexel(at), max(0.010, away * 0.0012));
+          vec2 up = vec2(snowTop(troddenSmooth(at + vec2(e, 0.0))) - snowTop(troddenSmooth(at - vec2(e, 0.0))),
+                         snowTop(troddenSmooth(at + vec2(0.0, e))) - snowTop(troddenSmooth(at - vec2(0.0, e)))) / (2.0 * e);
+          top = normalize(n + vec3(-up.x, 0.0, -up.y) * n.y);
+          // Down there it sees less of the sky, and the sun only over the edge.
+          hollow = 1.0 - 0.55 * down / (down + 0.10);
+          vec2 sunward = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
+          float climb = max(uSunDir.y, 0.0) / max(length(uSunDir.xz), 1e-3);
+          float buried = 0.0;
+          for (int i = 1; i <= 6; i++) {
+            float s = 0.012 * float(i * i) + 0.012;
+            buried = max(buried, down - s * climb + snowTop(trodden(at + sunward * s)));
+          }
+          sunIn = 1.0 - smoothstep(0.0, 0.03, buried);
+          #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+            // As far off as what is seen, so a boot standing in its own print
+            // is in front of the floor of it and not under the ground.
+            if (t > 0.0 && vIsPerspective != 0.0) {
+              gl_FragDepth = log2(1.0 + (vFragDepth - 1.0) * (1.0 + t / away)) * logDepthBufFC * 0.5;
+            }
+          #endif
+        }
+      }
+      #ifdef BEST_GRAPHICS
+      // What the wind does to the top of it: low ripples across, and lumps the
+      // size of a thumb. Near enough to see them, and nowhere else.
+      if (away < 50.0) {
+        vec2 on = at - uSnowPin;
+        vec3 ripple = lumps(vec2(on.x * 1.1 + on.y * 0.7, on.y * 3.0 - on.x * 1.9));
+        vec3 lump = lumps(on * 15.0);
+        vec2 slope = vec2(ripple.y * 1.1 - ripple.z * 1.9, ripple.y * 0.7 + ripple.z * 3.0) * 0.016 * (1.0 - smoothstep(15.0, 50.0, away))
+          + lump.yz * 15.0 * 0.0035 * (1.0 - smoothstep(4.0, 14.0, away));
+        top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down));
+      }
+      #endif
+      float left = max(laid - down, 0.0);
+      float photo = mix(0.2, texelLuma, uHasTexture);
+      float dry = mix(1.0, smoothstep(0.45, 0.80, albedo.r / max(albedo.b, 1e-4)), uHasTexture);
+      float ground = smoothstep(0.025, 0.115, photo);
+      // Under your feet it is the floor of the wood you are looking at, and there is snow on that.
+      float close = 1.0 - smoothstep(10.0, 60.0, away);
+      float lies = mix(0.07, 0.95, max(ground, 0.55 * close)) * max(dry, 0.6 * close);
+      // Thin, it is see-through. Where the picture has snow in it already, it knows better.
+      lies *= (1.0 - exp(-40.0 * left)) * holds * (1.0 - 0.8 * smoothstep(0.45, 0.75, photo));
+      // It hides the light and shade the photograph has in it, and has to be
+      // given its own: one on the level, more towards the sun, less and bluer
+      // away from it. With Best graphics the hill it lies on has its light given
+      // to it below, along with everything else, and only the rest is due here.
+      #ifdef BEST_GRAPHICS
+      float due = max(dot(n, uSunDir), 0.0);
+      #else
+      float due = max(uSunDir.y, 0.0);
+      #endif
+      float sunny = max(dot(top, uSunDir), 0.0) * sunIn;
+      float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
+      vec3 snowfield = mix(vec3(0.58, 0.68, 0.83), vec3(0.93, 0.94, 0.95), smoothstep(0.40, 1.0, toSun))
+        * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45) * (0.92 + 0.5 * min(photo, 0.2));
+      // And what stands out of it is not in the leaf it was photographed in.
+      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(1.04, 0.99, 0.95), 0.5 * smoothstep(0.0, 0.12, laid));
+      lit = mix(lit * mix(1.0, hollow, min(1.0, down * 20.0)), min(snowfield, vec3(1.0)) * shade, lies);
+      white = snowfield * lies;
+    }
+    #endif
 
     #ifdef BEST_GRAPHICS
     // The sun that is up now, when it is low enough to look nothing like the one
@@ -818,6 +923,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // between the two.
     float open = hillSun(vWorld, 1.0);
     lit = inThisLight(lit, facingTheSun(n), open);
+    #ifdef REAL_SNOW
+    // Snow lies among snow, and every slope of it lights the ones across from
+    // it: the side away from the sun is blue, and never dark.
+    if (uLowSun >= 0.004) lit = min(lit + white * uDayShade * 0.25, vec3(1.0));
+    #endif
     lit = byNight(lit, uNight);
     #else
     lit = mix(lit, lit * vec3(0.46, 0.52, 0.7), uNight);
@@ -989,7 +1099,7 @@ export function createTerrainMaterial(shared) {
       uFogColor: shared.uFogColor,
       uFogDensity: shared.uFogDensity,
       uFogEnabled: shared.uFogEnabled,
-      uSnowLine: shared.uSnowLine,
+      ...snowUniforms(shared),
       uSeaSkyShare: shared.uSeaSkyShare,
       uNight: shared.uNight,
       uCloudTime: shared.uCloudTime,
@@ -1103,7 +1213,9 @@ export function createSharedUniforms() {
     uFogColor: { value: new THREE.Color(0.68, 0.75, 0.85) },
     uFogDensity: { value: 1 / 26000 },
     uFogEnabled: { value: 1 },
-    uSnowLine: { value: 2600 },
+    /** The height snow lies from, metres: nothing until somebody says. See world/snow.js. */
+    uSnowLine: { value: NO_SNOW_M },
+    ...createSnowUniforms(),
     /**
      * The most of the horizon's colour the sea reflects, towards a grazing
      * angle. 0.6 with Realistic water on; 0.85, as it always was, with it off.

@@ -107,6 +107,16 @@ export class PlayerController {
      */
     this.scanned = null;
     /**
+     * What is lying on the ground, when something is: you stand on it, or as
+     * far down in it as you have sunk. Set by the game. See world/snow.js.
+     */
+    this.snow = null;
+    /** How high the ground under you is without it, and how far above that the floor is. */
+    this.bareGround = 0;
+    this.snowLift = 0;
+    /** Whether the floor is ground that can have any on it: not a roof, and not the scan's streets. */
+    this.onSnow = false;
+    /**
      * The world's gravity and air, as fractions of Earth's — one and one on
      * Earth, where every number below is Minecraft's own. The world is fixed
      * for the life of the page (see core/boot.js), so this never changes.
@@ -771,12 +781,24 @@ export class PlayerController {
       }
     }
 
+    // The scan's streets have nothing on them to stand in: they are a photograph
+    // of a day without any.
+    this.bareGround = ground;
+    this.onSnow = Boolean(this.snow) && !this.onScan;
+    this.snowLift = this.onSnow ? this.snow.footing(ground) : 0;
+    ground += this.snowLift;
+
     const list =
       colliders ?? (this.buildings ? this.buildings.collidersNear(x, z, this.player.radius + 1) : []);
 
     for (const collider of list) {
       if (!pointInPolygon(x, z, collider.polygon)) continue;
       // Solid: the ground inside a footprint is its roof, at any height.
+      // On a roof you are out of the snow round the house.
+      if (collider.top > ground) {
+        this.snowLift = 0;
+        this.onSnow = false;
+      }
       ground = Math.max(ground, collider.top);
     }
     return ground;
