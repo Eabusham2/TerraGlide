@@ -877,7 +877,6 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
           #endif
         }
       }
-      #ifdef BEST_GRAPHICS
       // What the wind does to the top of it: low ripples across, and lumps the
       // size of a thumb. Near enough to see them, and nowhere else.
       if (away < 45.0) {
@@ -887,7 +886,6 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         if (away < 13.0) slope += lumps(on * 15.0).yz * 0.0525 * (1.0 - smoothstep(4.0, 13.0, away));
         top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down));
       }
-      #endif
       float left = max(laid - down, 0.0);
       float photo = mix(0.2, texelLuma, uHasTexture);
       float dry = mix(1.0, smoothstep(0.45, 0.80, albedo.r / max(albedo.b, 1e-4)), uHasTexture);
@@ -913,6 +911,17 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
       vec3 snowfield = mix(vec3(0.58, 0.68, 0.83), vec3(0.93, 0.94, 0.95), smoothstep(0.40, 1.0, toSun))
         * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45) * (0.92 + 0.5 * min(photo, 0.2));
+      // In full daylight a camera is set so that snow is not quite white. At
+      // white there is nothing left to draw a footprint with. With the sun low
+      // Best graphics takes this much off the light itself.
+      #ifdef BEST_GRAPHICS
+      snowfield *= mix(0.83, 1.0, smoothstep(0.0, 0.4, uLowSun));
+      #else
+      snowfield *= 0.83;
+      #endif
+      // The night light is set for woods and fields. Snow is still the brightest
+      // thing in it, and it is still night.
+      snowfield *= 1.0 - 0.5 * uNight;
       // And what stands out of it is not in the leaf it was photographed in, nor
       // is the grass on a slope too steep to keep any.
       float leaf = smoothstep(0.0, 0.18, (albedo.g - max(albedo.r, albedo.b)) / (albedo.g + 1e-3));

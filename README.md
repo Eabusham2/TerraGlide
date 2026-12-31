@@ -211,6 +211,13 @@ Jumping and falling are Minecraft's numbers: a jump that clears exactly a block
 and a quarter, and a fall that reaches terminal velocity instead of accelerating
 forever.
 
+Where there is snow on the ground you walk in it. You start on top and go in a
+little further with every step, and slowly while you stand: footprints first,
+each deeper than the last, and once you are in it a furrow behind each leg. They
+fill in again behind you in a minute or two, sooner while more is coming down. A
+jump puts you back on top at once while you are still leaving prints, and out of
+the furrows it takes two or three.
+
 Speed mode multiplies *displacement*, not forces — you cover twice the ground
 without the aircraft handling like a different machine. It comes on like a
 switch and goes off like momentum: it bleeds away over a few seconds, and a
@@ -627,14 +634,19 @@ One rule, applied in one order, everywhere:
      off, and waves as steep as that wind has been measured to raise. Waves go
      only where the photograph shows water, and the water's own colour is the
      photograph's.
-   - **Snow above the seasonal snow line**, as a tint of at most 45% on ground
-     that is not too steep, fading in over a kilometre of height. The snow
-     line itself is computed from the place's climate rather than picked.
-     Satellite mosaics are stitched from whatever was cloud-free, which is
-     usually summer, so a January alp photographs green; this is the one
-     seasonal thing the imagery cannot say for itself. Turn the whole of it
-     off with **Settings → World → Seasonal snow** if you would rather see
-     only the picture.
+   - **Snow, where it is lying.** Whether there is any and how deep are read
+     off the live weather service for where you are, and from there up and
+     down the hill at the rate it gets deeper with height; high up, or on bare
+     ground with hills round it, a ring of places about you says where it
+     starts. Where the service cannot be reached it is where snow lies in an
+     ordinary year at that latitude and month. It lies on ground that is not
+     too steep, never on the sea or a roof, and it is drawn no deeper than
+     45 cm however deep it is. What is made up is the grain of it and your own
+     tracks. Satellite mosaics are stitched from whatever was cloud-free, which
+     is usually summer, so a January alp photographs green; this is the one
+     seasonal thing the imagery cannot say for itself. Turn the whole of it off
+     with **Settings → World → Real snow** if you would rather see only the
+     picture.
 
    The crown-scale noise that used to be on this list is gone. Woodland relief
    now reads the crowns off the photograph itself — a high-pass of the picture
@@ -664,9 +676,11 @@ for one at startup and falls back to flat colour when there is no network or the
 host is blocked, so it is a little plainer offline and weighs a lot less either
 way.
 
-Above that there is weather — cloud cover and rain or snow for the place and
-month you are in, from the same climate model as the temperature readout. It is
-a climatology, not a forecast: the doldrums are cloudy, the subtropics are not,
+Above that there is weather — cloud cover, wind, and rain or snow as it is where
+you are right now, from the live weather service: if it is snowing there, it is
+snowing here. Where that cannot be reached they come from the same climate model
+as the temperature readout, for the place and month you are in. That is a
+climatology, not a forecast: the doldrums are cloudy, the subtropics are not,
 and Antarctica is overcast and bone dry.
 
 ### How the world is put together
@@ -733,7 +747,9 @@ goes below three quarters, because a world drawn small and stretched back up is
 a different, worse-looking game; past that floor the horizon comes in, and only
 when there is no horizon left to give does the preset move a step — quickly
 downwards, slowly back up, and slower again each time a step up has not held.
-It says so when it does, and picking one by hand takes it from there.
+The first of those steps down from High is **Best graphics** and the last one
+back is too, unless you have switched it yourself. It says so when it does, and
+picking one by hand takes it from there.
 
 **Best graphics**, in **Settings → Graphics**, is the most realistic picture of
 Earth the game can draw: a sky and haze worked out from the air itself, golden
@@ -802,8 +818,8 @@ src/
                     the worlds, their orbits and their place names
   tiles/            provider registry, worker, imagery streamer, elevation field
   world/            terrain quadtree, shaders, sky, weather, scenery, buildings,
-                    panorama, teleport; and Best graphics: the air, clouds, waves,
-                    rain and the shadows of mountains
+                    panorama, teleport; the snow you walk in; and Best graphics:
+                    the air, clouds, waves, rain and the shadows of mountains
   player/           state, walking and collision, elytra physics, autopilot, avatar
   camera/           camera rig, freecam, input and mouse modes, game controllers, VR
   ui/               HUD, minimap, world map, settings, cheats, help, waypoints,

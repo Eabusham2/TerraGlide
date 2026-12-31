@@ -14148,6 +14148,29 @@ console.log('\na jump looks like one');
   ok('a step down off a kerb is not a jump', Math.abs(legs()[0] - legs()[1]) < 0.05);
 }
 
+console.log('\na cloud has no edge where a mountain stands in it');
+{
+  const clouds = readFileSync(new URL('../src/world/clouds.js', import.meta.url), 'utf8');
+  const coats = Number(/^const COATS = (\d+);/m.exec(clouds)[1]);
+  // What the shader gives coat n of a cloud that hides so much of what is behind it.
+  const coat = (hides, n) => hides / coats / (1 - n * (hides / coats));
+  ok('it is laid on in coats, by the sum these numbers are for', coats === 3
+    && /float coat = min\(1\.0, c\.a\) \/ \$\{COATS\.toFixed\(1\)\};/.test(clouds)
+    && /coat \/ \(1\.0 - vCoat \* coat\)/.test(clouds) && /geometry\.instanceCount = COATS;/.test(clouds));
+  let worst = 0;
+  let step = 0;
+  for (const hides of [0.05, 0.3, 0.7, 0.97, 1]) {
+    let shows = 1;
+    for (let n = 0; n < coats; n++) {
+      shows *= 1 - coat(hides, n);
+      step = Math.max(step, Math.abs(1 - shows - (hides * (n + 1)) / coats));
+    }
+    worst = Math.max(worst, Math.abs(1 - shows - hides));
+  }
+  ok('with nothing in the way they come to exactly the one picture', worst < 1e-9);
+  ok('and each one a slope is in front of takes the same share off', step < 1e-9);
+}
+
 console.log('\nevery module still parses');
 {
   /*

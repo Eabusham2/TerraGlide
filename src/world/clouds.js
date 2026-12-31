@@ -398,17 +398,32 @@ const LAY_VERT = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_vertex>
   varying vec2 vAt;
+  varying float vCoat;
   void main() {
     vAt = position.xy * 0.5 + 0.5;
+    vCoat = float(gl_InstanceID);
     gl_Position = vec4(position.xy, 0.0, 1.0);
     #include <logdepthbuf_vertex>
   }
 `;
 
+/**
+ * How many coats the clouds are laid on in.
+ *
+ * A picture of a cloud has one distance at each point of it, and a mountain that
+ * runs up into one is either in front of that or behind it. So the edge between
+ * them was a line, cut in steps the size of the small picture's squares, with
+ * holes in it. Laid on in three, each a third of the whole and each a little
+ * further off, a slope going into a cloud takes the coats one after another and
+ * is lost in it. Where nothing is in the way the three come to exactly the one.
+ */
+const COATS = 3;
+
 const LAY_FRAG = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_fragment>
   varying vec2 vAt;
+  varying float vCoat;
   uniform sampler2D uSmall;
   uniform vec2 uSmallStep;
   uniform vec3 uFrom;
@@ -436,9 +451,16 @@ const LAY_FRAG = /* glsl */ `
     vec3 of = c.rgb / c.a;
     float away = of.z * 1000.0;
     vec3 ray = uAhead + uAcross * (vAt.x * 2.0 - 1.0) + uUpwards * (vAt.y * 2.0 - 1.0);
+    // How far off it is for the mountains' sake is read more widely than how it
+    // looks: from one square to the next it can be the front of a heap or the back.
+    vec4 wide = c + 0.25 * (texture2D(uSmall, vAt + uSmallStep * vec2(-2.0, 0.6)) + texture2D(uSmall, vAt + uSmallStep * vec2(2.0, -0.6))
+      + texture2D(uSmall, vAt + uSmallStep * vec2(-0.6, -2.0)) + texture2D(uSmall, vAt + uSmallStep * vec2(0.6, 2.0)));
+    float behind = wide.b / wide.a * 1000.0;
+    float speck = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(220.0, behind * 0.25);
     // uAhead is one metre long straight ahead, so this is how far ahead of the
     // camera it is, which is what the depth of everything else is measured by.
-    float deep = away / length(ray);
+    float deep = behind / length(ray);
     #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
       gl_FragDepth = clamp(log2(1.0 + deep) * logDepthBufFC * 0.5, 0.0, 1.0);
     #else
@@ -446,7 +468,8 @@ const LAY_FRAG = /* glsl */ `
     #endif
     vec3 lit = 1.0 - exp(-(uCloudSun * of.x + uCloudSky * of.y));
     lit = throughAir(lit, uFrom + normalize(ray) * away);
-    gl_FragColor = vec4(lit, min(1.0, c.a));
+    float coat = min(1.0, c.a) / ${COATS.toFixed(1)};
+    gl_FragColor = vec4(lit, coat / (1.0 - vCoat * coat));
     #include <colorspace_fragment>
     gl_FragColor.rgb += dither(gl_FragCoord.xy);
   }
@@ -508,8 +531,9 @@ export class Clouds {
         uCloudSky: { value: new THREE.Color() },
       },
     }));
-    const geometry = new THREE.BufferGeometry();
+    const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    geometry.instanceCount = COATS;
     this.mesh = new THREE.Mesh(geometry, this.lay);
     this.mesh.name = 'clouds';
     this.mesh.frustumCulled = false;
