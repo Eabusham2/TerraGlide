@@ -13601,6 +13601,12 @@ console.log('\nthe sky is worked out, not painted');
   const inShade = [40, 30, 20, 15].map((alt) => [snowInSun(alt, 0), snowInSun(alt, 1)]);
   ok(`and in the shade less so, whatever the hour  (${inShade.map(([a, b]) => `${Math.round(a)} of ${Math.round(b)}`).join(', ')})`,
     inShade.every(([shade, sun]) => shade < sun && shade > 170));
+  const shades = [14, 10, 6, 3].map((alt) => groundLight(alt, at(alt).sunlight, at(alt).overShade()).shade);
+  ok(`of an evening shade is blue, and violet by sunset, however gold the horizon is  (${shades.map((c) => c.map((v) => v.toFixed(2)).join(' ')).join(', ')})`,
+    shades.every(([r, g, b], i) => b > g * 1.05 && r < (i < 3 ? g : b)));
+  const plain = (a) => { const low = a.allRound(a.horizon + 0.03); return a.colour(1, 0).map((v, c) => v * 0.6 + low[c] * 0.4); };
+  ok('and by day it is what it was',
+    [60, 30, 19].every((alt) => at(alt).overShade().every((v, c) => Math.abs(v - plain(at(alt))[c]) < 1e-9)));
 }
 
 console.log('\nmountains stand in the light');

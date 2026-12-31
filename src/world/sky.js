@@ -381,18 +381,13 @@ export class Sky {
       table.needsUpdate = true;
       shared.uSkyGlow.value.setRGB(...air.glow);
       shared.uSkyHorizon.value = air.horizon;
-      const low = [0, 0, 0];
-      const one = [0, 0, 0];
-      const around = [0.6, 0.15, -0.3, -0.75];
-      for (const side of around) {
-        air.colour(air.horizon + 0.03, side, one);
-        for (let c = 0; c < 3; c++) low[c] += one[c] / around.length;
-      }
+      const low = air.allRound(air.horizon + 0.03);
       const plain = 0.2126 * low[0] + 0.7152 * low[1] + 0.0722 * low[2];
       this.airLow = low.map((v) => v + (plain * 0.86 - v) * covered);
       this.airHigh = air.colour(1, 0);
-      // The sky as a patch of shaded ground sees it: mostly what is overhead.
+      // The sky as the shaded side of a cloud sees it, and as shaded ground does.
       this.airRound = this.airHigh.map((v, c) => v * 0.6 + low[c] * 0.4);
+      this.airOver = air.overShade();
     }
     this.current.horizon.setRGB(...this.airLow);
     this.current.zenith.setRGB(...this.airHigh);
@@ -412,7 +407,7 @@ export class Sky {
     shared.uSunLight.value.setRGB(...air.sunlight);
     shared.uSunPower.value = air.power;
     // What a low sun does to the land under it. See LAND_LIGHT_GLSL.
-    const land = groundLight(altDeg, air.sunlight, this.airRound, this.covered());
+    const land = groundLight(altDeg, air.sunlight, this.airOver, this.covered());
     shared.uLowSun.value = land.low;
     shared.uDaySun.value.setRGB(...land.sun);
     shared.uDayShade.value.setRGB(...land.shade);
