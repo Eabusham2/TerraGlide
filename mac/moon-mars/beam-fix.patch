@@ -1,0 +1,14 @@
+diff --git a/src/world/beacons.js b/src/world/beacons.js
+index 10277bd..ac075a4 100644
+--- a/src/world/beacons.js
++++ b/src/world/beacons.js
+@@ -266,7 +266,8 @@ export class Beacons {
+       beam.mesh.position.set(x, ground + BEAM_HEIGHT / 2, z);
+       // Fade the last stretch rather than switching it off, so a beam does not
+       // blink into existence as you fly toward it.
+-      beam.material.uniforms.uFade.value = Math.min(1, (BEACON_REACH_M - flat) / 20000);
++      const near = Math.min(1, Math.max(0, (flat - radius * 1.5) / (radius * 4)));
++      beam.material.uniforms.uFade.value = near * Math.min(1, (BEACON_REACH_M - flat) / 20000);
+       beam.mesh.visible = true;
+       this.targets.push({ id: waypoint.id, x, z, y0: ground, y1: ground + BEAM_HEIGHT, radius });
+ 
