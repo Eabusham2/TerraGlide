@@ -3856,14 +3856,20 @@ body.touch-active .chat {
     display: none;
   }
 
+  /* One in each corner, and the E of the compass between them. Together at the
+     top, on a map this small they sat on it. */
   .minimap-zoom {
     top: 2px;
     right: 2px;
+    bottom: 2px;
+    justify-content: space-between;
+    pointer-events: none;
   }
 
   .minimap-zoom button {
     width: 22px;
     height: 22px;
+    pointer-events: auto;
   }
 
   /* The bottom of the screen is a stack: the place, your hearts, the hotbar.

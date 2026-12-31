@@ -13699,6 +13699,13 @@ console.log('\nthe interface on a phone, and on nothing bigger');
   ok(`and about a quarter across on a phone, never too small to read  (${phones.join(', ')})`,
     phones.every((px) => px >= 84 && px <= 110));
 
+  // The E is written half way down the edge the + and − stand on.
+  const there = blocks.filter(({ query }) => query === PHONE).map(({ text }) => text).join('');
+  const place = /\.minimap-zoom \{([^}]*)\}/.exec(there)?.[1] ?? '';
+  const button = Number(/\.minimap-zoom button \{[^}]*?height: (\d+)px/.exec(there)?.[1]);
+  ok('the + and − stand in its corners, with the E free between them',
+    /top: 2px/.test(place) && /bottom: 2px/.test(place) && /space-between/.test(place) && phones.every((px) => px / 2 - 2 - button > 9));
+
   // What is left beside the hotbar is what the two corners may have, so what
   // the stylesheet thinks a slot is has to be what a slot is.
   const slot = Number(/--slot: (\d+)px/.exec(css)?.[1]);
