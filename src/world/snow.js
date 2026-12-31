@@ -37,12 +37,14 @@ const LEG = { wide: 0.041, aside: 0.066 };
 const CRUST = 0.22;
 /** How much further in each step takes you, and each second of standing still. */
 const SINKS_A_STEP = 0.06;
-const SINKS_A_SECOND = 0.012;
+const SINKS_A_SECOND = 0.01;
 /**
- * How deep you have to be before a leg no longer comes clear of the snow between
- * steps, as a share of your height: fourteen centimetres. Under that you leave
- * footprints and over it you plough, and each leg leaves a furrow.
+ * When a leg no longer comes clear of the snow between steps: once you have sunk
+ * half way, and are in it by this share of your height, which is fourteen
+ * centimetres. Before that you leave footprints, however deep it lies, each a
+ * little deeper than the last. After it you plough, and each leg leaves a furrow.
  */
+const SUNK = 0.5;
 const PLOUGHS_AT = 0.076;
 /** How much of the way out one jump gets you, once you are ploughing. */
 export const JUMP_CLIMBS = 0.4;
@@ -155,6 +157,15 @@ export function snowUniforms(shared) {
 
 /* ----------------------------------------------------------------- the trail */
 
+/** How far the wall of a mark runs out, metres: fresh, and then as it slumps. */
+const SLUMP_GLSL = /* glsl */ `
+  float slump(float deep, float old, bool boot) {
+    // Fresh, a boot leaves an edge and a leg leaves a slope: the deeper, the more
+    // of it falls back in.
+    return (boot ? 0.009 + 0.05 * deep : 0.025 + 0.16 * deep) + 0.075 * old;
+  }
+`;
+
 const MARK_VERT = /* glsl */ `
   attribute vec4 ends;
   attribute vec4 mark;
@@ -163,7 +174,7 @@ const MARK_VERT = /* glsl */ `
   uniform float uNow;
   flat varying vec4 vEnds;
   flat varying vec4 vMark;
-
+${SLUMP_GLSL}
   void main() {
     float old = (uNow - mark.z) / ${CLOSES_S.toFixed(1)};
     vMark = vec4(mark.xy, old, mark.w);
@@ -177,7 +188,7 @@ const MARK_VERT = /* glsl */ `
       along = far > 1e-4 ? along / far : vec2(0.0, 1.0);
       vec2 mid = 0.5 * (vEnds.xy + vEnds.zw);
       // Room for the walls, the rim and a texel or two, whatever a texel is out here.
-      float room = mark.y + 0.20 + 4.0 * (length(mid) + uAt.z) * (length(mid) + uAt.z) / (uAt.z * uAt.w);
+      float room = mark.y + 0.12 + 2.4 * slump(mark.x, old, mark.w < 0.5) + 4.0 * (length(mid) + uAt.z) * (length(mid) + uAt.z) / (uAt.z * uAt.w);
       vec2 p = mid + along * position.x * (0.5 * far + room) + vec2(-along.y, along.x) * position.y * room;
       gl_Position = vec4(p / (length(p) + uAt.z), 0.0, 1.0);
     }
@@ -192,6 +203,7 @@ const MARK_FRAG = /* glsl */ `
   flat varying vec4 vEnds;
   flat varying vec4 vMark;
 ${LUMPS_GLSL}
+${SLUMP_GLSL}
   void main() {
     // Where on the ground this texel is: trailSpot, the other way round.
     vec2 q = gl_FragCoord.xy / uAt.w * 2.0 - 1.0;
@@ -208,13 +220,12 @@ ${LUMPS_GLSL}
     // Snow does not tear in a straight line. Crumbs, where the picture is fine enough to hold them.
     vec2 on = p + uAt.xy - uPin;
     float fine = 1.0 - smoothstep(0.018, 0.045, texel);
-    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * 9.0).x + 0.3 * lumps(on * 26.0).x, fine) : 0.5;
+    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * (boot ? 14.0 : 6.0)).x + 0.3 * lumps(on * (boot ? 37.0 : 17.0)).x, fine) : 0.5;
     // A boot is narrower at the heel and at the waist. A leg is as wide as a leg.
     float waist = 1.0 - smoothstep(0.0, 0.26, abs(h - 0.36));
     float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
     float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.022) * (1.0 + old);
-    // Fresh, a boot leaves an edge and a leg leaves a slope. Both slump.
-    float soft = max((boot ? 0.009 : 0.042) + 0.075 * old, 1.4 * texel);
+    float soft = max(slump(vMark.x, old, boot), 1.4 * texel);
     float deep = vMark.x * (1.0 - smoothstep(0.04, 1.0, old));
     // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
     deep *= boot
@@ -222,7 +233,7 @@ ${LUMPS_GLSL}
       : 1.0 - 0.22 * crumbs;
     float down = deep * (1.0 - smoothstep(-soft, soft * 0.6, d));
     // What was in the way has gone somewhere: up, on either side, in lumps.
-    float off = (d - 0.020 - soft) / (0.034 + soft);
+    float off = (d - 0.020 - 0.8 * soft) / (0.034 + 0.55 * soft);
     float up = min(0.16 * vMark.x, 0.022) * (0.35 + 1.3 * crumbs) * exp(-off * off) * (1.0 - old) * (1.0 - old);
     gl_FragColor = vec4(down, up, 0.0, 1.0);
   }
@@ -526,7 +537,8 @@ export class Snow {
     const most = Math.min(laid * (w.holds ?? 1), TO_THE_KNEE * height);
     w.pressed = most * (CRUST + (1 - CRUST) * w.sink);
     // Once you plough you go on ploughing until you are clearly out of it.
-    w.ploughing = w.pressed > PLOUGHS_AT * height * (w.ploughing ? 0.8 : 1);
+    const still = w.ploughing ? 0.8 : 1;
+    w.ploughing = w.sink > SUNK * still && w.pressed > PLOUGHS_AT * height * still;
     w.lift = laid - w.pressed;
     return w.pressed;
   }

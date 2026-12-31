@@ -1709,7 +1709,6 @@ export class Game {
         this.shared.uLowSun.value > 0.004 && this.sky.solar.altitudeDeg > -0.6);
     }
     this.scene.fog.color.copy(this.sky.horizonColor);
-    this.scene.fog.density = this.shared.uFogDensity.value;
     this.renderer.setClearColor(this.sky.horizonColor, 1);
 
     // The weather that is actually happening here, if it can be reached.
@@ -1738,6 +1737,8 @@ export class Game {
     }
     this.weather.setState(this.weatherState);
     this.weather.update(this.camera, dt, this.sky);
+    // After the weather, which may have put falling snow in the air.
+    this.scene.fog.density = this.shared.uFogDensity.value;
 
     // Real photogrammetry first, where it is switched on and reaching Google.
     // Where its tiles are drawn, our own terrain and extruded

@@ -9,7 +9,8 @@ import { clamp } from '../core/math.js';
  * to look: that is what is drawn here with Best graphics on. The line runs the
  * way the drop is going *past you*, so it comes straight down while you stand
  * and out of the sky ahead when you fly. Snow is slow enough to see as what it
- * is, so it stays a flake, but a round and soft one.
+ * is, so it stays a flake, but a round and soft one, and a line only when you are
+ * the one going fast.
  *
  * There is a box of them round the camera and they are fixed in the world, not
  * to you: as you move, the ones left behind come in again at the front. Where
@@ -19,6 +20,15 @@ import { clamp } from '../core/math.js';
 /** Along one side of the box, metres. */
 const BOX = 34;
 const DROPS = 2600;
+/**
+ * And for snow, which there is far more of: three boxes one inside the other, so
+ * that the air right round you is as full of it as it looks and the edge of it
+ * is still a way off. The largest, metres; the others are a half and a quarter.
+ */
+const SNOW_BOX = 48;
+const FLAKES = 16000;
+/** How fast snow comes down, metres a second. */
+const FLAKE_MPS = 1.3;
 /** Every drop goes a whole number of times through the box in this many seconds, so the clock can go round. */
 const ROUND_S = 60;
 /** How long a look is, in seconds: how much of its fall a drop is seen as. */
@@ -38,30 +48,38 @@ const VERT = /* glsl */ `
   varying float vFade;
 
   void main() {
-    // Rain goes through the box forty to sixty times a minute and snow twice or
-    // three times, which is twenty-odd metres a second and a metre and a half.
-    float times = uSnow > 0.5 ? 2.0 + floor(drop.w * 2.0) : 38.0 + floor(drop.w * 20.0);
+    bool snow = uSnow > 0.5;
+    // Which of the boxes a flake is in: four, two or one of it to the largest.
+    float share = fract(drop.w * 7.13);
+    float fold = !snow ? 1.0 : share < 0.28 ? 4.0 : share < 0.64 ? 2.0 : 1.0;
+    float box = snow ? ${SNOW_BOX.toFixed(1)} / fold : ${BOX.toFixed(1)};
+    // Whole times through the box in a minute: twenty-odd metres a second for
+    // rain, and about one and a third for snow.
+    float times = !snow ? 38.0 + floor(drop.w * 20.0)
+      : fold > 3.0 ? 5.0 + floor(drop.w * 4.0) : fold > 1.0 ? 3.0 + floor(drop.w * 2.0) : 1.0 + floor(drop.w * 2.0);
     vec3 at = drop.xyz;
     at.y -= times * uClock;
-    vec3 p = (fract(at + uShift) - 0.5) * ${BOX.toFixed(1)};
+    vec3 p = (fract(at + uShift * fold) - 0.5) * box;
     p.xz += uLean * p.y;
-    if (uSnow > 0.5) {
-      float a = 6.28318531 * (drop.w * 7.0 + uClock * (6.0 + floor(drop.x * 5.0)));
-      p.xz += vec2(cos(a), sin(a)) * 0.35;
+    if (snow) {
+      float a = 6.28318531 * (drop.w * 7.0 + uClock * (6.0 + floor(drop.x * 9.0)));
+      p.xz += vec2(cos(a), sin(a)) * (0.10 + 0.22 * drop.y);
     }
     float away = length(p);
-    vec3 line = uSnow > 0.5 ? vec3(0.0) : uPast;
     vec3 look = p / max(away, 1e-3);
-    vec3 across = cross(look, uSnow > 0.5 ? vec3(0.0, 1.0, 0.0) : normalize(line + vec3(0.0, 1e-4, 0.0)));
+    vec3 across = cross(look, normalize(uPast + vec3(0.0, 1e-4, 0.0)));
     float n = length(across);
     across = n > 1e-3 ? across / n : vec3(1.0, 0.0, 0.0);
     // Never thinner than about a pixel, and fainter instead.
-    float real = uSnow > 0.5 ? 0.011 + 0.008 * drop.w : 0.0022;
+    float real = snow ? 0.005 + 0.008 * drop.x * drop.x + 0.002 * box / 12.0 : 0.0022;
     float wide = max(real, away * uPixel * 0.6);
-    vec3 along = uSnow > 0.5 ? cross(across, look) * wide : line * 0.5;
+    vec3 along = snow ? cross(across, look) * wide + uPast * 0.5 : uPast * 0.5;
     p += across * position.x * wide + along * position.y;
     vSide = position.xy;
-    vFade = min(1.0, pow(real / wide, 0.6)) * smoothstep(0.7, 2.2, away) * (1.0 - smoothstep(11.0, 16.0, away));
+    vFade = min(1.0, pow(real / wide, 0.6));
+    vFade *= snow
+      ? smoothstep(0.35, 1.1, away) * (1.0 - smoothstep(0.38, 0.50, away / box))
+      : smoothstep(0.7, 2.2, away) * (1.0 - smoothstep(11.0, 16.0, away));
     gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + p, 1.0);
     #include <logdepthbuf_vertex>
   }
@@ -93,7 +111,8 @@ export class Rain {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
-    geometry.setAttribute('drop', new THREE.InstancedBufferAttribute(Float32Array.from({ length: DROPS * 4 }, () => Math.random()), 4));
+    geometry.setAttribute('drop', new THREE.InstancedBufferAttribute(Float32Array.from({ length: FLAKES * 4 }, () => Math.random()), 4));
+    geometry.instanceCount = DROPS;
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -127,8 +146,9 @@ export class Rain {
    * @param {number} time the weather's own clock
    * @param {{precipitation:number, kind:string, windKph?:number}} state
    * @param {THREE.Color} light the colour of the sky low down, which is what a drop shows you
+   * @param {number} [share] how much of the snow there is to draw, for a machine that would rather draw less
    */
-  update(camera, dt, time, state, light) {
+  update(camera, dt, time, state, light, share = 1) {
     const u = this.material.uniforms;
     const at = camera.position;
     if (this.was && dt > 1e-4) {
@@ -142,14 +162,19 @@ export class Rain {
     const snow = state.kind === 'snow';
     u.uSnow.value = snow ? 1 : 0;
     u.uClock.value = (time % ROUND_S) / ROUND_S;
-    const part = (v) => (((-v / BOX) % 1) + 1) % 1;
+    // A light fall is few flakes, and a heavy one is all of them.
+    this.mesh.geometry.instanceCount = snow ? Math.round(FLAKES * share * clamp(0.22 + state.precipitation * 1.3, 0, 1)) : DROPS;
+    const box = snow ? SNOW_BOX : BOX;
+    const part = (v) => (((-v / box) % 1) + 1) % 1;
     u.uShift.value.set(part(at.x), part(at.y), part(at.z));
-    const fall = (48 * BOX) / ROUND_S;
-    const wind = clamp((state.windKph ?? 12) / 3.6, 0, 20) * 0.6;
-    // Down the wind the clouds go by on.
-    const lean = snow ? 0.4 : 1;
+    const fall = snow ? FLAKE_MPS : (48 * BOX) / ROUND_S;
+    // Down the wind the clouds go by on, less of it near the ground. Snow goes
+    // along with it far more than rain does, and past a point it would be
+    // coming in from the side.
+    const wind = clamp((state.windKph ?? 12) / 3.6, 0, 20) * (snow ? 0.2 : 0.6);
+    const lean = snow ? Math.min(1, FLAKE_MPS / Math.max(wind, 1e-3)) : 1;
     u.uLean.value.set((0.89 * wind * lean) / fall, (0.46 * wind * lean) / fall);
-    u.uPast.value.set(-0.89 * wind, -fall, -0.46 * wind).sub(this.going).multiplyScalar(LOOK_S);
+    u.uPast.value.set(-0.89 * wind, -fall, -0.46 * wind).sub(this.going).multiplyScalar(snow ? LOOK_S / 3 : LOOK_S);
     const long = u.uPast.value.length();
     if (long > 1.6) u.uPast.value.multiplyScalar(1.6 / long);
     u.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(200, globalThis.innerHeight ?? 900);
