@@ -200,9 +200,12 @@ double jump is. Pressing it once more in a glide stows them. `F` does the same
 with no timing window at all, which matters on a machine slow enough that the
 gap between two frames is longer than the half second you spend in the air.
 
-Walking, jumping and falling are Minecraft's numbers: 4.32 m/s walking, 5.61
-sprinting, 1.30 sneaking, a jump that clears exactly a block and a quarter, and
-a fall that reaches terminal velocity instead of accelerating forever.
+On foot you move like a person: 3 mph walking and 7 mph with sprint held
+(1.34 and 3.13 m/s), and sneaking is three tenths of a walk. The view on foot is
+7° narrower than the field of view setting, and sprinting opens it back up.
+Jumping and falling are Minecraft's numbers: a jump that clears exactly a block
+and a quarter, and a fall that reaches terminal velocity instead of accelerating
+forever.
 
 Speed mode multiplies *displacement*, not forces — you cover twice the ground
 without the aircraft handling like a different machine. It comes on like a

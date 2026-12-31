@@ -1,6 +1,6 @@
 /*
  TerraGlide, built from src/ by `node tools/bundle.mjs`. Do not edit.
- sources 884d5ab5535f532d
+ sources 4e0e4076741094cb
 */
 
 var __tg_modules = {};
@@ -88870,6 +88870,17 @@ const SHAKE_HZ = 7;
  * taking the larger are the same number.
  */
 const SHAKE_REFRACTORY_S = 0.45;
+/**
+ * How much narrower than the setting the view is on your feet, degrees.
+ *
+ * The setting is picked for flying, where wide is right. On a pavement the same
+ * angle pushes everything away and shrinks it, and a street that looks small
+ * makes you feel big. 78 less 7 is 71, a degree off Minecraft's own 70. A
+ * sprint opens it back up to the setting, which is how a run reads as one.
+ */
+const FOOT_FOV_DROP = 7;
+/** Off the ground for less than this is a hop, and a hop is still on foot. */
+const HOP_S = 0.8;
 
 class CameraRig {
   constructor(camera) {
@@ -89047,6 +89058,18 @@ class CameraRig {
   }
 
   /**
+   * Degrees to take off the field of view for being on foot. See FOOT_FOV_DROP.
+   *
+   * A hop does not count as leaving the ground, or every jump would pump the
+   * view out and back. Wings, water, creative flight and a real fall do.
+   */
+  footDrop(player) {
+    if (this.freecam.active || player.swimming || player.mode === 'glide' || player.mode === 'fly') return 0;
+    if (!player.onGround && !(player.airborneSeconds < HOP_S)) return 0;
+    return player.sprinting && settings.get('speedFovKick') ? 0 : FOOT_FOV_DROP;
+  }
+
+  /**
    * The view the camera takes: the setting's, or first person whatever it
    * says while a VR headset is on (camera/vr.js) - your head is your eye.
    */
@@ -89127,7 +89150,8 @@ class CameraRig {
     const speedKick = settings.get('speedFovKick')
       ? clamp(player.horizontalSpeed / 90, 0, 1) * 16
       : 0;
-    const targetFov = (this.freecam.active ? settings.get('freecamFov') : settings.get('fov')) + speedKick;
+    const targetFov = (this.freecam.active ? settings.get('freecamFov') : settings.get('fov'))
+      + speedKick - this.footDrop(player);
     // Opens quickly and closes slowly.
     //
     // One rate for both meant the view took about six tenths of a second to
@@ -89229,6 +89253,8 @@ class CameraRig {
       // stops short of whatever gets in the way. Which is what a chase camera
       // in anything else does: it comes closer, it does not climb the scenery.
       let reach = 1;
+      // On a scanned street below the height field, that field is not ground.
+      const under = player.floorDrop ?? 0;
       if (terrain) {
         const clearance = player.height * 0.35;
         for (let step = 1; step <= CHASE_PROBES; step += 1) {
@@ -89236,7 +89262,7 @@ class CameraRig {
           const ground = terrain.heightAt(
             this._target.x + this._offset.x * t,
             this._target.z + this._offset.z * t,
-          );
+          ) - under;
           if (this._target.y + this._offset.y * t < ground + clearance) {
             reach = (step - 1) / CHASE_PROBES;
             break;
@@ -89252,7 +89278,7 @@ class CameraRig {
       const desired = this._target.clone().addScaledVector(this._offset, this._reach);
       // And a floor underneath all of it, for the case the probe cannot see:
       // ground that rose after the camera was already there.
-      const floor = terrain ? terrain.heightAt(desired.x, desired.z) + player.height * 0.35 : -Infinity;
+      const floor = terrain ? terrain.heightAt(desired.x, desired.z) - under + player.height * 0.35 : -Infinity;
       this._floor = Number.isFinite(this._floor) ? damp(this._floor, floor, 6, dt) : floor;
       desired.y = Math.max(desired.y, this._floor);
       // Tight enough that the view is where you pointed it, not trailing it —
@@ -91641,6 +91667,19 @@ const DROWNING_SECONDS = 10;
  * your surge to them; see net/protocol.js.
  */
 
+/**
+ * How fast you are on your feet, metres a second: a person's walk and a
+ * person's run, 3 and 7 miles an hour.
+ *
+ * They were Minecraft's 4.32 and 5.61, which are 9.7 and 12.5 mph. In a world
+ * of one-metre blocks that is a brisk walk; over real streets at their real
+ * size it is a pace only somebody several metres tall could keep up, which is
+ * part of "I feel like a giant".
+ */
+const MPH = 0.44704;
+const WALK_MPS = 3 * MPH;
+const SPRINT_MPS = 7 * MPH;
+
 class Player extends Emitter {
   constructor(frame, { online = false } = {}) {
     super();
@@ -91671,6 +91710,14 @@ class Player extends Emitter {
     this.roll = 0;
 
     this.mode = 'walk'; // walk | glide | fall
+    /** Running this tick: the sprint key held and actually going somewhere on foot. */
+    this.sprinting = false;
+    /**
+     * How far below the terrain's own heights the ground you are standing on
+     * is, metres. Only ever non-zero on a scanned street that sits lower than
+     * the height field under it. See PlayerController.groundHeightAt.
+     */
+    this.floorDrop = 0;
     this.onGround = false;
     this.groundHeight = 0;
     /**
@@ -92256,6 +92303,8 @@ __tg_exports["SUFFOCATION_PER_S"] = SUFFOCATION_PER_S;
 __tg_exports["SPEED_MODE_COOLDOWN_S"] = SPEED_MODE_COOLDOWN_S;
 __tg_exports["SPEED_MODE_SECONDS"] = SPEED_MODE_SECONDS;
 __tg_exports["SURGE_FACTOR"] = SURGE_FACTOR;
+__tg_exports["WALK_MPS"] = WALK_MPS;
+__tg_exports["SPRINT_MPS"] = SPRINT_MPS;
 __tg_exports["Player"] = Player;
 };
 __tg_modules["src/world/shaders.js"] = function (__tg_exports) {
@@ -93906,7 +93955,7 @@ const WHITE_TINT = new THREE.Color(0xffffff);
 const _grip = new THREE.Vector3();
 const { litLikeTheWorld } = __tg_require("src/player/effects.js");
 const { settings } = __tg_require("src/core/settings.js");
-const { ROCKET_COLOURS } = __tg_require("src/player/player.js");
+const { ROCKET_COLOURS, WALK_MPS } = __tg_require("src/player/player.js");
 
 /**
  * The character.
@@ -98349,9 +98398,15 @@ class Avatar {
       -this._pivot.z + this.backBlend,
     );
 
-    const stride = clamp(player.horizontalSpeed / (4.3 * Math.pow(player.scale, 0.75)), 0, 1.8);
+    // How long the step is and how often it comes, against a walk's. Both grow
+    // with speed and neither alone: a person at 3 mph takes 1.8 steps a second
+    // with the legs 0.4 rad out, and at 7 mph 2.7 with them 0.75 out. They used
+    // to share one number, so the slower the walk the longer each step hung —
+    // a metre and a half a stride at any speed, which is a giant's.
+    const pace = player.horizontalSpeed / (WALK_MPS * Math.pow(player.scale, 0.75));
+    const stride = clamp(0.57 * Math.pow(pace, 0.75), 0, 1.8);
     const strafing = Math.abs(sideSpeed) > Math.abs(forwardSpeed) * 1.2 && stride > 0.15;
-    if (player.onGround || player.swimming) this.walkPhase += dt * stride * 9;
+    if (player.onGround || player.swimming) this.walkPhase += dt * 5.65 * Math.sqrt(Math.min(pace, 6));
     else this.walkPhase = damp(this.walkPhase % (Math.PI * 2), 0, 4, dt);
 
     const swing = Math.sin(this.walkPhase) * 0.7 * stride * (1 - this.glideBlend);
@@ -99017,7 +99072,7 @@ class Avatar {
     }
     this.handPunch = damp(this.handPunch, 0, 6, dt);
 
-    const stride = player.onGround ? clamp(player.horizontalSpeed / 4.3, 0, 1.4) : 0;
+    const stride = player.onGround ? clamp(0.57 * Math.pow(player.horizontalSpeed / WALK_MPS, 0.75), 0, 1.4) : 0;
     // Sway, bob and the firework's shove ride on top of whichever pose is in
     // force, so they read the same carried or flying.
     this.viewModel.position.set(
@@ -99126,6 +99181,7 @@ const { FixedStep, catchUpSteps } = __tg_require("src/core/perf.js");
 const { settings } = __tg_require("src/core/settings.js");
 const { ON_EARTH, aeroFactor, gravityRatio, terminalSpeed } = __tg_require("src/geo/bodies.js");
 const { TICK, stepGlide, stepRocket } = __tg_require("src/player/elytra.js");
+const { SPRINT_MPS, WALK_MPS } = __tg_require("src/player/player.js");
 
 /**
  * Movement, collision and the two flight modes.
@@ -99138,15 +99194,10 @@ const { TICK, stepGlide, stepRocket } = __tg_require("src/player/elytra.js");
 
 const GRAVITY = 32; // metres / second^2, Minecraft-flavoured rather than 9.81
 /**
- * Minecraft's own ground speeds, converted from blocks per tick.
- *
- * Walking is 0.21585 b/t, sprinting 0.2806 and sneaking 0.06475 — 4.32, 5.61
- * and 1.30 metres a second. Sprinting used to be 8.2, which is a fast jog for
- * a helicopter and made every other number in the movement model a guess.
+ * Sneaking, as Minecraft has it: three tenths of a walk. It was 1.30 m/s
+ * against a walk of 4.32, and left there it would have been a walk.
  */
-const WALK_SPEED = 4.32;
-const SPRINT_SPEED = 5.61;
-const CROUCH_SPEED = 1.3;
+const CROUCH_SPEED = WALK_MPS * 0.3;
 /** 0.42 blocks per tick off the ground, which clears a block and a quarter. */
 const JUMP_SPEED = 8.4;
 /**
@@ -99194,6 +99245,8 @@ const BANK_TURN = 0.8;
  */
 const TERMINAL_EASE = 0.85;
 const RESYNC_M = 200;
+/** How far a hole in the scanned street is bridged at the height of its edge, metres. */
+const SCAN_CRACK_M = 2;
 /** How far the feet can be lifted per second when walking up a slope. */
 const STEP_SMOOTHING = 12;
 /** Creative flight, metres per second, cruise and sprint. */
@@ -99267,6 +99320,10 @@ class PlayerController {
      * not drop the floor to sea level under you. See groundHeightAt.
      */
     this.lastKnownFloor = NaN;
+    /** The last scanned street stood on, for the cracks in it. See groundHeightAt. */
+    this.scanFloor = { x: NaN, y: NaN, z: NaN };
+    /** Whether the floor last answered with was the scan's. */
+    this.onScan = false;
   }
 
   /**
@@ -99312,6 +99369,9 @@ class PlayerController {
 
     player.syncGeo();
     player.groundHeight = this.groundHeightAt(player.position.x, player.position.z, player.position.y);
+    player.floorDrop = this.onScan
+      ? Math.max(0, this.terrain.heightAt(player.position.x, player.position.z) - player.groundHeight)
+      : 0;
     this.readGroundSlope(player);
     // Under water the useful floor is the sea bed, not the surface above you.
     if (player.swimming) {
@@ -99372,6 +99432,8 @@ class PlayerController {
     const gliding = !flying && player.elytraDeployed && !player.onGround;
     player.mode = flying ? 'fly' : gliding ? 'glide' : player.onGround ? 'walk' : 'fall';
 
+    // Only tickGround can say otherwise.
+    player.sprinting = false;
     if (flying) this.tickFly(step, input, scale);
     else if (gliding) this.tickGlide(step, input);
     else this.tickGround(step, input, scale);
@@ -99532,13 +99594,15 @@ class PlayerController {
     const strideScale = Math.pow(scale, 0.75);
     const swimming = player.swimming;
 
-    let speed = swimming ? SWIM_SPEED : WALK_SPEED;
-    if (!swimming && input.sprint) speed = SPRINT_SPEED;
+    let speed = swimming ? SWIM_SPEED : WALK_MPS;
+    if (!swimming && input.sprint) speed = SPRINT_MPS;
     if (!swimming && input.crouch) speed = CROUCH_SPEED;
     if (swimming && input.sprint) speed = SWIM_SPEED * 1.7;
     speed *= strideScale;
 
     const [forward, strafe, push] = moveAxes(input);
+    player.sprinting = Boolean(input.sprint) && !input.crouch && !swimming
+      && (forward !== 0 || strafe !== 0);
     let targetX = 0;
     let targetZ = 0;
     if (forward !== 0 || strafe !== 0) {
@@ -99778,6 +99842,8 @@ class PlayerController {
   /** Highest walkable surface under a point: the terrain, or a building roof. */
   groundHeightAt(x, z, referenceY, colliders) {
     let ground = this.terrain.heightAt(x, z);
+    let drawnHere = false;
+    this.onScan = false;
 
     // Stand on the ground you can see.
     //
@@ -99828,6 +99894,7 @@ class PlayerController {
       // the mesh refines it morphs, and the player rides the morph.
       if (drawn !== null) {
         ground = drawn;
+        drawnHere = true;
         this.lastKnownFloor = ground;
       }
       // Nothing drawn here at all — the tile has not been built yet. Sea level
@@ -99851,8 +99918,33 @@ class PlayerController {
     // in the street outside a tower every surface of the tower is over your
     // head and none of them is what you are standing on.
     if (this.scanned?.floorAt && Number.isFinite(referenceY)) {
-      const scanned = this.scanned.floorAt(x, z, referenceY);
-      if (scanned !== null && scanned > ground) ground = scanned;
+      let scanned = this.scanned.floorAt(x, z, referenceY);
+      const last = this.scanFloor;
+      if (scanned !== null) {
+        last.x = x;
+        last.y = scanned;
+        last.z = z;
+      } else if (!drawnHere
+        && Math.hypot(x - last.x, z - last.z) < SCAN_CRACK_M
+        && Math.abs(referenceY - last.y) < SCAN_CRACK_M) {
+        // A crack between two tiles is not a place to be lifted out of.
+        scanned = last.y;
+      }
+      // And where the scan is all there is to see, it is the floor whichever
+      // side of the height field it falls.
+      //
+      // The terrain steps aside under the scan, so nothing is drawn at the
+      // field's height there, but the field was still the least the floor
+      // could be. The two are lined up by one lift for the whole view and
+      // agree only on average: a survey sampled every ten or thirty metres,
+      // with half the rooftops smeared into it, runs metres over a street as
+      // often as under it. Over it, you stood on nothing at the field's height
+      // and looked down at the pavement from there — two metres of error is an
+      // eye at 3.7 m, and every car and doorway half the size it should be.
+      if (scanned !== null && (scanned > ground || !drawnHere)) {
+        ground = scanned;
+        this.onScan = true;
+      }
     }
 
     const list =
@@ -116243,9 +116335,9 @@ const SECTIONS = [
       { key: 'distantDistanceKm', label: 'How far, over ground you have seen', type: 'range', min: 64, max: 1024, step: 8, unit: ' km', showWhen: () => settings.get('distantMode'), help: 'The reach of the setting above. It only applies where the explored map says you have been.' },
       { key: 'maxTileZoom', label: 'Maximum imagery zoom', type: 'range', min: 1, max: NO_ZOOM_CEILING, step: 1, format: (v) => (v >= NO_ZOOM_CEILING ? 'No limit' : String(v)), help: `Past the last notch there is no ceiling at all, which is where it sits by default. A ceiling, not a target. The ground always sharpens as far as the provider will actually serve here \u2014 every tile is measured as it arrives, and a level that only hands back the one above it resampled bigger is not asked for again \u2014 and this only stops it going deeper than you want. Nothing stops it but the provider refusing and the photographs themselves stopping getting sharper \u2014 both measured, neither a number anyone has to keep up to date.` },
       { key: 'meshDetail', label: 'Terrain mesh detail', type: 'range', min: 0.5, max: 1.6, step: 0.1, format: (v) => `${v.toFixed(1)}x` },
-      { key: 'fov', label: 'Field of view', type: 'range', min: 55, max: 118, step: 1, unit: '°' },
+      { key: 'fov', label: 'Field of view', type: 'range', min: 55, max: 118, step: 1, unit: '°', help: 'On foot the view is 7° narrower than this. Sprinting or flying opens it back up.' },
       { key: 'freecamFov', label: 'Freecam field of view', type: 'range', min: 55, max: 118, step: 1, unit: '°' },
-      { key: 'speedFovKick', label: 'Widen view with speed', type: 'toggle' },
+      { key: 'speedFovKick', label: 'Widen view with speed', type: 'toggle', help: 'Off, sprinting and flying fast no longer widen the view.' },
       { key: 'fog', label: 'Distance haze', type: 'toggle',
         help: 'Air, drawn properly: it thins with height, so a peak twenty kilometres off stands clear above the valley that is lost in it. It is also what hides the edge of the drawn world — so with it off the render distance stops being capped at six times your setting and reaches the real horizon instead, because there is nothing left to hide the line where the ground ends.' },
       { key: 'weather', label: 'Clouds and rain', type: 'toggle', help: 'Cloud cover and precipitation for where and when you are, from the same climate model as the temperature.' },
@@ -136317,5 +136409,5 @@ window.__TERRAGLIDE_REQUIRE__ = function (id) {
   if (path.indexOf('./') === 0) path = path.slice(2);
   return __tg_require(path);
 };
-window.__TERRAGLIDE_BUNDLE__ = "884d5ab5535f532d";
+window.__TERRAGLIDE_BUNDLE__ = "4e0e4076741094cb";
 __tg_require("src/main.js");

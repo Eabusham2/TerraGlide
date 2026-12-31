@@ -108,6 +108,17 @@ const SHAKE_HZ = 7;
  * taking the larger are the same number.
  */
 const SHAKE_REFRACTORY_S = 0.45;
+/**
+ * How much narrower than the setting the view is on your feet, degrees.
+ *
+ * The setting is picked for flying, where wide is right. On a pavement the same
+ * angle pushes everything away and shrinks it, and a street that looks small
+ * makes you feel big. 78 less 7 is 71, a degree off Minecraft's own 70. A
+ * sprint opens it back up to the setting, which is how a run reads as one.
+ */
+const FOOT_FOV_DROP = 7;
+/** Off the ground for less than this is a hop, and a hop is still on foot. */
+const HOP_S = 0.8;
 
 export class CameraRig {
   constructor(camera) {
@@ -285,6 +296,18 @@ export class CameraRig {
   }
 
   /**
+   * Degrees to take off the field of view for being on foot. See FOOT_FOV_DROP.
+   *
+   * A hop does not count as leaving the ground, or every jump would pump the
+   * view out and back. Wings, water, creative flight and a real fall do.
+   */
+  footDrop(player) {
+    if (this.freecam.active || player.swimming || player.mode === 'glide' || player.mode === 'fly') return 0;
+    if (!player.onGround && !(player.airborneSeconds < HOP_S)) return 0;
+    return player.sprinting && settings.get('speedFovKick') ? 0 : FOOT_FOV_DROP;
+  }
+
+  /**
    * The view the camera takes: the setting's, or first person whatever it
    * says while a VR headset is on (camera/vr.js) - your head is your eye.
    */
@@ -365,7 +388,8 @@ export class CameraRig {
     const speedKick = settings.get('speedFovKick')
       ? clamp(player.horizontalSpeed / 90, 0, 1) * 16
       : 0;
-    const targetFov = (this.freecam.active ? settings.get('freecamFov') : settings.get('fov')) + speedKick;
+    const targetFov = (this.freecam.active ? settings.get('freecamFov') : settings.get('fov'))
+      + speedKick - this.footDrop(player);
     // Opens quickly and closes slowly.
     //
     // One rate for both meant the view took about six tenths of a second to
@@ -467,6 +491,8 @@ export class CameraRig {
       // stops short of whatever gets in the way. Which is what a chase camera
       // in anything else does: it comes closer, it does not climb the scenery.
       let reach = 1;
+      // On a scanned street below the height field, that field is not ground.
+      const under = player.floorDrop ?? 0;
       if (terrain) {
         const clearance = player.height * 0.35;
         for (let step = 1; step <= CHASE_PROBES; step += 1) {
@@ -474,7 +500,7 @@ export class CameraRig {
           const ground = terrain.heightAt(
             this._target.x + this._offset.x * t,
             this._target.z + this._offset.z * t,
-          );
+          ) - under;
           if (this._target.y + this._offset.y * t < ground + clearance) {
             reach = (step - 1) / CHASE_PROBES;
             break;
@@ -490,7 +516,7 @@ export class CameraRig {
       const desired = this._target.clone().addScaledVector(this._offset, this._reach);
       // And a floor underneath all of it, for the case the probe cannot see:
       // ground that rose after the camera was already there.
-      const floor = terrain ? terrain.heightAt(desired.x, desired.z) + player.height * 0.35 : -Infinity;
+      const floor = terrain ? terrain.heightAt(desired.x, desired.z) - under + player.height * 0.35 : -Infinity;
       this._floor = Number.isFinite(this._floor) ? damp(this._floor, floor, 6, dt) : floor;
       desired.y = Math.max(desired.y, this._floor);
       // Tight enough that the view is where you pointed it, not trailing it —

@@ -127,6 +127,19 @@ export { OXYGEN_REFILL_PER_S, OXYGEN_SECONDS, SUFFOCATION_PER_S };
  */
 export { SPEED_MODE_COOLDOWN_S, SPEED_MODE_SECONDS, SURGE_FACTOR };
 
+/**
+ * How fast you are on your feet, metres a second: a person's walk and a
+ * person's run, 3 and 7 miles an hour.
+ *
+ * They were Minecraft's 4.32 and 5.61, which are 9.7 and 12.5 mph. In a world
+ * of one-metre blocks that is a brisk walk; over real streets at their real
+ * size it is a pace only somebody several metres tall could keep up, which is
+ * part of "I feel like a giant".
+ */
+const MPH = 0.44704;
+export const WALK_MPS = 3 * MPH;
+export const SPRINT_MPS = 7 * MPH;
+
 export class Player extends Emitter {
   constructor(frame, { online = false } = {}) {
     super();
@@ -157,6 +170,14 @@ export class Player extends Emitter {
     this.roll = 0;
 
     this.mode = 'walk'; // walk | glide | fall
+    /** Running this tick: the sprint key held and actually going somewhere on foot. */
+    this.sprinting = false;
+    /**
+     * How far below the terrain's own heights the ground you are standing on
+     * is, metres. Only ever non-zero on a scanned street that sits lower than
+     * the height field under it. See PlayerController.groundHeightAt.
+     */
+    this.floorDrop = 0;
     this.onGround = false;
     this.groundHeight = 0;
     /**

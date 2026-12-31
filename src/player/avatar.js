@@ -114,7 +114,7 @@ const WHITE_TINT = new THREE.Color(0xffffff);
 const _grip = new THREE.Vector3();
 import { litLikeTheWorld } from './effects.js';
 import { settings } from '../core/settings.js';
-import { ROCKET_COLOURS } from './player.js';
+import { ROCKET_COLOURS, WALK_MPS } from './player.js';
 
 /**
  * The character.
@@ -4557,9 +4557,15 @@ export class Avatar {
       -this._pivot.z + this.backBlend,
     );
 
-    const stride = clamp(player.horizontalSpeed / (4.3 * Math.pow(player.scale, 0.75)), 0, 1.8);
+    // How long the step is and how often it comes, against a walk's. Both grow
+    // with speed and neither alone: a person at 3 mph takes 1.8 steps a second
+    // with the legs 0.4 rad out, and at 7 mph 2.7 with them 0.75 out. They used
+    // to share one number, so the slower the walk the longer each step hung —
+    // a metre and a half a stride at any speed, which is a giant's.
+    const pace = player.horizontalSpeed / (WALK_MPS * Math.pow(player.scale, 0.75));
+    const stride = clamp(0.57 * Math.pow(pace, 0.75), 0, 1.8);
     const strafing = Math.abs(sideSpeed) > Math.abs(forwardSpeed) * 1.2 && stride > 0.15;
-    if (player.onGround || player.swimming) this.walkPhase += dt * stride * 9;
+    if (player.onGround || player.swimming) this.walkPhase += dt * 5.65 * Math.sqrt(Math.min(pace, 6));
     else this.walkPhase = damp(this.walkPhase % (Math.PI * 2), 0, 4, dt);
 
     const swing = Math.sin(this.walkPhase) * 0.7 * stride * (1 - this.glideBlend);
@@ -5225,7 +5231,7 @@ export class Avatar {
     }
     this.handPunch = damp(this.handPunch, 0, 6, dt);
 
-    const stride = player.onGround ? clamp(player.horizontalSpeed / 4.3, 0, 1.4) : 0;
+    const stride = player.onGround ? clamp(0.57 * Math.pow(player.horizontalSpeed / WALK_MPS, 0.75), 0, 1.4) : 0;
     // Sway, bob and the firework's shove ride on top of whichever pose is in
     // force, so they read the same carried or flying.
     this.viewModel.position.set(
