@@ -28,17 +28,22 @@ const SNOW = { lat: 46.6235, lon: 8.0365 };
 const AMALFI = { lat: 40.63, lon: 14.60 };
 const DATE = '2026-12-31T11:00:00Z';
 const HZ = 60;
+// Between the frames of a slowed run this Mac's graphics chip has time to idle and clocks down, so
+// its timer reads high: 1.16 to 1.25 times the wall-clock cost of the same frames back to back
+// (three sizes, Low). A chip that is really this slow never idles, so that is taken out.
+const IDLE = 1.2;
 
 const args = process.argv.slice(2);
 const flag = (n, f) => { const i = args.indexOf(`--${n}`); return i >= 0 && args[i + 1] ? args[i + 1] : f; };
 const ROOT = resolve(flag('root', '.')); const OUT = resolve(flag('out', 'bench-out'));
 const CACHE = resolve(flag('cache', join(OUT, 'cache')));
-const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE];
+const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE] && { ...MACHINES[MACHINE] };
 const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi'];
 const SCENES = flag('scene', 'all') === 'all' ? ALL : flag('scene', 'all').split(',');
 const PROFILE = flag('profile', '');
 const SECONDS = args.includes('--short') ? 12 : 40;
 if (!M || SCENES.some((s) => !ALL.includes(s))) { console.error('unknown machine or scene'); process.exit(2); }
+if (M.gpu) M.gpu /= IDLE;
 mkdirSync(OUT, { recursive: true }); mkdirSync(CACHE, { recursive: true });
 
 /* ---- The game's own files ---- */
@@ -167,15 +172,22 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     // A slower machine: the next frame starts on the first beat of a 60 Hz screen after both
     // the processor and the (stretched) graphics chip are done. The GPU time is the last one
     // that has been read back, a frame or two old, so that nothing ever waits for it.
+    // Kept on the screen's own beat (t0 + n periods), and woken by a message rather than by a
+    // short timer: a browser makes a nested setTimeout wait 4 ms at least, which made every
+    // 16.7 ms frame 20.5 ms and had Auto turning levels down for nothing.
+    const t0 = performance.now(); const post = new MessageChannel();
+    const wake = () => { const left = due - performance.now(); if (left > 6) setTimeout(step, left - 5); else post.port2.postMessage(0); };
     const step = () => {
       const now = performance.now();
-      if (now < due) { setTimeout(step, due - now); return; }
-      const start = performance.now(); frame(start);
-      const cpu = performance.now() - start; readGpuSafe();
-      const need = Math.max(cpu, B.gpu * M.gpu);
+      if (now < due) { wake(); return; }
+      const beat = Math.floor((now - t0) / period + 0.02); const start = t0 + beat * period;
+      frame(Math.max(start, last + 1));
+      const cpu = performance.now() - now; readGpuSafe();
+      const need = Math.max(cpu + (now - start), B.gpu * M.gpu);
       due = start + Math.max(1, Math.ceil(need / period - 0.05)) * period;
-      setTimeout(step, Math.max(0, due - performance.now()));
+      wake();
     };
+    post.port1.onmessage = step;
     const readGpuSafe = () => { if (ext) readGpu(); };
     step();
   };
@@ -245,7 +257,7 @@ for (const scene of ALL) {
   const out = report.scenes[scene] = {
     fps: r1((gaps.length * 1000) / total), low1: r1(1000 / (slowest.reduce((a, b) => a + b, 0) / slowest.length)),
     medianMs: r1(med), p95Ms: r1(pct(gaps, 0.95)), worstMs: r1(Math.max(...gaps)), frames: gaps.length,
-    overTwiceMedian: over.length, over50: over50.length, lostS: r1(gaps.filter((x) => x > 2 * med + 1 || x > 50).reduce((a, b) => a + b - med, 0) / 1000),
+    overTwiceMedian: over.length, over50: over50.length, lostS: r1(gaps.filter((x) => x > 2 * med + 1 || (x > 50 && med < 50)).reduce((a, b) => a + b - med, 0) / 1000),
     cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(pct(gpu, 0.5) * (M.gpu || 1)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuTimer: d.timer,
     longTasks: d.long.length, longMs: Math.round(d.long.reduce((a, b) => a + b[1], 0)),
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
