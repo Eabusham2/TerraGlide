@@ -1,0 +1,157 @@
+{
+ "size": "1440x900",
+ "ratio": 2,
+ "places": {
+  "tuscany": {
+   "stand": {
+    "res": {
+     "asIs": {
+      "ms": 31.2,
+      "rounds": [
+       29.2,
+       30.1,
+       31.2,
+       32.5,
+       32.1
+      ]
+     },
+     "trailLeftOut": {
+      "ms": 25.5,
+      "rounds": [
+       25.6,
+       26.1,
+       25.5,
+       25.3,
+       24.2
+      ]
+     },
+     "noSnow": {
+      "ms": 24.8,
+      "rounds": [
+       24.6,
+       24.3,
+       24.8,
+       25.8,
+       26.2
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 857
+   },
+   "lookingBack": {
+    "res": {
+     "asIs": {
+      "ms": 30.5,
+      "rounds": [
+       28.5,
+       30.5,
+       31.9,
+       33.7,
+       28.7
+      ]
+     },
+     "trailLeftOut": {
+      "ms": 25.3,
+      "rounds": [
+       24,
+       25.3,
+       26,
+       26.1,
+       24.1
+      ]
+     },
+     "noSnow": {
+      "ms": 24.8,
+      "rounds": [
+       24.1,
+       24.8,
+       25.1,
+       23.9,
+       24.8
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1381
+   },
+   "log": []
+  },
+  "miami": {
+   "stand": {
+    "res": {
+     "asIs": {
+      "ms": 17.4,
+      "rounds": [
+       17.1,
+       17.1,
+       18.7,
+       17.7,
+       17.4
+      ]
+     },
+     "trailLeftOut": {
+      "ms": 16.1,
+      "rounds": [
+       16.1,
+       15.8,
+       16,
+       16.4,
+       17.7
+      ]
+     },
+     "noSnow": {
+      "ms": 16,
+      "rounds": [
+       17.1,
+       15.8,
+       16,
+       18.6,
+       15.3
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1107
+   },
+   "lookingBack": {
+    "res": {
+     "asIs": {
+      "ms": 19.8,
+      "rounds": [
+       19.6,
+       18.8,
+       20,
+       20,
+       19.8
+      ]
+     },
+     "trailLeftOut": {
+      "ms": 17.9,
+      "rounds": [
+       17.5,
+       17.7,
+       19,
+       17.9,
+       18.6
+      ]
+     },
+     "noSnow": {
+      "ms": 17.7,
+      "rounds": [
+       19.3,
+       17.7,
+       16.9,
+       18.6,
+       17
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1639
+   },
+   "log": []
+  }
+ },
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+}
