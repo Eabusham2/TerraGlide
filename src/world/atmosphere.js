@@ -559,6 +559,23 @@ export class Atmosphere {
     for (let c = 0; c < 3; c++) out[c] = 1 - Math.exp(-(read(c) + this.glow[c] * dust));
     return out;
   }
+
+  /** The colour of the sky at this height above the horizon, averaged all the way round. */
+  allRound(up) {
+    const sides = [0.6, 0.15, -0.3, -0.75].map((side) => this.colour(up, side));
+    return [0, 1, 2].map((c) => sides.reduce((sum, side) => sum + side[c], 0) / sides.length);
+  }
+
+  /**
+   * The sky as shaded ground sees it: mostly what is overhead. Of an evening the
+   * gold lies along the horizon, too flat to light the ground much; weighed like
+   * the rest of it, it made the snow in a mountain's shade mauve.
+   */
+  overShade() {
+    const low = this.allRound(this.horizon + 0.03);
+    const above = this.hazy > 0 ? this.allRound(0.45) : low;
+    return this.colour(1, 0).map((v, c) => v * 0.6 + low[c] * 0.4 + 0.2 * this.hazy * (above[c] - low[c]));
+  }
 }
 
 /**

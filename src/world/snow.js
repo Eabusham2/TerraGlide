@@ -352,7 +352,10 @@ ${SLUMP_GLSL}
     float waist = 1.0 - smoothstep(0.0, 0.26, abs(h - 0.36));
     float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
     float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.018) * (1.0 - 0.6 * old);
-    float soft = max(slump(vMark.x, old, boot), 1.4 * texel);
+    // While a leg stands in it a furrow is as wide as the leg down to its floor. It
+    // falls in behind: with the slope there from the first the leg ended in a point.
+    float held = boot ? 0.0 : (1.0 - smoothstep(0.0, 0.007, old)) * (1.0 - smoothstep(0.26, 0.75, length(p - vEnds.zw)));
+    float soft = max(slump(vMark.x, old, boot) * (1.0 - 0.75 * held), 1.4 * texel);
     float deep = vMark.x * (boot ? 1.0 : mix(vMark.w - 1.0, 1.0, h)) * (1.0 - smoothstep(0.04, 1.0, old));
     // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
     deep *= boot
