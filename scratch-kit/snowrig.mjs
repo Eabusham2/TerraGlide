@@ -76,7 +76,7 @@ if (flag('tour', '')) {
       const fall = `const { observedWeather } = await import('/src/geo/observed.js'); window.__had ??= observedWeather.current; const snowing = { ...window.__had, kind: 'snow', precipitation: 0.6, cloudCover: 0.95, windKph: 14, label: 'Snow' }; observedWeather.current = snowing; g.weatherState = snowing; g.weather.setState(snowing);`;
       await pic(`${name}-13-snowing`, `${fall} ${face(0, -0.05)} g.weather.setState(snowing); steps(20, 1 / 30, {});`); r.timing.snowing = await time();
       await run(`const { observedWeather } = await import('/src/geo/observed.js'); if (window.__had) { observedWeather.current = window.__had; g.weatherState = window.__had; g.weather.setState(window.__had); }`);
-      await run(`g.settings.set('timeMode', 'custom'); g.settings.set('customHour', 23);`); await pic(`${name}-14-night`, face(0)); await run(`g.settings.set('timeMode', 'real');`);
+      await run(`window.__mode = g.settings.get('timeMode'); window.__hour = g.settings.get('customHour'); g.settings.set('timeMode', 'custom'); g.settings.set('customHour', 23);`); await pic(`${name}-14-night`, face(0)); await run(`g.settings.set('customHour', window.__hour); g.settings.set('timeMode', window.__mode);`);
     } catch (e) { r.error = String(e.message).slice(0, 700); }
     r.log = log.splice(0).slice(0, 12); console.log(name, JSON.stringify(r).slice(0, 1800));
   }
