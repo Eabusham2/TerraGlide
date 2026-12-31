@@ -81,6 +81,7 @@ export function cloudLayer(cover, rain = 0) {
   return {
     edge: (1 - c) * (1 - blanket) - 0.3 * blanket,
     tall: heaped + (720 - heaped) * blanket + 700 * clamp(rain, 0, 1),
+    blanket,
   };
 }
 
@@ -266,6 +267,8 @@ const WALK_FRAG = /* glsl */ `
   uniform float uBend;
   uniform float uPixel;
   uniform float uBoil;
+  /** One when the sky is covered from side to side, nought when there are gaps. */
+  uniform float uBlanket;
   uniform highp sampler3D uBillows;
   ${CLOUD_SHAPE_GLSL}
   ${GRAIN_GLSL}
@@ -340,21 +343,22 @@ const WALK_FRAG = /* glsl */ `
       if (i == 0) t += grain * least;
       vec3 p = uFrom + dir * t;
       float y = from + dir.y * t + k * t * t;
-      float coarse = log2(max(1.0, max(wide, least * 0.4) / ${(MAP_METRES / MAP_SIZE).toFixed(1)}));
+      float coarse = max(log2(max(1.0, max(wide, least * 0.4) / ${(MAP_METRES / MAP_SIZE).toFixed(1)})), 3.0 * uBlanket);
       vec2 here = cloudHere(p.xz, coarse);
       float peak;
       float s = shape(y, here, peak);
       // The billows stand out most from the sides and the top; the bottom is
       // where the air gets cold enough, and that is a level.
-      float rough = mix(70.0, 330.0, smoothstep(0.0, 260.0, y)) * min(1.0, uCloudLayer.y / 700.0);
+      float low = 1.0 - smoothstep(0.0, 260.0, y);
+      float rough = mix(330.0 - 90.0 * uBlanket, 50.0 - 38.0 * uBlanket, low) * min(1.0, uCloudLayer.y / 700.0);
       if (s <= 0.0) {
         t += max(least, -s * 0.9);
         continue;
       }
       vec3 q = vec3(p.xz + uCloudShift, y - uBoil).xzy;
-      float fine = log2(max(1.0, max(wide, least * 0.4) / ${(BILLOW_METRES / BILLOW_SIZE).toFixed(1)}));
+      float fine = log2(max(1.0, max(wide, least * 0.4) / ${(BILLOW_METRES / BILLOW_SIZE).toFixed(1)})) + 1.6 * low;
       float n = billows(q, fine);
-      if (wide < 10.0) n += (billows(q * 6.0 + 470.0, max(0.0, fine + 2.58)) - 0.55) * 0.42 * (1.0 - wide / 10.0);
+      if (wide < 10.0) n += (billows(q * 6.0 + 470.0, max(0.0, fine + 2.58)) - 0.55) * 0.42 * (1.0 - wide / 10.0) * (1.0 - 0.8 * low);
       s -= cut(s, n, rough);
       if (s <= 0.0) {
         t += max(least, -s * 0.6);
@@ -380,6 +384,11 @@ const WALK_FRAG = /* glsl */ `
       // And of the sky: all of it from the top of a heap, less down its side.
       float sky = 0.42 + 0.58 * exp(-max(0.0, peak - y) / (0.45 * uCloudLayer.y));
       sky *= 0.75 + 0.25 * edge;
+      // From under a blanket all there is to see is where it is thinner and where
+      // it is thicker, and what comes through has lost the colour of the sun.
+      float under = uBlanket * low;
+      sky *= 1.0 + under * (0.30 - 0.56 * here.x);
+      sun *= 1.0 - 0.35 * under;
 
       float stopped = 1.0 - exp(-THICK * dense * dt);
       got += through * stopped * vec3(sun, sky, t * 0.001);
@@ -516,6 +525,7 @@ export class Clouds {
         uBend: { value: 0 },
         uPixel: { value: 0.001 },
         uBoil: { value: 0 },
+        uBlanket: { value: 0 },
         uBillows: { value: null },
         uGrain: { value: grainTexture() },
       },
@@ -694,6 +704,7 @@ export class Clouds {
     u.uBend.value = shared.uCurvature.value / (2 * shared.uEarthRadius.value);
     u.uPixel.value = (2 * uUpwards.value.length()) / h;
     u.uBoil.value = (time * 1.2) % BILLOW_METRES;
+    u.uBlanket.value = layer.blanket;
     const l = this.lay.uniforms;
     l.uSmall.value = this.small.texture;
     l.uSmallStep.value.set(1 / w, 1 / h);

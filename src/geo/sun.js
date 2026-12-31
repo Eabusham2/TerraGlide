@@ -57,6 +57,9 @@ export function localSolarDate(utc, lon) {
   return new Date(utc.getTime() + (lon / 15) * 3600000);
 }
 
+/** How high the sun stands at golden hour, degrees: from here down is what photographers call by that name. */
+const GOLDEN_DEG = 6;
+
 /**
  * The hour by the sun, of an afternoon, when it stands this many degrees high.
  *
@@ -81,7 +84,7 @@ export function skyDate(mode, customHour, lat, lon, now = new Date()) {
   // 'day' is mid-morning: high enough to light the ground properly, low enough
   // that terrain still has relief instead of looking flat at true noon.
   const hour =
-    mode === 'day' ? 10.5 : mode === 'golden' ? afternoonHour(8, lat, now) : mode === 'night' ? 0.5 : customHour;
+    mode === 'day' ? 10.5 : mode === 'golden' ? afternoonHour(GOLDEN_DEG, lat, now) : mode === 'night' ? 0.5 : customHour;
   // Convert a desired *local solar* hour back to UTC at this longitude.
   const utcHour = hour - lon / 15;
   const d = new Date(now.getTime());
