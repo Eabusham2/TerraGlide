@@ -64,7 +64,7 @@ if (flag('tour', '')) {
       await pic(`${name}-04-stand-low`, `g.settings.set('graphics', 'low'); ${face(0)}`); r.timing.standLow = await time();
       await run(`g.settings.set('graphics', 'high'); g.settings.set('bestGraphics', true); await wait(4);`);
       for (const [i, turn] of [[1, 1.57], [2, 3.14], [3, 4.71]]) { await pic(`${name}-05-around-${i}`, face(turn)); if (i === 2) r.timing.behindYouNoTrail = await time(); }
-      await run(`g.player.yaw = ${yaw}; await wait(3); g.player.yaw = ${yaw}; g.snow.moved(null); g.settings.set('perspective', 'third'); g.player.pitch = -0.35; steps(10, 1 / 30, {}); steps(84, 1 / 30, { forward: true });`); r.steps = await state(); await pic(`${name}-06-footsteps`, near('1.0, 1.9, -4.4', '0.5, 0.2, 0.6'));
+      await run(`g.player.yaw = ${yaw}; await wait(3); g.player.yaw = ${yaw}; g.snow.moved(null); g.settings.set('perspective', 'third'); g.player.pitch = -0.35; steps(10, 1 / 30, {}); g.drawAhead(); await wait(1.5); steps(84, 1 / 30, { forward: true });`); r.steps = await state(); await pic(`${name}-06-footsteps`, near('1.0, 1.9, -4.4', '0.5, 0.2, 0.6'));
       await run('steps(150, 1 / 30, { forward: true });'); r.furrows = await state(); await pic(`${name}-07-furrows`, near('1.2, 2.0, -5.2', '0.4, 0.2, 0.4')); r.timing.thirdWithTrail = await time();
       await pic(`${name}-08-close`, near('0.9, 1.1, -2.6', '0.0, -0.1, -0.7'));
       await pic(`${name}-09-looking-back`, face(3.14, -0.45)); r.timing.lookingBack = await time();
@@ -75,7 +75,7 @@ if (flag('tour', '')) {
       // As if it were snowing here: the service's own answer, with a fall of snow put in it.
       const fall = `const { observedWeather } = await import('/src/geo/observed.js'); window.__had ??= observedWeather.current; const snowing = { ...window.__had, kind: 'snow', precipitation: 0.6, cloudCover: 0.95, windKph: 14, label: 'Snow' }; observedWeather.current = snowing; g.weatherState = snowing; g.weather.setState(snowing);`;
       await pic(`${name}-13-snowing`, `${fall} ${face(0, -0.05)} g.weather.setState(snowing); steps(20, 1 / 30, {});`); r.timing.snowing = await time();
-      await run(`const { observedWeather } = await import('/src/geo/observed.js'); if (window.__had) { observedWeather.current = window.__had; g.weatherState = window.__had; g.weather.setState(window.__had); }`);
+      await run(`const { observedWeather } = await import('/src/geo/observed.js'); if (window.__had) { observedWeather.current = window.__had; g.weatherState = window.__had; g.weather.setState(window.__had); delete window.__had; }`);
       await run(`window.__mode = g.settings.get('timeMode'); window.__hour = g.settings.get('customHour'); g.settings.set('timeMode', 'custom'); g.settings.set('customHour', 23);`); await pic(`${name}-14-night`, face(0)); await run(`g.settings.set('customHour', window.__hour); g.settings.set('timeMode', window.__mode);`);
     } catch (e) { r.error = String(e.message).slice(0, 700); }
     r.log = log.splice(0).slice(0, 12); console.log(name, JSON.stringify(r).slice(0, 1800));
