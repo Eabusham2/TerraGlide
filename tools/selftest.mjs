@@ -14165,7 +14165,7 @@ console.log('\na cloud has no edge where a mountain stands in it');
   const coats = Number(/^const COATS = (\d+);/m.exec(clouds)[1]);
   // What the shader gives coat n of a cloud that hides so much of what is behind it.
   const coat = (hides, n) => hides / coats / (1 - n * (hides / coats));
-  ok('it is laid on in coats, by the sum these numbers are for', coats === 3
+  ok('it is laid on in coats, by the sum these numbers are for', coats === 4
     && /float coat = min\(1\.0, c\.a\) \/ \$\{COATS\.toFixed\(1\)\};/.test(clouds)
     && /coat \/ \(1\.0 - vCoat \* coat\)/.test(clouds) && /geometry\.instanceCount = COATS;/.test(clouds));
   let worst = 0;
@@ -14180,6 +14180,188 @@ console.log('\na cloud has no edge where a mountain stands in it');
   }
   ok('with nothing in the way they come to exactly the one picture', worst < 1e-9);
   ok('and each one a slope is in front of takes the same share off', step < 1e-9);
+}
+
+console.log('\nonly the ground right at the footprints pays for them');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { setLook } = await import('../src/world/bestGraphics.js');
+  const { PrintedGround } = await import('../src/world/printedGround.js');
+  const { createPrintsMaterial, createSharedUniforms, createTerrainMaterial } = await import('../src/world/shaders.js');
+  const { CLOSES_S, Snow, trailReachM } = await import('../src/world/snow.js');
+  const { clamp } = await import('../src/core/math.js');
+  setLook({ best: false, snow: true });
+  const shared = createSharedUniforms();
+  const plain = createTerrainMaterial(shared);
+  const prints = createPrintsMaterial(plain);
+  // What each of the two is built from, as the compiler gets it.
+  const built = (m) => {
+    const on = [true];
+    return m.fragmentShader.split('\n').filter((line) => {
+      const [, word, name] = /^\s*#\s*(ifdef|ifndef|if|else|endif)\s*(\w*)/.exec(line) ?? [];
+      if (word === 'ifdef') on.push(on.at(-1) && (name !== 'SNOW_TRAIL' || name in (m.defines ?? {})));
+      else if (word === 'ifndef' || word === 'if') on.push(on.at(-1));
+      else if (word === 'endif') on.pop();
+      return on.at(-1);
+    }).join('\n');
+  };
+  ok('the ground has nothing in its shader that looks into one', !/lookInto|struct Footing/.test(built(plain)));
+  ok('and the other has, once', (built(prints).match(/Footing foot = lookInto\(/g) ?? []).length === 1);
+  ok('off the very same numbers', prints.uniforms === plain.uniforms && prints.vertexShader === plain.vertexShader);
+
+  // Four squares round a corner, five points across each and a curtain, as the terrain builds them.
+  const grid = 5;
+  const size = 16;
+  const verts = grid + 2;
+  const whole = [];
+  for (let y = 0; y < verts - 1; y++) {
+    for (let x = 0; x < verts - 1; x++) {
+      const v = y * verts + x;
+      whole.push(v, v + verts, v + 1, v + 1, v + verts, v + verts + 1);
+    }
+  }
+  const index = new THREE.BufferAttribute(new Uint16Array(whole), 1);
+  const group = new THREE.Group();
+  const square = (x, z) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * verts * 3), 3));
+    geometry.setIndex(index);
+    const material = createTerrainMaterial(shared);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, 0, z);
+    group.add(mesh);
+    return { mesh, material, size, grid, maxY: 1000 };
+  };
+  const terrain = { group, drawn: [square(0, 0), square(size, 0), square(0, size), square(size, size)] };
+  const snow = new Snow(shared);
+  Object.assign(snow, { on: true, line: 100, size: 2048 });
+  shared.uTrailAt.value.set(8, 8, 6, 0);
+  const camera = { position: new THREE.Vector3(8, 1002, 8) };
+  let compiled = null;
+  const renderer = { compileAsync: () => new Promise((done) => { compiled = done; }) };
+  const printed = new PrintedGround(shared);
+  const frame = () => printed.follow({ terrain, snow, renderer, scene: null, camera });
+  const parted = () => terrain.drawn.filter(({ mesh }) => Array.isArray(mesh.material));
+
+  frame();
+  ok('its shader is made as soon as there is snow in sight', typeof compiled === 'function' && !parted().length);
+  // A boot in the middle of the second cell of the first square.
+  snow.trail.press(5.9, 6, 6.1, 6, 0.2, 0.05, snow.clock);
+  shared.uTrailAt.value.w = 1;
+  frame();
+  ok('until it is there nothing waits for it', !parted().length);
+  compiled();
+  await new Promise((r) => setTimeout(r, 0));
+  frame();
+  ok('one print, and one square of the four is drawn in two parts', parted().length === 1 && parted()[0] === terrain.drawn[0]);
+  const { geometry } = terrain.drawn[0].mesh;
+  const cells = (from, count) => {
+    const out = new Set();
+    for (let i = from; i < from + count; i += 6) out.add([...geometry.index.array.slice(i, i + 6)].join());
+    return out;
+  };
+  const [rest, near] = geometry.groups;
+  const cellAt = (x, z) => whole.slice((z * (verts - 1) + x) * 6, (z * (verts - 1) + x) * 6 + 6).join();
+  ok(`the cell it is in and none that it does not reach  (${near.count / 6} of ${whole.length / 6})`, near.materialIndex === 1
+    && cells(near.start, near.count).has(cellAt(2, 2)) && near.count / 6 === 1 && rest.materialIndex === 0);
+  const all = (array) => [...array].reduce((o, v, i) => ((i % 6 ? o[o.length - 1].push(v) : o.push([v])), o), []).map(String).sort().join(' ');
+  ok('every cell is drawn once, by one or the other', rest.start === 0 && rest.count + near.count === whole.length
+    && near.start === rest.count && all(geometry.index.array) === all(whole));
+  // One at the corner where all four meet, curtains and all.
+  snow.trail.press(15.9, 16, 16.1, 16, 0.2, 0.05, snow.clock);
+  frame();
+  ok('one where four squares meet is dug out of all four', parted().length === 4);
+  ok('and out of the curtains that hang between them', cells(geometry.groups[1].start, geometry.groups[1].count).has(cellAt(5, 5)));
+  terrain.drawn[3].material.uniforms.uDepthPush.value = 0.5;
+  frame();
+  ok('a square that only stands in for one still to come is left whole', parted().length === 3
+    && terrain.drawn[3].mesh.material === terrain.drawn[3].material && terrain.drawn[3].mesh.geometry.index === index);
+  // The terrain builds a square again with more points in it.
+  const fresh = square(0, 0);
+  terrain.drawn[0].mesh.geometry = fresh.mesh.geometry;
+  group.remove(fresh.mesh);
+  frame();
+  ok('a square built again is parted again', terrain.drawn[0].mesh.geometry.groups.length === 2 && geometry.index === index && !geometry.groups.length);
+  const gone = terrain.drawn.shift();
+  frame();
+  ok('one that is taken away is let go of', !Array.isArray(gone.mesh.material) && printed.parted.size === 2);
+  snow.clock += CLOSES_S;
+  shared.uTrailAt.value.w = 0;
+  frame();
+  ok('and when the last print has closed they are all whole again', !parted().length && !printed.parted.size
+    && terrain.drawn.every(({ mesh }) => mesh.geometry.index === index && !mesh.geometry.groups.length));
+
+  /*
+    Nothing outside the cells a print is given may see any of it, or there is a
+    step in the snow where one shader stops and the other starts. So: one print
+    drawn into a picture of the trail the way the shader does it, as wide as it
+    can come out, made smaller and smaller as a graphics chip does, and read
+    everywhere the way troddenNear reads it.
+  */
+  const FINE_M = 6;
+  const wide = 0.12 + 2.4 * 0.172;
+  let furthest = 0;
+  for (const across of [256, 512]) {
+    for (const [mx, mz] of [[0, 0], [2, 1], [7, -5], [-14, 0], [16, 17], [30, 8]]) {
+      const levels = [new Float32Array(across * across)];
+      const far = Math.hypot(mx, mz) + FINE_M;
+      const room = wide + (4 * far * far) / (FINE_M * across);
+      const spot = (x, z) => [0.5 + (0.5 * x) / (Math.hypot(x, z) + FINE_M), 0.5 + (0.5 * z) / (Math.hypot(x, z) + FINE_M)];
+      for (let j = 0; j < across; j++) {
+        for (let i = 0; i < across; i++) {
+          const qx = ((i + 0.5) / across) * 2 - 1;
+          const qz = ((j + 0.5) / across) * 2 - 1;
+          const r = Math.hypot(qx, qz);
+          if (r < 0.995 && Math.hypot((qx * FINE_M) / (1 - r) - mx, (qz * FINE_M) / (1 - r) - mz) < room) levels[0][j * across + i] = 0.3;
+        }
+      }
+      for (let w = across / 2; w >= 1; w /= 2) {
+        const big = levels.at(-1);
+        const small = new Float32Array(w * w);
+        for (let i = 0; i < w * w; i++) {
+          const x = (i % w) * 2;
+          const y = Math.floor(i / w) * 2;
+          small[i] = (big[y * w * 2 + x] + big[y * w * 2 + x + 1] + big[(y + 1) * w * 2 + x] + big[(y + 1) * w * 2 + x + 1]) / 4;
+        }
+        levels.push(small);
+      }
+      const reach = trailReachM(Math.hypot(mx, mz), across);
+      for (let i = 0; i < 9000; i++) {
+        // Everywhere from the print out to well past where it should be out of sight.
+        const x = mx + (((i * 0.754877666) % 1) * 4 - 2) * reach;
+        const z = mz + (((i * 0.569840291) % 1) * 4 - 2) * reach;
+        const texel = (2 * (Math.hypot(x, z) + FINE_M)) / across;
+        const level = Math.round(clamp(Math.log2(0.15 / texel), 1, 8));
+        const w = across >> level;
+        const [u, v] = spot(x, z).map((s) => clamp(s * w - 0.5, 0, w - 1));
+        const at = (a, b) => levels[level][Math.min(w - 1, b) * w + Math.min(w - 1, a)];
+        const [a, b] = [Math.floor(u), Math.floor(v)];
+        const sees = (1 - (v - b)) * ((1 - (u - a)) * at(a, b) + (u - a) * at(a + 1, b)) + (v - b) * ((1 - (u - a)) * at(a, b + 1) + (u - a) * at(a + 1, b + 1));
+        if (sees > 5e-5) furthest = Math.max(furthest, Math.max(Math.abs(x - mx), Math.abs(z - mz)) / reach);
+      }
+    }
+  }
+  ok(`no spot outside them can see it  (${(furthest * 100).toFixed(0)}% of the room they leave)`, furthest > 0.4 && furthest < 1);
+  setLook({ best: false, snow: false });
+}
+
+console.log('\nthe grain has no pattern in it');
+{
+  const { grainTexture } = await import('../src/world/grain.js');
+  const { data, width, height } = grainTexture().image;
+  const count = new Array(256).fill(0);
+  for (const v of data) count[v] += 1;
+  ok(`every shade equally often  (${width} by ${height})`, width === 32 && height === 32 && data.length === 1024 && count.every((n) => n === 4));
+  // In any patch of it as many light dots as dark: a pattern has lumps, or lines.
+  let worst = 0;
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      let sum = 0;
+      for (let i = 0; i < 64; i++) sum += data[((y + (i >> 3)) & 31) * 32 + ((x + (i & 7)) & 31)];
+      worst = Math.max(worst, Math.abs(sum / 64 / 255 - 0.5));
+    }
+  }
+  ok(`and every patch of it as light as the next  (within ${(worst * 100).toFixed(1)}%)`, worst < 0.05);
 }
 
 console.log('\nevery module still parses');

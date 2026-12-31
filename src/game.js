@@ -53,6 +53,7 @@ import { Landers } from './world/lander.js';
 import { Sky } from './world/sky.js';
 import { Terrain } from './world/terrain.js';
 import { Snow } from './world/snow.js';
+import { PrintedGround } from './world/printedGround.js';
 import { Weather } from './world/weather.js';
 import { CheatPanel } from './ui/cheatPanel.js';
 import { exploration } from './ui/exploration.js';
@@ -303,6 +304,7 @@ export class Game {
       size: () => (settings.tier === 'low' ? 512 : settings.tier === 'medium' || matchMedia('(pointer: coarse)').matches ? 1024 : 2048),
     });
     this.controller.snow = this.snow;
+    this.printed = new PrintedGround(this.shared);
     this.avatar = new Avatar(this.scene, this.shared);
     // A shadow to stand on and a trail behind the fireworks. Both are drawn
     // rather than shadow-mapped; see player/effects.js for why.
@@ -1469,6 +1471,7 @@ export class Game {
    */
   drawAhead() {
     this.snow.draw(this.renderer);
+    this.printed.follow(this);
     if (!LOOK.best) {
       // Switched off with a sky full of them, they would hang there for good.
       if (this.clouds) this.clouds.mesh.visible = false;

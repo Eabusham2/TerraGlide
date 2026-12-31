@@ -608,6 +608,13 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       if (!(cellOn(p + vec2(-0.25, -0.25)) || cellOn(p + vec2(0.25, -0.25))
         || cellOn(p + vec2(-0.25, 0.25)) || cellOn(p + vec2(0.25, 0.25)))) discard;
     }
+    #ifdef SNOW_TRAIL
+    // The patches of ground with footprints in them, which have a shader to
+    // themselves (printedGround.js). Before anything else, because what a
+    // graphics chip charges for is how much it has to hold on to at once, and
+    // it has nothing yet.
+    Footing foot = lookInto(vWorld, normalize(vNormalW), snowDepth(vHeight));
+    #endif
     vec3 n = normalize(vNormalW);
     float flatness = smoothstep(0.30, 0.92, n.y);
     vec2 uv = uUvOffset + clamp(vUv, 0.0, 1.0) * uUvScale;
@@ -826,57 +833,21 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float down = 0.0;
       float hollow = 1.0;
       float sunIn = 1.0;
-      // What has been trodden into it. The ground is drawn at the top of the
-      // snow, so from there the line of sight goes on down until it meets what
-      // is left of it: the wall of a print, or its floor.
-      if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {
-        float all = snowDepth(vHeight);
-        float fall = max(-dot(n, ray) / max(n.y, 0.2), 0.03);
-        float reach = min(all / fall, 5.0);
-        vec2 go = ray.xz;
-        if (troddenNear(at + go * reach * 0.5, max(0.45, reach * length(go)))) {
-          float strides = clamp(reach * length(go) / 0.035, 8.0, 40.0);
-          float stride = reach / strides;
-          float t = 0.0;
-          float deep = min(trodden(at).x, all);
-          for (int i = 0; i < 40; i++) {
-            if (t * fall >= deep || t > reach) break;
-            t += stride;
-            deep = min(trodden(at + go * t).x, all);
-          }
-          if (t > 0.0) {
-            float over = t - stride;
-            for (int i = 0; i < 5; i++) {
-              float half_ = 0.5 * (over + t);
-              if (half_ * fall < min(troddenSmooth(at + go * half_).x, all)) over = half_; else t = half_;
-            }
-          }
-          down = t * fall;
-          at += go * t;
-          float e = max(0.8 * trailTexel(at), max(0.010, away * 0.0012));
-          vec2 up = vec2(snowTop(troddenSmooth(at + vec2(e, 0.0))) - snowTop(troddenSmooth(at - vec2(e, 0.0))),
-                         snowTop(troddenSmooth(at + vec2(0.0, e))) - snowTop(troddenSmooth(at - vec2(0.0, e)))) / (2.0 * e);
-          top = normalize(n + vec3(-up.x, 0.0, -up.y) * n.y);
-          // Down there it sees less of the sky, and the sun only over the edge.
-          hollow = 1.0 - 0.55 * down / (down + 0.10);
-          vec2 sunward = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
-          float climb = max(uSunDir.y, 0.0) / max(length(uSunDir.xz), 1e-3);
-          float buried = 0.0;
-          for (int i = 1; i <= 8; i++) {
-            float s = 0.009 * float(i * i) + 0.012;
-            buried = max(buried, down - s * climb + snowTop(trodden(at + sunward * s)));
-          }
-          // Light finds its way through the top of a wall of it.
-          sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * down, buried);
-          #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
-            // As far off as what is seen, so a boot standing in its own print
-            // is in front of the floor of it and not under the ground.
-            if (t > 0.0 && vIsPerspective != 0.0) {
-              gl_FragDepth = log2(1.0 + (vFragDepth - 1.0) * (1.0 + t / away)) * logDepthBufFC * 0.5;
-            }
-          #endif
+      #ifdef SNOW_TRAIL
+      // Unless somebody has walked here: see the top of main().
+      top = foot.top;
+      at = foot.at;
+      down = foot.down;
+      hollow = foot.hollow;
+      sunIn = foot.sunIn;
+      #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+        // As far off as what is seen, so a boot standing in its own print is in
+        // front of the floor of it and not under the ground.
+        if (foot.on > 0.0 && vIsPerspective != 0.0) {
+          gl_FragDepth = log2(1.0 + (vFragDepth - 1.0) * (1.0 + foot.on / away)) * logDepthBufFC * 0.5;
         }
-      }
+      #endif
+      #endif
       // What the wind does to the top of it: low ripples across, and lumps the
       // size of a thumb. Near enough to see them, and nowhere else.
       if (away < 45.0) {
@@ -887,17 +858,27 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down));
       }
       float left = max(laid - down, 0.0);
+      // What is under it, off the photograph: at this spot, and for some fourteen
+      // metres round. The second is what tells a field from a wood. Both have
+      // dark spots in them and light ones, and spot by spot a wood came out as
+      // white specks on grey.
       float photo = mix(0.2, texelLuma, uHasTexture);
-      float dry = mix(1.0, smoothstep(0.45, 0.80, albedo.r / max(albedo.b, 1e-4)), uHasTexture);
-      float ground = smoothstep(0.025, 0.115, photo);
+      float texel = uTileSpan / (uUvScale * float(textureSize(uMap, 0).x));
+      float about = mix(0.2, dot(textureLod(uMap, uv, clamp(log2(14.0 / texel), 0.0, 5.0)).rgb, vec3(0.299, 0.587, 0.114)), uHasTexture);
+      float field = smoothstep(0.055, 0.13, about);
+      // Water has next to no red in it, and lies flat.
+      float dry = mix(1.0, max(smoothstep(0.28, 0.55, albedo.r / max(albedo.b, 1e-4)), 1.0 - smoothstep(0.97, 0.995, vNormalW.y)), uHasTexture);
       // That is how it looks from a way off. Close to, what the picture has there
       // is a road, a car or the floor of a wood, and deep snow is on all of them.
       float close = (1.0 - smoothstep(25.0, 120.0, away)) * mix(0.55, 1.0, smoothstep(0.03, 0.15, laid));
-      float lies = mix(0.12, 0.96 - 0.22 * wood * (1.0 - close), max(ground, close)) * max(dry, close);
-      // Thin, it is see-through. Where the picture has snow in it already, white
-      // and not a pale roof, it knows better.
-      lies *= (1.0 - exp(-26.0 * left)) * holds
-        * (1.0 - 0.8 * smoothstep(0.45, 0.75, photo) * smoothstep(0.80, 0.98, albedo.b / max(albedo.r, 1e-4)) * uHasTexture);
+      // A field is white but for what stands in it; a wood is dusted, and its
+      // crowns more than the gaps between them.
+      float lies = mix(0.45 * photo / (photo + 0.03), 0.97 * (1.0 - exp(-photo / 0.035)), field);
+      lies = mix(lies, 0.96, close) * max(dry, close);
+      // Thin, it is see-through. Where the picture has snow in it already, as
+      // white as this and not a pale roof, it knows better.
+      float snowed = smoothstep(0.65, 0.90, photo) * smoothstep(0.80, 0.98, albedo.b / max(albedo.r, 1e-4)) * uHasTexture;
+      lies *= (1.0 - exp(-26.0 * left)) * holds * (1.0 - 0.6 * (1.0 - close) * snowed);
       // It hides the light and shade the photograph has in it, and has to be
       // given its own: one on the level, more towards the sun, less and bluer
       // away from it. With Best graphics the hill it lies on has its light given
@@ -910,7 +891,10 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float sunny = max(dot(top, uSunDir), 0.0) * sunIn;
       float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
       vec3 snowfield = mix(vec3(0.58, 0.68, 0.83), vec3(0.93, 0.94, 0.95), smoothstep(0.40, 1.0, toSun))
-        * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45) * (0.92 + 0.5 * min(photo, 0.2));
+        * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45);
+      // Lanes, hedges and the edges of fields still show in it, as light and
+      // shade and not as colour. That much of what is under it comes through.
+      snowfield *= clamp(1.0 + mix(0.35, 0.16, close) * field * (photo / max(about, 0.01) - 1.0), 0.65, 1.06);
       // In full daylight a camera is set so that snow is not quite white. At
       // white there is nothing left to draw a footprint with. With the sun low
       // Best graphics takes this much off the light itself.
@@ -921,11 +905,12 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       #endif
       // The night light is set for woods and fields. Snow is still the brightest
       // thing in it, and it is still night.
-      snowfield *= 1.0 - 0.5 * uNight;
+      snowfield *= 1.0 - 0.68 * uNight;
       // And what stands out of it is not in the leaf it was photographed in, nor
       // is the grass on a slope too steep to keep any.
       float leaf = smoothstep(0.0, 0.18, (albedo.g - max(albedo.r, albedo.b)) / (albedo.g + 1e-3));
-      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(1.08, 0.98, 0.88), mix(0.35, 0.8, leaf) * smoothstep(0.0, 0.12, laid));
+      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(1.08, 0.98, 0.88),
+        mix(0.35, 0.8, leaf * smoothstep(0.03, 0.12, photo)) * smoothstep(0.0, 0.12, laid) * (1.0 - snowed));
       lit = mix(lit * mix(1.0, hollow, min(1.0, down * 20.0)), min(snowfield, vec3(1.0)) * shade, lies);
       white = snowfield * lies;
     }
@@ -1147,6 +1132,20 @@ export function createTerrainMaterial(shared) {
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
+  }));
+}
+
+/**
+ * The same again, and it can look down into a footprint: for the patches of a
+ * square that somebody has walked on, see printedGround.js. It reads the very
+ * numbers the square's own material does, so what happens to one happens to both.
+ */
+export function createPrintsMaterial(ground) {
+  return wearLook(new THREE.ShaderMaterial({
+    uniforms: ground.uniforms,
+    vertexShader: TERRAIN_VERT,
+    fragmentShader: TERRAIN_FRAG,
+    defines: { SNOW_TRAIL: '' },
   }));
 }
 
