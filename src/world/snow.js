@@ -33,6 +33,14 @@ const MARKS = 720;
 /** Sizes a grown person's boots and legs would have, as shares of their height. */
 const BOOT = { heel: 0.052, ball: 0.055, wide: 0.029, aside: 0.052, out: 0.12 };
 const LEG = { wide: 0.046, aside: 0.067, toe: 0.083 };
+/**
+ * A foot leaves a boot's hole, and once the shin has gone in after it a leg's. This
+ * is how much of a leg's, by how deep it is as a share of a height. In a boot's hole
+ * the leg stood in whole snow, with a slit of it to be seen below.
+ */
+const legIn = (deep) => smoothstep(0.03, 0.08, deep);
+const holeWide = (deep) => BOOT.wide + (LEG.wide - BOOT.wide) * legIn(deep);
+const holeAside = (deep) => BOOT.aside + (LEG.aside - BOOT.aside) * legIn(deep);
 /** How far a boot goes in before you have sunk at all, as a share of what there is. */
 const CRUST = 0.22;
 /** How much further in each step takes you, and each second of standing still. */
@@ -198,18 +206,23 @@ ${LUMPS_GLSL}
       t += stride;
     }
     // Five looks to find where between the last two strides, if there were any,
-    // and four round about for the way it slopes.
+    // and four round about for the way it slopes, and for how far it is heaped up.
     float over = max(t - stride, 0.0);
     float e = max(0.8 * texel * exp2(level), max(0.010, away * 0.0012));
     vec2 up = vec2(0.0);
+    float heaped = 0.0;
     for (int i = t > 0.0 ? 0 : 5; i < 9; i++) {
       bool finding = i < 5;
       float mid = finding ? 0.5 * (over + t) : t;
       vec2 aside = finding ? vec2(0.0) : (i < 7 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (i == 5 || i == 7 ? 1.0 : -1.0);
       vec2 is = troddenSmooth(from.xz + ray.xz * mid + aside * e, level);
-      if (!finding) up += aside * snowTop(is);
-      else if (mid * fall < min(is.x, all)) over = mid;
-      else t = mid;
+      if (finding) {
+        if (mid * fall < min(is.x, all)) over = mid;
+        else t = mid;
+      } else {
+        up += aside * snowTop(is);
+        heaped += 0.25 * (snowTop(is) + is.x);
+      }
     }
     up /= 2.0 * e;
     foot.on = t;
@@ -220,7 +233,9 @@ ${LUMPS_GLSL}
     foot.hollow = 1.0 - 0.55 * foot.down / (foot.down + 0.10);
     // Eight looks at what stands in its way, each as wide as the stride to it, and
     // from two sizes of the picture where that is in between. Read as a picture is
-    // read, the corners between its texels were a row of teeth down the wall.
+    // read, the corners between its texels were a row of teeth down the wall. And
+    // against how high it stands itself: the crest of a rim was in its own shade,
+    // wherever it was high enough, which was a line of stitches along a furrow.
     float flatSun = max(length(uSunDir.xz), 1e-3);
     float buried = 0.0;
     vec2 near = vec2(0.0);
@@ -234,7 +249,7 @@ ${LUMPS_GLSL}
         vec2 is = troddenSmooth(foot.at + uSunDir.xz / flatSun * s, floor(wide) + (finer ? 0.0 : 1.0));
         near = finer ? is : mix(near, is, coarse);
       }
-      if (!finer) buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(near));
+      if (!finer) buried = max(buried, foot.down - heaped - s * max(uSunDir.y, 0.0) / flatSun + snowTop(near));
     }
     // Light finds its way through the top of a wall of it.
     foot.sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * foot.down, buried);
@@ -386,9 +401,10 @@ export class Trail {
     return i;
   }
 
-  /** The same mark, further on or further down. */
-  stretch(i, bx, bz, depth, now) {
+  /** The same mark, further on or further down, and no narrower than `wide`. */
+  stretch(i, bx, bz, depth, now, wide = 0) {
     const m = i * 4;
+    this.marks[m + 1] = Math.max(this.marks[m + 1], wide);
     this.ends[m + 2] = bx;
     this.ends[m + 3] = bz;
     if (depth > this.marks[m]) {
@@ -681,15 +697,15 @@ export class Snow {
     const now = this.clock;
     if (!w.standing) {
       w.standing = [-1, 1].map((side) => {
-        const foot = this.boot(who, avatar, yaw, side, true);
-        return { ...foot, i: this.trail.press(...foot.ends, deep, BOOT.wide * who.height, now, false, slide), at: now, deep };
+        const foot = this.boot(who, avatar, yaw, side, true, deep);
+        return { ...foot, i: this.trail.press(...foot.ends, deep, holeWide(deep / who.height) * who.height, now, false, slide), at: now, deep };
       });
       return;
     }
     for (const foot of w.standing) {
       // It cannot close while there is a foot in it.
       if (deep < foot.deep + 0.002 && now - foot.at < 0.5) continue;
-      this.trail.stretch(foot.i, foot.ends[2], foot.ends[3], deep, now);
+      this.trail.stretch(foot.i, foot.ends[2], foot.ends[3], deep, now, holeWide(deep / who.height) * who.height);
       foot.at = now;
       foot.deep = Math.max(foot.deep, deep);
     }
@@ -707,8 +723,8 @@ export class Snow {
     // the other way about when you are walking backwards.
     const ahead = who.vx * Math.sin(yaw) - who.vz * Math.cos(yaw);
     const side = (((steps % 2) + 2) % 2 === 0) === (ahead >= 0) ? -1 : 1;
-    const foot = this.boot(who, avatar, yaw, side, false);
-    this.trail.press(...foot.ends, deep, BOOT.wide * who.height, this.clock, false, slide);
+    const foot = this.boot(who, avatar, yaw, side, false, deep);
+    this.trail.press(...foot.ends, deep, holeWide(deep / who.height) * who.height, this.clock, false, slide);
   }
 
   /** In it: each leg drags a furrow behind it, and the furrow is one line however many steps it took. */
@@ -738,8 +754,8 @@ export class Snow {
   }
 
   /** One boot on the ground: its heel and its ball, where the step has got to or where it stands still. */
-  boot(who, avatar, yaw, side, still) {
-    const { x, z } = avatar.footAt(side, BOOT.aside, 0, still);
+  boot(who, avatar, yaw, side, still, deep) {
+    const { x, z } = avatar.footAt(side, holeAside(deep / who.height), 0, still);
     // Toes a little out, as they are.
     const tx = Math.sin(yaw + side * BOOT.out);
     const tz = -Math.cos(yaw + side * BOOT.out);
