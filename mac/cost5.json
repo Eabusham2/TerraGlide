@@ -1,0 +1,112 @@
+{
+ "size": "1440x900",
+ "ratio": 2,
+ "places": {
+  "tuscany": {
+   "stand": {
+    "res": {
+     "asIs": {
+      "ms": 26.1,
+      "rounds": [
+       26.1,
+       27.9,
+       24.6,
+       26.1,
+       26.9
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 892
+   },
+   "lookingBack": {
+    "res": {
+     "asIs": {
+      "ms": 24.7,
+      "rounds": [
+       24.7,
+       24.1,
+       24.2,
+       25,
+       28.1
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1416
+   },
+   "log": []
+  },
+  "valley": {
+   "stand": {
+    "res": {
+     "asIs": {
+      "ms": 37.6,
+      "rounds": [
+       36.2,
+       37.7,
+       36.6,
+       37.6,
+       37.6
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1540
+   },
+   "lookingBack": {
+    "res": {
+     "asIs": {
+      "ms": 34.6,
+      "rounds": [
+       34.5,
+       34,
+       35,
+       34.6,
+       35
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1800
+   },
+   "log": []
+  },
+  "pass": {
+   "stand": {
+    "res": {
+     "asIs": {
+      "ms": 32.4,
+      "rounds": [
+       29.7,
+       31.7,
+       32.4,
+       32.4,
+       33.8
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1493
+   },
+   "lookingBack": {
+    "res": {
+     "asIs": {
+      "ms": 32.9,
+      "rounds": [
+       33.4,
+       32.9,
+       32.8,
+       33,
+       32.8
+      ]
+     }
+    },
+    "missing": [],
+    "materials": 1799
+   },
+   "log": []
+  }
+ },
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+}
