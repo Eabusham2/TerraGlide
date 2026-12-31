@@ -1429,7 +1429,11 @@ export class Game {
     // again put auto-quality's four-second window an hour out of reach, so the
     // tier everyone now starts on never once moved.
     const tierChange = this.autoQuality.update(elapsed);
-    if (tierChange) this.toast(`Graphics: ${tierChange.to} (${tierChange.fps} fps)`);
+    if (tierChange) {
+      const { to, fps, best } = tierChange;
+      this.toast(best === undefined ? `Graphics: ${to} (${fps} fps)`
+        : best ? `Best graphics back on (${fps} fps)` : `Best graphics off to keep up (${fps} fps)`);
+    }
     // Anything waiting on a real drawn frame — the benchmark, and nothing else
     // — is told how long this one took. Measuring the game is the only honest
     // way to measure the game.
@@ -1709,7 +1713,6 @@ export class Game {
         this.shared.uLowSun.value > 0.004 && this.sky.solar.altitudeDeg > -0.6);
     }
     this.scene.fog.color.copy(this.sky.horizonColor);
-    this.scene.fog.density = this.shared.uFogDensity.value;
     this.renderer.setClearColor(this.sky.horizonColor, 1);
 
     // The weather that is actually happening here, if it can be reached.
@@ -1738,6 +1741,8 @@ export class Game {
     }
     this.weather.setState(this.weatherState);
     this.weather.update(this.camera, dt, this.sky);
+    // After the weather, which may have put falling snow in the air.
+    this.scene.fog.density = this.shared.uFogDensity.value;
 
     // Real photogrammetry first, where it is switched on and reaching Google.
     // Where its tiles are drawn, our own terrain and extruded

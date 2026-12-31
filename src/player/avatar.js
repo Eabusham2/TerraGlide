@@ -4587,6 +4587,8 @@ export class Avatar {
     this.legR.pivot.rotation.z = -side * 0.5;
     this.armL.pivot.rotation.x = -fore * 0.8;
     this.armR.pivot.rotation.x = fore * 0.8;
+    this.armL.pivot.rotation.z = 0;
+    this.armR.pivot.rotation.z = 0;
 
     this.poseLeap(player, dt);
 
@@ -4634,8 +4636,8 @@ export class Avatar {
     // sit near the edges and the forearms sweep in from the corners, which is
     // the shape that was wanted.
     const spread = this.firstPerson ? this.glidePose.spread : 0.85;
-    this.armL.pivot.rotation.z = -spread * tuck;
-    this.armR.pivot.rotation.z = spread * tuck;
+    this.armL.pivot.rotation.z = this.armL.pivot.rotation.z * (1 - tuck) - spread * tuck;
+    this.armR.pivot.rotation.z = this.armR.pivot.rotation.z * (1 - tuck) + spread * tuck;
 
     // Legs together and trailing along the body, with a little bend at the
     // hip. Splayed straight legs read as two blocks end-on from behind, which

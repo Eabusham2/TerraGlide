@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three/three.module.js';
-import { clamp } from '../core/math.js';
+import { clamp, damp } from '../core/math.js';
 import { settings } from '../core/settings.js';
 import { LOOK } from './bestGraphics.js';
 import { Rain } from './rain.js';
@@ -22,6 +22,10 @@ const DECK_SIZE = 60000;
 const DECK_SEGMENTS = 64;
 const DROPS = 1800;
 const BOX = 34;
+/** How much of a fall of snow each tier draws. */
+const FLAKES_AT = { low: 0.35, medium: 0.6 };
+/** How far off a hill is half gone in the heaviest snow there is, at sea level, metres. */
+const SNOW_VEIL_M = 3200;
 
 // The renderer runs with a logarithmic depth buffer, so a hand-written shader
 // has to write and test depth on that scale like everything else does. Without
@@ -122,6 +126,8 @@ export class Weather {
     this.shared = shared;
     this.time = 0;
     this.state = { cloudCover: 0.4, precipitation: 0, kind: 'none' };
+    /** How much falling snow there is between you and the hills, nought to one. */
+    this.veil = 0;
 
     this.cloudMaterial = new THREE.ShaderMaterial({
       vertexShader: CLOUD_VERT,
@@ -208,12 +214,19 @@ export class Weather {
     }
 
     const falling = enabled && this.state.kind !== 'none' && this.state.precipitation > 0.04;
-    this.drops.visible = falling && !LOOK.best;
-    if (falling && LOOK.best) {
+    // Real snow falls as flakes too, whatever else is on.
+    const real = LOOK.best || (LOOK.snow && this.state.kind === 'snow');
+    this.drops.visible = falling && !real;
+    if (falling && real) {
       this.rain ??= new Rain(this.scene);
-      this.rain.update(camera, dt, this.time, this.state, sky?.current.horizon ?? this.dropMaterial.color);
+      this.rain.update(camera, dt, this.time, this.state, sky?.current.horizon ?? this.dropMaterial.color, FLAKES_AT[settings.tier] ?? 1);
     }
-    if (this.rain) this.rain.mesh.visible = falling && LOOK.best;
+    if (this.rain) this.rain.mesh.visible = falling && real;
+    // What is coming down is also what you are looking through.
+    this.veil = damp(this.veil, falling && LOOK.snow && this.state.kind === 'snow' ? clamp(this.state.precipitation * 1.4, 0, 1) : 0, 0.5, dt);
+    if (this.shared && this.veil > 0.004) {
+      this.shared.uFogDensity.value = Math.max(this.shared.uFogDensity.value, this.veil / SNOW_VEIL_M);
+    }
     if (!this.drops.visible) return;
 
     const snow = this.state.kind === 'snow';

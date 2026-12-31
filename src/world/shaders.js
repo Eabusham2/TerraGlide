@@ -835,11 +835,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         float reach = min(all / fall, 5.0);
         vec2 go = ray.xz;
         if (troddenNear(at + go * reach * 0.5, max(0.45, reach * length(go)))) {
-          float strides = clamp(reach * length(go) / 0.05, 8.0, 32.0);
+          float strides = clamp(reach * length(go) / 0.035, 8.0, 40.0);
           float stride = reach / strides;
           float t = 0.0;
           float deep = min(trodden(at).x, all);
-          for (int i = 0; i < 32; i++) {
+          for (int i = 0; i < 40; i++) {
             if (t * fall >= deep || t > reach) break;
             t += stride;
             deep = min(trodden(at + go * t).x, all);
@@ -862,11 +862,12 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
           vec2 sunward = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
           float climb = max(uSunDir.y, 0.0) / max(length(uSunDir.xz), 1e-3);
           float buried = 0.0;
-          for (int i = 1; i <= 6; i++) {
-            float s = 0.012 * float(i * i) + 0.012;
+          for (int i = 1; i <= 8; i++) {
+            float s = 0.009 * float(i * i) + 0.012;
             buried = max(buried, down - s * climb + snowTop(trodden(at + sunward * s)));
           }
-          sunIn = 1.0 - smoothstep(0.0, 0.03, buried);
+          // Light finds its way through the top of a wall of it.
+          sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * down, buried);
           #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
             // As far off as what is seen, so a boot standing in its own print
             // is in front of the floor of it and not under the ground.
@@ -879,12 +880,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       #ifdef BEST_GRAPHICS
       // What the wind does to the top of it: low ripples across, and lumps the
       // size of a thumb. Near enough to see them, and nowhere else.
-      if (away < 50.0) {
+      if (away < 45.0) {
         vec2 on = at - uSnowPin;
         vec3 ripple = lumps(vec2(on.x * 1.1 + on.y * 0.7, on.y * 3.0 - on.x * 1.9));
-        vec3 lump = lumps(on * 15.0);
-        vec2 slope = vec2(ripple.y * 1.1 - ripple.z * 1.9, ripple.y * 0.7 + ripple.z * 3.0) * 0.016 * (1.0 - smoothstep(15.0, 50.0, away))
-          + lump.yz * 15.0 * 0.0035 * (1.0 - smoothstep(4.0, 14.0, away));
+        vec2 slope = vec2(ripple.y * 1.1 - ripple.z * 1.9, ripple.y * 0.7 + ripple.z * 3.0) * 0.016 * (1.0 - smoothstep(15.0, 45.0, away));
+        if (away < 13.0) slope += lumps(on * 15.0).yz * 0.0525 * (1.0 - smoothstep(4.0, 13.0, away));
         top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down));
       }
       #endif
@@ -892,11 +892,14 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float photo = mix(0.2, texelLuma, uHasTexture);
       float dry = mix(1.0, smoothstep(0.45, 0.80, albedo.r / max(albedo.b, 1e-4)), uHasTexture);
       float ground = smoothstep(0.025, 0.115, photo);
-      // Under your feet it is the floor of the wood you are looking at, and there is snow on that.
-      float close = 1.0 - smoothstep(10.0, 60.0, away);
-      float lies = mix(0.07, 0.95, max(ground, 0.55 * close)) * max(dry, 0.6 * close);
-      // Thin, it is see-through. Where the picture has snow in it already, it knows better.
-      lies *= (1.0 - exp(-40.0 * left)) * holds * (1.0 - 0.8 * smoothstep(0.45, 0.75, photo));
+      // That is how it looks from a way off. Close to, what the picture has there
+      // is a road, a car or the floor of a wood, and deep snow is on all of them.
+      float close = (1.0 - smoothstep(25.0, 120.0, away)) * mix(0.55, 1.0, smoothstep(0.03, 0.15, laid));
+      float lies = mix(0.12, 0.96 - 0.22 * wood * (1.0 - close), max(ground, close)) * max(dry, close);
+      // Thin, it is see-through. Where the picture has snow in it already, white
+      // and not a pale roof, it knows better.
+      lies *= (1.0 - exp(-26.0 * left)) * holds
+        * (1.0 - 0.8 * smoothstep(0.45, 0.75, photo) * smoothstep(0.80, 0.98, albedo.b / max(albedo.r, 1e-4)) * uHasTexture);
       // It hides the light and shade the photograph has in it, and has to be
       // given its own: one on the level, more towards the sun, less and bluer
       // away from it. With Best graphics the hill it lies on has its light given
@@ -910,8 +913,10 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
       vec3 snowfield = mix(vec3(0.58, 0.68, 0.83), vec3(0.93, 0.94, 0.95), smoothstep(0.40, 1.0, toSun))
         * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45) * (0.92 + 0.5 * min(photo, 0.2));
-      // And what stands out of it is not in the leaf it was photographed in.
-      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(1.04, 0.99, 0.95), 0.5 * smoothstep(0.0, 0.12, laid));
+      // And what stands out of it is not in the leaf it was photographed in, nor
+      // is the grass on a slope too steep to keep any.
+      float leaf = smoothstep(0.0, 0.18, (albedo.g - max(albedo.r, albedo.b)) / (albedo.g + 1e-3));
+      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(1.08, 0.98, 0.88), mix(0.35, 0.8, leaf) * smoothstep(0.0, 0.12, laid));
       lit = mix(lit * mix(1.0, hollow, min(1.0, down * 20.0)), min(snowfield, vec3(1.0)) * shade, lies);
       white = snowfield * lies;
     }

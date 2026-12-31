@@ -28,11 +28,21 @@ const DEFINES = { best: 'BEST_GRAPHICS', water: 'BEST_WATER', clouds: 'BEST_CLOU
 /** Every live material drawn in one look or the other. */
 const wearing = new Set();
 
+/** Snow lies on the ground and on nothing else, so nothing else is built again for it. */
+const has = (material, part) => LOOK[part]
+  && (part !== 'snow' || `${material.vertexShader}${material.fragmentShader}`.includes(DEFINES.snow));
+
+/** Returns whether that changed anything about it. */
 function dress(material) {
+  let changed = false;
   for (const [part, name] of Object.entries(DEFINES)) {
-    if (LOOK[part]) (material.defines ??= {})[name] = '';
-    else if (material.defines) delete material.defines[name];
+    const on = has(material, part);
+    if (on === Boolean(material.defines && name in material.defines)) continue;
+    changed = true;
+    if (on) (material.defines ??= {})[name] = '';
+    else delete material.defines[name];
   }
+  return changed;
 }
 
 /** Put a material in the look in force, and keep it there when the look changes. */
@@ -61,8 +71,7 @@ export function setLook(want) {
   if (Object.keys(next).every((part) => LOOK[part] === next[part])) return false;
   Object.assign(LOOK, next);
   for (const material of wearing) {
-    dress(material);
-    material.needsUpdate = true;
+    if (dress(material)) material.needsUpdate = true;
   }
   return true;
 }

@@ -32,7 +32,7 @@ export const NO_SNOW_M = 1e9;
 
 /**
  * How deep it lies at a height above the sea, metres. The ground's shader has
- * the same sum in it (SNOW_GLSL in world/snow.js), and the two have to agree to
+ * the same sum in it (SNOW_DEPTH_GLSL in world/snow.js), and the two have to agree to
  * the millimetre: one is what you see and the other is what you stand on.
  */
 export function snowDepthAt(heightM, lineM) {
@@ -48,7 +48,7 @@ const lineUnder = (place) => place.elevationM - Math.min(place.depthM, SNOW_DEEP
  * The height snow starts at round here.
  *
  * @param {object} what
- * @param {number} what.climateLineM where it starts in an ordinary year: see snowLineM
+ * @param {number} what.climateLineM where it starts in an ordinary year: see snowLiesFromM in climate.js
  * @param {{elevationM:number, depthM:number, tempC?:number}|null} [what.here] what is lying where you are, if anybody has said
  * @param {Array<{elevationM:number, depthM:number}>} [what.around] and at a few places round about
  */
