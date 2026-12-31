@@ -1,0 +1,30 @@
+{
+ "ground": {
+  "ms": 23,
+  "alt": 56.3,
+  "az": 123,
+  "y": 1043,
+  "calls": 1022,
+  "opened": 100.042,
+  "state": {
+   "d": 1018,
+   "b": 27352,
+   "q": 0,
+   "e": 0,
+   "n": 5895,
+   "calm": 0
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 28.9,
+    "cpu": 13.8
+   },
+   "x2": {
+    "all": 45,
+    "cpu": 14.9
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "valley": {
+  "ms": 22,
+  "alt": 20.3,
+  "az": 179.3,
+  "y": 1162,
+  "calls": 791,
+  "opened": 12.084,
+  "state": {
+   "d": 787,
+   "b": 3559,
+   "q": 0,
+   "e": 0,
+   "n": 795,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 25.1,
+    "cpu": 9.5
+   },
+   "x2": {
+    "all": 43.8,
+    "cpu": 13
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ }
+}
