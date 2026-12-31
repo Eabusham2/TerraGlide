@@ -47,6 +47,29 @@ const RAYLEIGH_HEIGHT = 8;
 const MIE = [0.0056, 0.006, 0.0067];
 const MIE_LOSS = [0.0062, 0.0069, 0.0085];
 const MIE_HEIGHT = 1.2;
+/**
+ * What an evening has in its air besides: haze, for each kilometre at sea level,
+ * and how many kilometres up it is mixed.
+ *
+ * The dust above is that of the cleanest air there is, with a hundredth part of the
+ * light lost to it on the way down, and by day it is what leaves the sky as blue as
+ * the photograph wants it. It also left the sun six degrees up as white as noon's,
+ * in a noon sky. The air over land takes an eighth on an ordinary clear day, a day's
+ * warmth has carried it up two or three kilometres, and light that low comes through
+ * nine times as much of it: that is the gold in golden hour. So it comes in as the
+ * sun goes down, and the dusk after it has the clean air's colours again.
+ */
+const HAZE = [0.033, 0.05, 0.075];
+const HAZE_LOSS = [0.037, 0.055, 0.083];
+const HAZE_HEIGHT = 2.5;
+/** Most of the light haze turns aside goes on much as it was going, and might as well have been let by. This much does not. */
+const HAZE_TURNS = 0.4;
+/** How much of that is thrown towards you and how much comes to you after going round, for as many bounces as there are on so long a way. */
+const HAZE_GLOW = 0.24;
+const HAZE_ROUND = 1.3;
+/** With the sun in the picture an eye closes a little, and there is colour round it. */
+const EVENING_SHADE = 0.3;
+const evening = (altDeg) => smoothstep(18, 8, altDeg) * smoothstep(-2, 3, altDeg);
 /** Ozone only swallows, orange most of all. A layer centred on 25 km. */
 const OZONE = [0.0016, 0.00175, 0.00007];
 /** How much light the ground throws back up into the air, on average. */
@@ -65,6 +88,9 @@ export const MIE_FORWARD = 0.78;
 const PI4 = 4 * Math.PI;
 const rayleighDensity = (h) => Math.exp(-h / RAYLEIGH_HEIGHT);
 const mieDensity = (h) => Math.exp(-h / MIE_HEIGHT);
+const hazeDensity = (h) => Math.exp(-h / HAZE_HEIGHT);
+/** Kilometres of haze as thick as it is at sea level between the sun and where it is this `dense`, by the sine of the sun's height there. */
+const hazeAbove = (dense, mu) => (dense * HAZE_HEIGHT) / Math.max(0.002, mu + 0.0158 * Math.exp(-18 * mu));
 const ozoneDensity = (h) => Math.max(0, 1 - Math.abs(h - 25) / 15);
 
 /** Kilometres from height radius `r` to the top of the air, looking along `mu`. */
@@ -283,6 +309,24 @@ const NIGHT_HIGH = [0.014, 0.021, 0.046];
 
 const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
+/**
+ * Light as it is shown, `1 - exp(-light)` for each colour by itself, lets the
+ * strongest run into the stop first and the rest catch up: orange goes yellow and
+ * then white. This holds the three of them together where it is gold and not blue,
+ * by `share`, and gives back the light that comes out as that.
+ */
+function holdGold(light, at, gain, share) {
+  const r = light[at] * gain;
+  const most = Math.max(r, light[at + 1] * gain, light[at + 2] * gain);
+  if (most <= 0) return;
+  const w = share * smoothstep(0.45, 1.1, light[at] / Math.max(1e-9, light[at + 2]));
+  const level = (1 - Math.exp(-most)) / most;
+  for (let c = 0; c < 3; c++) {
+    const x = light[at + c] * gain;
+    light[at + c] = -Math.log(1 - Math.min(0.999, (1 - Math.exp(-x)) * (1 - w) + x * level * w)) / gain;
+  }
+}
+
 export class Atmosphere {
   constructor() {
     tables();
@@ -340,10 +384,13 @@ export class Atmosphere {
   begin({ sun, km }) {
     const s = clamp(sun, -1, 1);
     const alt = (Math.asin(s) * 180) / Math.PI;
+    this.hazy = evening(alt);
     this.r = GROUND_KM + km;
     this.sunUp = s;
     this.sunFlat = Math.sqrt(Math.max(0, 1 - s * s));
-    this.gain = this.gainAt(alt);
+    // The clouds and the light on the sea go by the first of these and keep all of it.
+    this.nextPower = this.gainAt(alt);
+    this.gain = this.nextPower * (1 - EVENING_SHADE * this.hazy);
     this.nextHorizon = horizonSine(km);
     /** How far the night has come on: nought in daylight, one when the last of the glow has gone. */
     this.nightShare = 1 - smoothstep(-12, 1, alt);
@@ -376,6 +423,7 @@ export class Atmosphere {
     for (let i = 0; i < SKY_COLUMNS; i++) {
       const at = (row * SKY_COLUMNS + i) * 4;
       const from = i * 6;
+      if (this.hazy > 0) holdGold(line, from, this.gain, this.hazy);
       for (let c = 0; c < 3; c++) {
         // The shader shows 1 - exp(-light), so the night's colour goes in as
         // the light that comes back out as itself.
@@ -396,7 +444,7 @@ export class Atmosphere {
     this.horizon = this.nextHorizon;
     this.glow = this.nextGlow;
     this.sunlight = this.nextSunlight;
-    this.power = this.gain;
+    this.power = this.nextPower;
     this.version++;
   }
 
@@ -438,10 +486,12 @@ export class Atmosphere {
       const h = Math.max(0, rr - GROUND_KM);
       const ray = rayleighDensity(h);
       const mie = mieDensity(h);
+      const haze = this.hazy > 0 ? this.hazy * hazeDensity(h) : 0;
+      const turns = haze * HAZE_TURNS;
       const ozone = ozoneDensity(h);
-      const lossR = RAYLEIGH[0] * ray + MIE_LOSS[0] * mie + OZONE[0] * ozone;
-      const lossG = RAYLEIGH[1] * ray + MIE_LOSS[1] * mie + OZONE[1] * ozone;
-      const lossB = RAYLEIGH[2] * ray + MIE_LOSS[2] * mie + OZONE[2] * ozone;
+      const lossR = RAYLEIGH[0] * ray + MIE_LOSS[0] * mie + HAZE_LOSS[0] * turns + OZONE[0] * ozone;
+      const lossG = RAYLEIGH[1] * ray + MIE_LOSS[1] * mie + HAZE_LOSS[1] * turns + OZONE[1] * ozone;
+      const lossB = RAYLEIGH[2] * ray + MIE_LOSS[2] * mie + HAZE_LOSS[2] * turns + OZONE[2] * ozone;
       const sR = Math.exp(-lossR * dt);
       const sG = Math.exp(-lossG * dt);
       const sB = Math.exp(-lossB * dt);
@@ -454,13 +504,19 @@ export class Atmosphere {
         const c = cosines[i];
         const mus = (x * c * this.sunFlat + y * this.sunUp) / rr;
         sunlightAt(rr, mus, sun);
+        if (haze > 0) {
+          const above = hazeAbove(haze, mus);
+          for (let n = 0; n < 3; n++) sun[n] *= Math.exp(-HAZE_LOSS[n] * above);
+        }
         bouncedAt(h, mus, back);
         const cosAngle = flat * c * this.sunFlat + mu * this.sunUp;
         const phase = (3 / (16 * Math.PI)) * (1 + cosAngle * cosAngle);
+        const glow = haze > 0 ? (turns * HAZE_GLOW) / Math.pow(1.25 - cosAngle, 1.5) : 0;
+        const round = haze * HAZE_ROUND;
         const at = i * 6;
-        out[at] += wR * SUN_COLOUR[0] * (RAYLEIGH[0] * ray * (phase * sun[0] + back[0]) + MIE[0] * mie * back[0]);
-        out[at + 1] += wG * SUN_COLOUR[1] * (RAYLEIGH[1] * ray * (phase * sun[1] + back[1]) + MIE[1] * mie * back[1]);
-        out[at + 2] += wB * SUN_COLOUR[2] * (RAYLEIGH[2] * ray * (phase * sun[2] + back[2]) + MIE[2] * mie * back[2]);
+        out[at] += wR * SUN_COLOUR[0] * (RAYLEIGH[0] * ray * (phase * sun[0] + back[0]) + MIE[0] * mie * back[0] + HAZE[0] * (glow * sun[0] + round * back[0]));
+        out[at + 1] += wG * SUN_COLOUR[1] * (RAYLEIGH[1] * ray * (phase * sun[1] + back[1]) + MIE[1] * mie * back[1] + HAZE[1] * (glow * sun[1] + round * back[1]));
+        out[at + 2] += wB * SUN_COLOUR[2] * (RAYLEIGH[2] * ray * (phase * sun[2] + back[2]) + MIE[2] * mie * back[2] + HAZE[2] * (glow * sun[2] + round * back[2]));
         out[at + 3] += wR * SUN_COLOUR[0] * MIE[0] * mie * sun[0];
         out[at + 4] += wG * SUN_COLOUR[1] * MIE[1] * mie * sun[1];
         out[at + 5] += wB * SUN_COLOUR[2] * MIE[2] * mie * sun[2];

@@ -13530,6 +13530,17 @@ console.log('\nthe sky is worked out, not painted');
   const behind = dusk.colour(0.25, -1);
   ok(`a sunset is gold over the sun and blue behind you  (${say(beside)}, ${say(behind)})`,
     beside[0] > beside[2] * 1.2 && behind[2] > behind[0] * 1.2);
+  // Golden hour once came out as noon with long shadows: a white sun in a blue sky
+  // down to the ground. That is what the cleanest air there is does, and no evening has it.
+  const gold = at(6);
+  const [toSun, aside, over] = [gold.colour(0.02, 1), gold.colour(0.03, 0.2), gold.colour(0.6, 0)];
+  ok(`at golden hour the horizon is gold and the sky over it still blue  (${say(toSun)}, ${say(aside)}, ${say(over)})`,
+    toSun[0] > toSun[1] && toSun[1] > toSun[2] * 1.2 && aside[0] > aside[1] && aside[1] > aside[2] * 1.1 && over[2] > over[1] && over[1] > over[0]);
+  ok('the haze that does it is an evening\'s: none by day, none in the dusk after it', [60, 30, 18, -2, -6, -30].every((alt) => at(alt).hazy === 0) && gold.hazy === 1);
+  ok('and it takes no light from the clouds', [60, 18, 12, 6, 3, 0].every((alt) => { const a = at(alt); return near(a.power, a.gainAt(alt), 1e-6) && a.gain <= a.power; }));
+  const falling = Array.from({ length: 80 }, (_, i) => at(22 - i * 0.3)).map((a) => [a.colour(0.03, 1), a.colour(0.03, 0.2), a.colour(0.5, 0), a.colour(1, 0)].flat());
+  const most = Math.max(...falling.slice(1).map((c, i) => Math.max(...c.map((v, k) => Math.abs(v - falling[i][k])))));
+  ok(`it comes and goes with the sun, with no step in it  (${(most * 255).toFixed(1)} of 255 at most for a third of a degree)`, most < 12 / 255);
   const [r, g, b] = dusk.sunlight;
   ok(`and so is the light it throws  (${[r, g, b].map((v) => v.toFixed(2)).join(', ')})`, r > g && g > b);
   ok('a high sun is white', noon.sunlight.every((v) => Math.abs(v / noon.sunlight[1] - 1) < 0.12));
@@ -13985,7 +13996,7 @@ console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out
         if (up !== null) { who.onGround = false; who.y = 100 + up; who.vy = up > 0 ? 3 : -3; } else { who.onGround = true; who.vy = 0; who.y = 100 + snow.footing(100); }
         const next = snow.trail.next;
         snow.walk(dt, who, avatar, 100, normal);
-        if (snow.trail.next !== next) depths.push([snow.trail.marks[next * 4], snow.trail.marks[next * 4 + 3]]);
+        if (snow.trail.next !== next) depths.push([snow.trail.marks[next * 4], snow.trail.marks[next * 4 + 3], snow.trail.marks[next * 4 + 1]]);
       }
       return snow.you;
     };
@@ -14001,8 +14012,15 @@ console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out
   ok(`walking leaves a print a step, each deeper than the last  (${prints.map((d) => Math.round(d * 1000) / 10).join(', ')} cm)`,
     prints.length >= 5 && prints.every((d, i) => i === 0 || d > prints[i - 1]));
   ok('and no furrow yet', !f.snow.you.ploughing && f.depths.every(([, furrow]) => furrow === 0));
+  // The shin of a leg stood in whole snow with a slit of it to be seen in the boot's hole below.
+  const wides = f.depths.map(([, , wide]) => wide * 100);
+  const dusting = field(0.05);
+  dusting.go(6, { speed: 1.34 });
   f.depths.length = 0;
   f.go(4, { speed: 1.34 });
+  const furrow = f.depths.at(-1)[2] * 100;
+  ok(`a deep one is as wide as the leg in it, like the furrow to come, and a shallow one as the boot  (${wides.map((v) => v.toFixed(1)).join(', ')}, then ${furrow.toFixed(1)}; ${(dusting.depths.at(-1)[2] * 100).toFixed(1)} cm)`,
+    wides.every((v, i) => i === 0 || v > wides[i - 1]) && wides.at(-1) > 0.8 * furrow && wides.at(-1) <= furrow && near(dusting.depths.at(-1)[2], 0.029 * H, 1e-3));
   ok('sunk in, each leg leaves a line and there are no more prints', f.snow.you.ploughing && f.depths.length >= 4 && f.depths.at(-1)[1] > 0 && f.depths.at(-2)[1] > 0);
   ok('and pushes through it, with its boot in the furrow and not under the snow ahead',
     f.avatar.wading > 0.9 && f.who.z - f.snow.trail.ends[((f.snow.trail.next + f.snow.trail.size - 1) % f.snow.trail.size) * 4 + 3] > 0.08);
