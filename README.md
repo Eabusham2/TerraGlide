@@ -1,0 +1,1 @@
+Scratch branch: the script that takes before and after pictures of TerraGlide from fixed spots, and the pictures themselves. Nothing here is part of the game, and the branch is deleted once 1.0.4 is out.
