@@ -39,10 +39,10 @@
     "laid": 0.28,
     "line": 640,
     "sink": 0.85,
-    "pressed": 0.247,
+    "pressed": 0.246,
     "ploughing": true,
     "live": true,
-    "marks": 32
+    "marks": 31
    },
    "jumping": {
     "ground": 1040.2,
@@ -81,8 +81,8 @@
     "ground": 2058.8,
     "laid": 0.45,
     "line": 742,
-    "sink": 0.23,
-    "pressed": 0.178,
+    "sink": 0.22,
+    "pressed": 0.177,
     "ploughing": false,
     "live": true,
     "marks": 4
