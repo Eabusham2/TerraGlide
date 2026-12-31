@@ -47,29 +47,54 @@ if (flag('tour', '')) {
   const PLACES = JSON.parse(flag('places', '{"valley":[46.6235,8.0365,2.6],"pass":[46.585,7.961,0.4]}')); const report = { date: DATE, size: `${W}x${H}`, places: {} };
   const run = (body) => page.evaluate(new Function(`return (async () => { ${body} })()`));
   const pic = async (name, body = '') => { const data = await run(`${body}; g.drawAhead(); g.renderer.render(g.scene, g.camera); return g.canvas.toDataURL('image/jpeg', 0.92);`); writeFileSync(join(out, `${name}.jpg`), Buffer.from(data.split(',')[1], 'base64')); };
-  const time = () => run(`const gl = g.renderer.getContext(); const px = new Uint8Array(4); const med = (a) => a.sort((x, y) => x - y)[a.length >> 1]; const res = {};
-    for (const ratio of [1, 2]) { g.renderer.setPixelRatio(ratio); const all = []; for (let i = 0; i < ${Number(flag('frames', 40))} + 6; i++) { const t = performance.now(); g.update(1 / 60); g.drawAhead(); g.renderer.render(g.scene, g.camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i > 5) all.push(performance.now() - t); await new Promise((r) => setTimeout(r, 2)); } res['x' + ratio] = +med(all).toFixed(2); }
+  const time = args.includes('--notime') ? async () => null : () => run(`const gl = g.renderer.getContext(); const px = new Uint8Array(4); const med = (a) => a.sort((x, y) => x - y)[a.length >> 1]; const res = {};
+    for (const ratio of [1, 2]) { g.renderer.setPixelRatio(ratio); const all = []; for (let i = 0; i < ${Number(flag('frames', 30))} + 6; i++) { const t = performance.now(); g.update(1 / 60); g.drawAhead(); g.renderer.render(g.scene, g.camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i > 5) all.push(performance.now() - t); await new Promise((r) => setTimeout(r, 2)); } res['x' + ratio] = +med(all).toFixed(1); }
     g.renderer.setPixelRatio(1); return res;`);
   const state = () => run(`const w = g.snow.you; return { ground: +g.controller.bareGround.toFixed(1), laid: +(g.player.snowLaid ?? 0).toFixed(3), line: Math.round(g.snow.line), sink: +w.sink.toFixed(2), pressed: +w.pressed.toFixed(3), ploughing: w.ploughing, live: Boolean(g.weather && g.snow.on), marks: g.snow.trail.next };`);
+  const near = (cam, at, fov = 55) => `steps(1, 1 / 60, {}); { const y = g.player.yaw, p = g.player.position, f = [Math.sin(y), -Math.cos(y)], s = [Math.cos(y), Math.sin(y)]; const at = (o) => { const x = p.x + s[0] * o[0] + f[0] * o[2], z = p.z + s[1] * o[0] + f[1] * o[2], h = g.terrain.heightAt(x, z); return [x, h + g.snow.depthAt(h) + o[1], z]; }; g.camera.position.set(...at([${cam}])); g.camera.up.set(0, 1, 0); g.camera.lookAt(...at([${at}])); g.camera.fov = ${fov}; g.camera.updateProjectionMatrix(); g.camera.updateMatrixWorld(true); }`;
   report.gpu = await run(`const gl = g.renderer.getContext(); const i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : '';`);
   for (const [name, [lat, lon, yaw]] of Object.entries(PLACES)) {
     const r = report.places[name] = { timing: {}, log: [] };
     try {
       await run(`g.settings.set('perspective', 'first'); return await go(${lat}, ${lon}, { s: ${Number(flag('settle', 30))}, yaw: ${yaw}, pitch: -0.12 });`); r.arrived = await state();
-      const stand = `g.settings.set('perspective', 'first'); g.player.yaw = ${yaw}; g.player.pitch = -0.12; steps(3, 1 / 30, {});`;
-      await pic(`${name}-1-stand`, stand); r.timing.stand = await time();
-      await pic(`${name}-2-stand-snow-off`, `g.settings.set('realSnow', false); ${stand}`); r.timing.standSnowOff = await time();
-      await pic(`${name}-3-stand-best-off`, `g.settings.set('realSnow', true); g.settings.set('bestGraphics', false); ${stand}`); r.timing.standBestOff = await time();
-      await run(`g.settings.set('bestGraphics', true); g.snow.moved(null); g.settings.set('perspective', 'third'); g.player.pitch = -0.35; steps(10, 1 / 30, {}); steps(165, 1 / 30, { forward: true });`); r.steps = await state(); await pic(`${name}-4-footsteps`);
-      await run('steps(300, 1 / 30, { forward: true });'); r.furrows = await state(); await pic(`${name}-5-furrows`); await run('steps(1, 1 / 30, {});'); r.timing.thirdWithTrail = await time();
-      await pic(`${name}-6-close`, `steps(1, 1 / 30, {}); const y = g.player.yaw, p = g.player.position, f = [Math.sin(y), -Math.cos(y)], s = [Math.cos(y), Math.sin(y)]; const at = (o) => { const x = p.x + s[0] * o[0] + f[0] * o[2], z = p.z + s[1] * o[0] + f[1] * o[2], h = g.terrain.heightAt(x, z); return [x, h + g.snow.depthAt(h) + o[1], z]; }; g.camera.position.set(...at([1.4, 1.5, -0.6])); g.camera.lookAt(...at([0, 0, -2.4])); g.camera.updateMatrixWorld(true)`);
-      await pic(`${name}-7-looking-back`, `g.settings.set('perspective', 'first'); g.player.yaw = ${yaw} + Math.PI; g.player.pitch = -0.5; steps(2, 1 / 30, {});`); r.timing.lookingBack = await time();
-      await run(`g.player.yaw = ${yaw}; g.settings.set('perspective', 'third'); g.player.pitch = -0.2; steps(4, 1 / 60, {}); steps(1, 1 / 60, { jump: true, jumpPresses: 1 }); steps(12, 1 / 60, {});`); r.jumping = await state(); await pic(`${name}-8-jump`);
-      await run('steps(60, 1 / 60, {});'); r.landed = await state(); await pic(`${name}-9-landed`);
+      const face = (turn, pitch = -0.12) => `g.settings.set('perspective', 'first'); g.player.yaw = ${yaw} + ${turn}; g.player.pitch = ${pitch}; await wait(4); g.player.yaw = ${yaw} + ${turn}; g.player.pitch = ${pitch}; steps(1, 1 / 30, {});`;
+      await pic(`${name}-01-stand`, face(0)); r.timing.stand = await time();
+      await pic(`${name}-02-stand-snow-off`, `g.settings.set('realSnow', false); ${face(0)}`); r.timing.standSnowOff = await time();
+      await pic(`${name}-03-stand-best-off`, `g.settings.set('realSnow', true); g.settings.set('bestGraphics', false); ${face(0)}`); r.timing.standBestOff = await time();
+      await pic(`${name}-04-stand-low`, `g.settings.set('graphics', 'low'); ${face(0)}`); r.timing.standLow = await time();
+      await run(`g.settings.set('graphics', 'high'); g.settings.set('bestGraphics', true); await wait(4);`);
+      for (const [i, turn] of [[1, 1.57], [2, 3.14], [3, 4.71]]) { await pic(`${name}-05-around-${i}`, face(turn)); if (i === 2) r.timing.behindYouNoTrail = await time(); }
+      await run(`g.player.yaw = ${yaw}; await wait(3); g.player.yaw = ${yaw}; g.snow.moved(null); g.settings.set('perspective', 'third'); g.player.pitch = -0.35; steps(10, 1 / 30, {}); steps(84, 1 / 30, { forward: true });`); r.steps = await state(); await pic(`${name}-06-footsteps`, near('1.0, 1.9, -4.4', '0.5, 0.2, 0.6'));
+      await run('steps(150, 1 / 30, { forward: true });'); r.furrows = await state(); await pic(`${name}-07-furrows`, near('1.2, 2.0, -5.2', '0.4, 0.2, 0.4')); r.timing.thirdWithTrail = await time();
+      await pic(`${name}-08-close`, near('0.9, 1.1, -2.6', '0.0, -0.1, -0.7'));
+      await pic(`${name}-09-looking-back`, face(3.14, -0.45)); r.timing.lookingBack = await time();
+      await pic(`${name}-10-filling-in`, `for (let i = 0; i < 9; i++) { steps(150, 1 / 30, {}); } g.player.pitch = -0.45; steps(1, 1 / 30, {});`);
+      await run(`g.settings.set('perspective', 'third'); g.player.yaw = ${yaw}; await wait(2); g.player.yaw = ${yaw}; steps(40, 1 / 60, { forward: true }); steps(1, 1 / 60, { forward: true, jump: true, jumpPresses: 1 }); steps(13, 1 / 60, { forward: true });`); r.jumping = await state(); await pic(`${name}-11-jump`, near('2.9, 0.9, 0.9', '0, 0.9, 0.2', 50));
+      await run('steps(12, 1 / 60, { forward: true });'); await pic(`${name}-12-coming-down`, near('2.9, 0.9, 0.9', '0, 0.9, 0.2', 50));
+      await run('steps(60, 1 / 60, {});'); r.landed = await state();
+      // As if it were snowing here: the service's own answer, with a fall of snow put in it.
+      const fall = `const { observedWeather } = await import('/src/geo/observed.js'); window.__had ??= observedWeather.current; const snowing = { ...window.__had, kind: 'snow', precipitation: 0.6, cloudCover: 0.95, windKph: 14, label: 'Snow' }; observedWeather.current = snowing; g.weatherState = snowing; g.weather.setState(snowing);`;
+      await pic(`${name}-13-snowing`, `${fall} ${face(0, -0.05)} g.weather.setState(snowing); steps(20, 1 / 30, {});`); r.timing.snowing = await time();
+      await run(`const { observedWeather } = await import('/src/geo/observed.js'); if (window.__had) { observedWeather.current = window.__had; g.weatherState = window.__had; g.weather.setState(window.__had); }`);
+      await run(`g.settings.set('timeMode', 'custom'); g.settings.set('customHour', 23);`); await pic(`${name}-14-night`, face(0)); await run(`g.settings.set('timeMode', 'real');`);
     } catch (e) { r.error = String(e.message).slice(0, 700); }
-    r.log = log.splice(0).slice(0, 12); console.log(name, JSON.stringify(r).slice(0, 1500));
+    r.log = log.splice(0).slice(0, 12); console.log(name, JSON.stringify(r).slice(0, 1800));
   }
   writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 1)); await browser.close(); process.exit(0);
+}
+// node snowrig.mjs --root <checkout> --real --phone <folder>: the game as a phone shows it, upright and on its side, with everything on the screen.
+if (flag('phone', '')) {
+  const { writeFileSync } = await import('node:fs'); const out = resolve(flag('phone')); mkdirSync(out, { recursive: true }); const [lat, lon, alt, yaw] = flag('at', '40.595,14.5,700,55').split(',').map(Number);
+  for (const [name, width, height] of [['upright', 390, 844], ['sideways', 844, 390]]) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }); const p = await context.newPage(); const said = []; p.on('pageerror', (e) => said.push(String(e.message).slice(0, 300)));
+    await p.addInitScript(({ date }) => { const Real = Date; const shift = Real.parse(date) - Real.now(); class S extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } } window.Date = S; localStorage.setItem('terraglide.seen-intro', 'true'); localStorage.setItem('terraglide.settings', JSON.stringify({ graphics: 'high', autoTier: 'high', buildings: false, panoramaProvider: 'none', world3d: 'off', streetLevel: false })); }, { date: DATE });
+    await p.goto(`${BASE}/index.html?local`, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.__terraglideStarted, null, { timeout: 120000 });
+    await p.evaluate(({ lat, lon, alt, yaw }) => { const g = window.g = window.terraglide; g.teleportTo(lat, lon, { reason: 'server', quiet: true, flying: alt > 0, yaw: yaw * Math.PI / 180 }); if (alt > 0) g.player.position.y = alt; }, { lat, lon, alt, yaw });
+    await p.touchscreen.tap(width * 0.7, height * 0.45); await p.waitForTimeout(Number(flag('settle', 20)) * 1000);
+    await p.evaluate(({ alt, yaw }) => { const q = window.g.player; if (alt > 0) q.position.y = alt; q.yaw = yaw * Math.PI / 180; q.pitch = -0.08; }, { alt, yaw }); await p.waitForTimeout(700);
+    await p.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 92 }); console.log(name, said); await context.close();
+  }
+  await browser.close(); process.exit(0);
 }
 http.createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x'); const send = (o) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ ...o, log: log.splice(0) }, null, 1)); };
