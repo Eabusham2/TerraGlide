@@ -68,7 +68,9 @@ const HAZE_TURNS = 0.4;
 const HAZE_GLOW = 0.24;
 const HAZE_ROUND = 1.3;
 /** With the sun in the picture an eye closes a little, and there is colour round it. */
-const EVENING_SHADE = 0.3;
+const EVENING_SHADE = 0.2;
+/** And nothing but the sun is white: the brightest there is of anything else, on the scale it is shown at. */
+const EVENING_MOST = 1.9;
 const evening = (altDeg) => smoothstep(18, 8, altDeg) * smoothstep(-2, 3, altDeg);
 /** Ozone only swallows, orange most of all. A layer centred on 25 km. */
 const OZONE = [0.0016, 0.00175, 0.00007];
@@ -310,20 +312,25 @@ const NIGHT_HIGH = [0.014, 0.021, 0.046];
 const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /**
- * Light as it is shown, `1 - exp(-light)` for each colour by itself, lets the
- * strongest run into the stop first and the rest catch up: orange goes yellow and
- * then white. This holds the three of them together where it is gold and not blue,
- * by `share`, and gives back the light that comes out as that.
+ * An evening's light, for the way light is shown here: `1 - exp(-light)`, each colour
+ * by itself.
+ *
+ * That lets the strongest colour run into the stop first and the rest catch up, so
+ * orange went yellow and then white, and the sun was a white thing in a white sky.
+ * So the brightest of it is held back, and where it is gold and not blue its three
+ * colours are held together. `share` is how much of an evening it is, and `light`
+ * gets back what comes out as that.
  */
-function holdGold(light, at, gain, share) {
-  const r = light[at] * gain;
-  const most = Math.max(r, light[at + 1] * gain, light[at + 2] * gain);
-  if (most <= 0) return;
-  const w = share * smoothstep(0.45, 1.1, light[at] / Math.max(1e-9, light[at + 2]));
+function asOfAnEvening(light, at, gain, share) {
+  const bright = Math.max(light[at], light[at + 1], light[at + 2]) * gain;
+  if (bright <= 0) return;
+  const top = EVENING_MOST / share;
+  const most = top * (1 - Math.exp(-bright / top));
+  const gold = share * smoothstep(0.45, 1.1, light[at] / Math.max(1e-9, light[at + 2]));
   const level = (1 - Math.exp(-most)) / most;
   for (let c = 0; c < 3; c++) {
-    const x = light[at + c] * gain;
-    light[at + c] = -Math.log(1 - Math.min(0.999, (1 - Math.exp(-x)) * (1 - w) + x * level * w)) / gain;
+    const x = (light[at + c] * gain * most) / bright;
+    light[at + c] = -Math.log(1 - Math.min(0.999, (1 - Math.exp(-x)) * (1 - gold) + x * level * gold)) / gain;
   }
 }
 
@@ -423,7 +430,7 @@ export class Atmosphere {
     for (let i = 0; i < SKY_COLUMNS; i++) {
       const at = (row * SKY_COLUMNS + i) * 4;
       const from = i * 6;
-      if (this.hazy > 0) holdGold(line, from, this.gain, this.hazy);
+      if (this.hazy > 0) asOfAnEvening(line, from, this.gain, this.hazy);
       for (let c = 0; c < 3; c++) {
         // The shader shows 1 - exp(-light), so the night's colour goes in as
         // the light that comes back out as itself.
