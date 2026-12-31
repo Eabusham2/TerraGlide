@@ -1079,7 +1079,7 @@ export class Game {
     if (this.frame.anchorSerial !== this.snowLaidOut) this.snow.moved(null);
     this.snowLaidOut = this.frame.anchorSerial;
     const { lat, lon } = this.player;
-    const seen = ON_EARTH && observedWeather.fresh(lat, lon) ? observedWeather.current : null;
+    const seen = ON_EARTH ? observedWeather.here(lat, lon) : null;
     const climateLineM = this.sky.climate?.snowFromM;
     const waiting = climateLineM === undefined || (!seen && !observedWeather.failed);
     if (seen) observedWeather.lookAround(climateLineM);

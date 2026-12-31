@@ -13898,6 +13898,17 @@ console.log('\nand what the weather service says is read as it is written');
     answer = null;
     const lost = new ObservedWeather();
     ok('out of reach is nothing known, and no error', await lost.fetch(46.62, 8.04) === null && lost.failed);
+    const tried = asked.length;
+    for (let i = 0; i < 50; i++) await lost.fetch(46.62, 8.04);
+    ok('and it is left alone for a while, not asked again every frame', asked.length === tried);
+    lost.restUntil = Date.now() - 1;
+    answer = place(1051, { snow_depth: 0.25 });
+    ok('and then asked again', (await lost.fetch(46.62, 8.04))?.snow.depthM === 0.25 && !lost.failed);
+    // An hour with nobody to ask is not the snow gone.
+    lost.current.at = Date.now() - 3600 * 1000;
+    ok('an old reading is no longer the weather, and still the snow', !lost.fresh(46.62, 8.04)
+      && lost.here(46.62, 8.04) === lost.current && lost.here(48, 8.04) === null
+      && /const seen = ON_EARTH \? observedWeather\.here\(lat, lon\) : null;/.test(readFileSync(new URL('../src/game.js', import.meta.url), 'utf8')));
 
     // A long way up or down the hill is another reading.
     w.current.at = Date.now() - 90000;
