@@ -1591,6 +1591,8 @@ export class Avatar {
     this.wingPose = { x: 1.3, y: -0.5, z: -0.3 };
 
     this.walkPhase = 0;
+    /** 0 on the ground, 1 up to the shins in snow. Snow sets it. */
+    this.wading = 0;
     this.glideBlend = 0;
     /** Scratch for the pose pivot, and the damped first-person set-back. */
     this._pivot = new THREE.Vector3();
@@ -4581,8 +4583,11 @@ export class Avatar {
     // Strafing swings the legs sideways instead of marching on the spot.
     const side = strafing ? swing : 0;
     const fore = strafing ? swing * 0.25 : swing;
-    this.legL.pivot.rotation.x = fore;
-    this.legR.pivot.rotation.x = -fore;
+    // In snow to the shins a leg pushes its way through and does not swing over
+    // it. At a full stride the heel came up out of it by itself, behind the leg.
+    const push = fore * (1 - 0.5 * this.wading);
+    this.legL.pivot.rotation.x = push;
+    this.legR.pivot.rotation.x = -push;
     this.legL.pivot.rotation.z = side * 0.5;
     this.legR.pivot.rotation.z = -side * 0.5;
     this.armL.pivot.rotation.x = -fore * 0.8;

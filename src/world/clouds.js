@@ -209,7 +209,11 @@ export const CLOUD_SHAPE_GLSL = /* glsl */ `
   #define CLOUD_SHAPE
   uniform sampler2D uCloudMap;
   uniform vec2 uCloudShift;
-  /** How high the flat underside is, how tall a big one stands, the line on the map, and one while there are any. */
+  /**
+   * How high the flat underside is, how tall a big one stands, the line on the
+   * map, and one while there are any: up to two, the more they cover the whole
+   * sky over whoever is looking.
+   */
   uniform vec4 uCloudLayer;
 
   vec2 cloudHere(vec2 xz, float coarse) {
@@ -221,6 +225,9 @@ export const CLOUD_SHAPE_GLSL = /* glsl */ `
   float cloudTop(float reach, float climb) {
     float tall = uCloudLayer.y * (0.5 + 0.8 * climb);
     return tall * (1.0 - exp(-max(reach, 0.0) / (0.42 * tall)));
+  }
+  float skyCovered() {
+    return max(0.0, uCloudLayer.w - 1.0);
   }
   #endif
 `;
@@ -267,8 +274,9 @@ const WALK_FRAG = /* glsl */ `
   uniform float uBend;
   uniform float uPixel;
   uniform float uBoil;
-  /** One when the sky is covered from side to side, nought when there are gaps. */
+  /** One when the sky is covered from side to side, nought when there are gaps, and how much of the sun comes through it then. */
   uniform float uBlanket;
+  uniform float uThrough;
   uniform highp sampler3D uBillows;
   ${CLOUD_SHAPE_GLSL}
   ${GRAIN_GLSL}
@@ -347,18 +355,20 @@ const WALK_FRAG = /* glsl */ `
       vec2 here = cloudHere(p.xz, coarse);
       float peak;
       float s = shape(y, here, peak);
-      // The billows stand out most from the sides and the top; the bottom is
-      // where the air gets cold enough, and that is a level.
+      // The billows stand out most from the sides and the top. The bottom is
+      // where the air gets cold enough, and that is a level: well in under a broad
+      // one there is next to nothing to be seen of them, and under a blanket less.
       float low = 1.0 - smoothstep(0.0, 260.0, y);
-      float rough = mix(330.0 - 90.0 * uBlanket, 50.0 - 38.0 * uBlanket, low) * min(1.0, uCloudLayer.y / 700.0);
+      float broad = low * smoothstep(60.0, 420.0, cloudReach(here));
+      float rough = mix(330.0 - 90.0 * uBlanket, 70.0, low) * (1.0 - (0.62 + 0.24 * uBlanket) * broad) * min(1.0, uCloudLayer.y / 700.0);
       if (s <= 0.0) {
         t += max(least, -s * 0.9);
         continue;
       }
       vec3 q = vec3(p.xz + uCloudShift, y - uBoil).xzy;
-      float fine = log2(max(1.0, max(wide, least * 0.4) / ${(BILLOW_METRES / BILLOW_SIZE).toFixed(1)})) + 1.6 * low;
+      float fine = log2(max(1.0, max(wide, least * 0.4) / ${(BILLOW_METRES / BILLOW_SIZE).toFixed(1)})) + 1.8 * broad;
       float n = billows(q, fine);
-      if (wide < 10.0) n += (billows(q * 6.0 + 470.0, max(0.0, fine + 2.58)) - 0.55) * 0.42 * (1.0 - wide / 10.0) * (1.0 - 0.8 * low);
+      if (wide < 10.0) n += (billows(q * 6.0 + 470.0, max(0.0, fine + 2.58)) - 0.55) * 0.42 * (1.0 - wide / 10.0) * (1.0 - 0.85 * broad);
       s -= cut(s, n, rough);
       if (s <= 0.0) {
         t += max(least, -s * 0.6);
@@ -385,10 +395,11 @@ const WALK_FRAG = /* glsl */ `
       float sky = 0.42 + 0.58 * exp(-max(0.0, peak - y) / (0.45 * uCloudLayer.y));
       sky *= 0.75 + 0.25 * edge;
       // From under a blanket all there is to see is where it is thinner and where
-      // it is thicker, and what comes through has lost the colour of the sun.
-      float under = uBlanket * low;
-      sky *= 1.0 + under * (0.30 - 0.56 * here.x);
-      sun *= 1.0 - 0.35 * under;
+      // it is thicker. Little of the sun comes through it, and none of a low one:
+      // that shines in under a cloud, and there is no edge here to shine in at.
+      float under = uBlanket * broad;
+      sky *= 1.0 + under * (0.42 - 0.56 * here.x);
+      sun *= mix(1.0, uThrough, under);
 
       float stopped = 1.0 - exp(-THICK * dense * dt);
       got += through * stopped * vec3(sun, sky, t * 0.001);
@@ -526,6 +537,7 @@ export class Clouds {
         uPixel: { value: 0.001 },
         uBoil: { value: 0 },
         uBlanket: { value: 0 },
+        uThrough: { value: 0 },
         uBillows: { value: null },
         uGrain: { value: grainTexture() },
       },
@@ -673,7 +685,9 @@ export class Clouds {
     this.settleBase(at, terrain, seconds, jumped);
 
     const layer = cloudLayer(cover, rain);
-    shared.uCloudLayer.value.set(this.base, layer.tall, layer.edge, 1);
+    // From above them they cover nothing: the peaks that stand out are in the sun.
+    const over = 1 - smoothstep(this.base, this.base + layer.tall, at.y);
+    shared.uCloudLayer.value.set(this.base, layer.tall, layer.edge, 1 + layer.blanket * over);
     shared.uCloudHeight.value = this.base;
     const wrap = (v) => ((v % MAP_METRES) + MAP_METRES) % MAP_METRES;
     shared.uCloudShift.value.set(wrap(pinned.x - CLOUD_DRIFT.x * time), wrap(pinned.z - CLOUD_DRIFT.z * time));
@@ -705,12 +719,14 @@ export class Clouds {
     u.uPixel.value = (2 * uUpwards.value.length()) / h;
     u.uBoil.value = (time * 1.2) % BILLOW_METRES;
     u.uBlanket.value = layer.blanket;
+    u.uThrough.value = 0.65 * smoothstep(0.05, 0.35, shared.uSunDir.value.y);
     const l = this.lay.uniforms;
     l.uSmall.value = this.small.texture;
     l.uSmallStep.value.set(1 / w, 1 / h);
     l.uCloudSun.value.setRGB(...sunlight);
     l.uCloudSky.value.setRGB(...sky);
-    shared.uCloudSheen.value.setRGB(...sunlight.map((v, c) => v * 0.4 + sky[c] * [0.7, 0.85, 1.1][c]));
+    const shines = 0.4 * (1 + layer.blanket * (u.uThrough.value - 1));
+    shared.uCloudSheen.value.setRGB(...sunlight.map((v, c) => v * shines + sky[c] * [0.7, 0.85, 1.1][c]));
     shared.uCloudShade.value = cloudShade(cover);
     drawInto(renderer, this.small, this.walk);
   }

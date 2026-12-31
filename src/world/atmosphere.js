@@ -510,12 +510,17 @@ export class Atmosphere {
  * the whole goes down a little, not the hundredfold a light meter would read,
  * because an eye opens to meet it.
  *
+ * Under a sky that is covered from side to side there is only the one light, the
+ * same on every slope and the colour of cloud, and of an evening less of it: snow
+ * is no brighter than what lights it.
+ *
  * @param {number} altDeg the sun's height
  * @param {number[]} sunlight the sun's colour where you are, from Atmosphere
  * @param {number[]} sky the colour of the sky overhead and round about
+ * @param {number} [covered] how far it is covered from side to side, nought to one
  * @returns {{low:number, sun:number[], shade:number[]}}
  */
-export function groundLight(altDeg, sunlight, sky) {
+export function groundLight(altDeg, sunlight, sky, covered = 0) {
   const low = Math.pow(clamp((45 - altDeg) / 40, 0, 1), 1.3);
   const rise = Math.max(0, Math.sin((altDeg * Math.PI) / 180));
   const fromSky = 1 / (1 + 30 * Math.pow(rise, 1.25));
@@ -530,10 +535,14 @@ export function groundLight(altDeg, sunlight, sky) {
   const up = smoothstep(-0.4, 1.4, altDeg);
   const gold = tint(sunlight, 1.2);
   const blue = tint(sky, 0.8);
+  const sun = gold.map((v) => low * bright * (1 - fromSky) * up * v);
+  const shade = blue.map((v) => 1 - low + low * bright * fromSky * v);
+  const through = luminance(shade[0] + 0.7 * sun[0], shade[1] + 0.7 * sun[1], shade[2] + 0.7 * sun[2])
+    * (1 - 0.4 * (1 - smoothstep(0, 16, altDeg)));
   return {
     low,
-    sun: gold.map((v) => low * bright * (1 - fromSky) * up * v),
-    shade: blue.map((v) => 1 - low + low * bright * fromSky * v),
+    sun: sun.map((v) => v * (1 - 0.95 * covered)),
+    shade: shade.map((v) => v + (through - v) * covered),
   };
 }
 

@@ -101,7 +101,8 @@ const CLOUD_SHADOW_ONLY_GLSL = /* glsl */ `
   /** What that shadow leaves of the sun itself, for light that is only the sun's. */
   float sunPastCloud(float shade) {
     #ifdef BEST_CLOUDS
-    return max(0.0, 1.0 - (1.0 - shade) / uCloudShade);
+    // Through a sky that is covered there is none at all, however low it is.
+    return max(0.0, 1.0 - (1.0 - shade) / uCloudShade) * (1.0 - skyCovered());
     #else
     return max(0.0, 1.0 - (1.0 - shade) / 0.18);
     #endif
@@ -824,6 +825,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     vec3 white = vec3(0.0);
     float snowy = 0.0;
     float turned = 0.0;
+    float nearBy = 0.0;
     float laid = snowDepth(vHeight - 60.0 * vNormalW.z * sign(uLatitude));
     if (laid > 0.0) {
       vec3 ray = vWorld - cameraPosition;
@@ -852,27 +854,34 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       #endif
       // What the wind does to the top of it: low ripples across, and lumps the
       // size of a thumb. Near enough to see them, and nowhere else. Nor in a
-      // print: down a wall they were ribs.
+      // print: down a wall they were ribs. A low sun makes much of the least of
+      // them, so they are less then, or the snow is in patches.
       if (away < 45.0) {
         vec2 on = at - uSnowPin;
         vec3 ripple = lumps(vec2(on.x * 1.1 + on.y * 0.7, on.y * 3.0 - on.x * 1.9));
         vec2 slope = vec2(ripple.y * 1.1 - ripple.z * 1.9, ripple.y * 0.7 + ripple.z * 3.0) * 0.016 * (1.0 - smoothstep(15.0, 45.0, away));
         if (away < 13.0) slope += lumps(on * 15.0).yz * 0.0525 * (1.0 - smoothstep(4.0, 13.0, away));
+        slope *= mix(0.4, 1.0, smoothstep(0.08, 0.35, uSunDir.y));
         top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down) * (1.0 - smoothstep(0.0, 0.03, down)));
       }
       float left = max(laid - down, 0.0);
       // What is under it, off the photograph: at this spot, and for some fourteen
       // metres round. The second is what tells a field from a wood. Both have
       // dark spots in them and light ones, and spot by spot a wood came out as
-      // white specks on grey. A square knows nothing of the one beside it, so
-      // towards its edge it looks less far round, and the two make nearly the
-      // same of one place. Never less than a crown is wide, though: down to the
-      // spot itself, every edge in a wood was a row of white dots.
+      // white specks on grey. A square knows nothing of the one beside it, though,
+      // and where a wood meets a field at the edge of one the two made different
+      // things of it, which was a line. So along the edges what is close by, no
+      // closer than a tree is wide, has to be bright as well.
       float photo = mix(0.2, texelLuma, uHasTexture);
       float texel = uTileSpan / (uUvScale * float(textureSize(uMap, 0).x));
       float inside = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)) * uTileSpan;
-      float roundAbout = clamp(2.0 * inside, max(5.0, texel), max(14.0, texel));
-      float about = mix(0.2, dot(textureLod(uMap, uv, min(log2(roundAbout / texel), 5.0)).rgb, vec3(0.299, 0.587, 0.114)), uHasTexture);
+      const vec3 BRIGHT = vec3(0.299, 0.587, 0.114);
+      float about = dot(textureLod(uMap, uv, clamp(log2(14.0 / texel), 0.0, 5.0)).rgb, BRIGHT);
+      if (inside < 8.0) {
+        float closeBy = dot(textureLod(uMap, uv, clamp(log2(5.0 / texel), 0.0, 5.0)).rgb, BRIGHT);
+        about = min(about, mix(closeBy, about, smoothstep(2.0, 8.0, inside)));
+      }
+      about = mix(0.2, about, uHasTexture);
       float field = smoothstep(0.055, 0.13, about);
       // Water has next to no red in it, and lies flat.
       float dry = mix(1.0, max(smoothstep(0.28, 0.55, albedo.r / max(albedo.b, 1e-4)), 1.0 - smoothstep(0.97, 0.995, vNormalW.y)), uHasTexture);
@@ -898,6 +907,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float due = max(uSunDir.y, 0.0);
       #endif
       float sunny = max(dot(top, uSunDir), 0.0) * sunIn;
+      #ifdef BEST_CLOUDS
+      // Under a covered sky the light comes from all over it, and a print is only
+      // as dark as it is deep.
+      sunny = mix(sunny, due, 0.7 * skyCovered());
+      #endif
       float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
       #ifdef BEST_GRAPHICS
       // How much of the sun that is on this slope misses this bit of it: the wall
@@ -930,8 +944,12 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       lit = mix(lit * mix(1.0, hollow, min(1.0, down * 20.0)), min(snowfield, vec3(1.0)) * shade, lies);
       white = snowfield * lies;
       snowy = lies;
+      nearBy = 1.0 - smoothstep(60.0, 900.0, away);
     }
     #endif
+
+    // Anyone standing or flying between this patch and the sun.
+    float unshaded = playerShadow(vWorld, uSunDir);
 
     #ifdef BEST_GRAPHICS
     // The sun that is up now, when it is low enough to look nothing like the one
@@ -939,34 +957,53 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // between the two.
     float open = hillSun(vWorld, 1.0);
     float facing = facingTheSun(n);
-    lit = inThisLight(lit, facing, open);
+    // Where a hill or a cloud is in the way already nobody has a shadow to throw,
+    // but for what they keep off of the sky.
+    float sunned = open * sunPastCloud(shade);
+    float thrown = min((1.0 - unshaded) / max(uCasterB[0].w, 0.02), 1.0);
+    unshaded = 1.0 - (1.0 - unshaded) * mix(0.15, 1.0, sunned);
+    float hidden = 0.0;
+    #ifdef REAL_SNOW
+    // On snow it is the sun that is missing from a shadow and not a share of the
+    // light, the same as behind a hill or in a print.
+    hidden = snowy * uLowSun * thrown;
+    unshaded = mix(unshaded, 1.0, hidden);
+    #endif
+    float sunHere = open * (1.0 - hidden);
+    lit = inThisLight(lit, facing, sunHere);
     #ifdef REAL_SNOW
     // Snow lies among snow, and every slope of it lights the ones across from
     // it: the side away from the sun is blue, and never dark. The less light it
     // has of its own, the more that is.
-    float has = dot(uDayShade + uDaySun * (facing * open), vec3(0.2126, 0.7152, 0.0722));
+    float has = dot(uDayShade + uDaySun * (facing * sunHere), vec3(0.2126, 0.7152, 0.0722));
     lit += white * uDayShade * (0.7 * max(1.0 - has, 0.0));
+    // A camera set for snow takes some of the colour out of an evening. With all
+    // of it left in, what is at your feet was sand.
+    lit = mix(lit, vec3(dot(lit, vec3(0.299, 0.587, 0.114))), 0.4 * snowy * nearBy * uLowSun * sunHere);
     #endif
     lit = byNight(lit, uNight);
     #else
     lit = mix(lit, lit * vec3(0.46, 0.52, 0.7), uNight);
     #endif
 
-    // Anyone standing or flying between this patch and the sun. Where a hill or a
-    // cloud is there already, what is left of it is what they keep off of the sky.
-    float unshaded = playerShadow(vWorld, uSunDir);
-    #ifdef BEST_GRAPHICS
-    unshaded = 1.0 - (1.0 - unshaded) * mix(0.3, 1.0, open * sunPastCloud(shade));
-    #endif
     lit *= unshaded;
     #ifdef REAL_SNOW
     if (snowy > 0.0) {
       // Under a cloud, behind somebody or turned away, snow has only the sky to
-      // light it, and white shows what colour that is. With the sun's own left in
-      // it, it was sand.
+      // light it, and white shows what colour that is: blue, unless there is no
+      // blue to be seen. With the sun's own left in it, it was sand.
       float under = 1.0 - sunPastCloud(shade);
-      float behind = max(min((1.0 - unshaded) * 2.2, 1.0), turned);
-      vec3 skylit = vec3(1.0) + under * vec3(-0.035, 0.0, 0.05) + behind * vec3(-0.10, 0.0, 0.12);
+      #ifdef BEST_GRAPHICS
+      float behind = max(thrown * smoothstep(0.0, 0.5, sunned), turned);
+      #else
+      float behind = min((1.0 - unshaded) * 2.2, 1.0);
+      #endif
+      #ifdef BEST_CLOUDS
+      vec3 skylit = vec3(1.0) + under * mix(vec3(-0.06, -0.005, 0.07), vec3(-0.015, 0.0, 0.02), skyCovered());
+      #else
+      vec3 skylit = vec3(1.0) + under * vec3(-0.035, 0.0, 0.05);
+      #endif
+      skylit += behind * vec3(-0.10, 0.0, 0.12);
       lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * skylit, snowy * max(under, behind));
     }
     #endif
