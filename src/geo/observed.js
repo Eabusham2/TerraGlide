@@ -34,6 +34,13 @@ const NEAR_DEG = 0.5;
  */
 const NEAR_M = 500;
 const KEPT_MS = 60 * 1000;
+/**
+ * How long to wait for an answer, and how long to leave the service alone after
+ * one that did not come. This is asked for every frame, so without the second a
+ * page that was offline, or had asked too often, asked again sixty times a second.
+ */
+const GIVE_UP_MS = 20 * 1000;
+const REST_MS = 30 * 1000;
 
 /**
  * WMO weather codes, in the words a person would use.
@@ -70,16 +77,26 @@ export class ObservedWeather {
     this.current = null;
     this.pending = null;
     this.failed = false;
+    /** When it may be asked again after an answer that did not come. */
+    this.restUntil = 0;
     /** Which observation the snow round about was last asked for. */
     this.askedAround = null;
   }
 
   /** True when what we hold is recent enough and close enough to be yours. */
   fresh(lat, lon) {
+    const w = this.here(lat, lon);
+    return Boolean(w) && Date.now() - w.at <= FRESH_MS;
+  }
+
+  /**
+   * What was last read here, however long ago. A cloud is gone in ten minutes and
+   * a snowfield is not: with the service out of reach for a while, what was lying
+   * here before is a better answer than what lies here in an ordinary year.
+   */
+  here(lat, lon) {
     const w = this.current;
-    if (!w) return false;
-    if (Date.now() - w.at > FRESH_MS) return false;
-    return Math.abs(w.lat - lat) < NEAR_DEG && Math.abs(w.lon - lon) < NEAR_DEG;
+    return w && Math.abs(w.lat - lat) < NEAR_DEG && Math.abs(w.lon - lon) < NEAR_DEG ? w : null;
   }
 
   /**
@@ -91,13 +108,14 @@ export class ObservedWeather {
   async fetch(lat, lon, groundM = NaN) {
     if (this.fresh(lat, lon) && !this.fromAnotherHeight(groundM)) return this.current;
     if (this.pending) return this.pending;
+    if (Date.now() < this.restUntil) return null;
     const url =
       `${ENDPOINT}?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}` +
       '&current=temperature_2m,apparent_temperature,is_day,precipitation,rain,snowfall,snow_depth,' +
       'weather_code,cloud_cover,wind_speed_10m&timezone=UTC';
     this.pending = (async () => {
       try {
-        const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+        const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: globalThis.AbortSignal?.timeout?.(GIVE_UP_MS) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = await res.json();
         const c = body?.current;
@@ -137,6 +155,7 @@ export class ObservedWeather {
         return this.current;
       } catch {
         this.failed = true;
+        this.restUntil = Date.now() + REST_MS;
         return null;
       } finally {
         this.pending = null;
