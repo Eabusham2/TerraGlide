@@ -1,0 +1,157 @@
+{
+ "date": "2026-12-31T12:00:00Z",
+ "size": "1280x720",
+ "places": {
+  "valley": {
+   "timing": {
+    "stand": {
+     "x1": 25.5,
+     "x2": 40.1
+    },
+    "standSnowOff": {
+     "x1": 22.7,
+     "x2": 34.5
+    },
+    "standBestOff": {
+     "x1": 23.5,
+     "x2": 32
+    },
+    "thirdWithTrail": {
+     "x1": 22.8,
+     "x2": 30.8
+    },
+    "lookingBack": {
+     "x1": 30.2,
+     "x2": 40
+    }
+   },
+   "log": [],
+   "arrived": {
+    "ground": 1041.6,
+    "laid": 0.251,
+    "line": 683,
+    "sink": 0.27,
+    "pressed": 0.107,
+    "ploughing": false,
+    "live": true,
+    "marks": 4
+   },
+   "steps": {
+    "ground": 1040.7,
+    "laid": 0.25,
+    "line": 683,
+    "sink": 0.59,
+    "pressed": 0.17,
+    "ploughing": true,
+    "live": true,
+    "marks": 19
+   },
+   "furrows": {
+    "ground": 1039.1,
+    "laid": 0.249,
+    "line": 683,
+    "sink": 1,
+    "pressed": 0.249,
+    "ploughing": true,
+    "live": true,
+    "marks": 78
+   },
+   "jumping": {
+    "ground": 1039,
+    "laid": 0.249,
+    "line": 683,
+    "sink": 0.6,
+    "pressed": 0.172,
+    "ploughing": true,
+    "live": true,
+    "marks": 80
+   },
+   "landed": {
+    "ground": 1039,
+    "laid": 0.249,
+    "line": 683,
+    "sink": 0.61,
+    "pressed": 0.173,
+    "ploughing": true,
+    "live": true,
+    "marks": 82
+   }
+  },
+  "pass": {
+   "timing": {
+    "stand": {
+     "x1": 24.5,
+     "x2": 33.8
+    },
+    "standSnowOff": {
+     "x1": 21.6,
+     "x2": 27.5
+    },
+    "standBestOff": {
+     "x1": 22,
+     "x2": 27.1
+    },
+    "thirdWithTrail": {
+     "x1": 24.8,
+     "x2": 35
+    },
+    "lookingBack": {
+     "x1": 34.1,
+     "x2": 44.7
+    }
+   },
+   "log": [],
+   "arrived": {
+    "ground": 2058.8,
+    "laid": 0.45,
+    "line": 742,
+    "sink": 0.28,
+    "pressed": 0.198,
+    "ploughing": true,
+    "live": true,
+    "marks": 4
+   },
+   "steps": {
+    "ground": 2058.9,
+    "laid": 0.45,
+    "line": 742,
+    "sink": 0.59,
+    "pressed": 0.306,
+    "ploughing": true,
+    "live": true,
+    "marks": 31
+   },
+   "furrows": {
+    "ground": 2058.6,
+    "laid": 0.45,
+    "line": 742,
+    "sink": 1,
+    "pressed": 0.45,
+    "ploughing": true,
+    "live": true,
+    "marks": 92
+   },
+   "jumping": {
+    "ground": 2058.6,
+    "laid": 0.45,
+    "line": 742,
+    "sink": 0.6,
+    "pressed": 0.31,
+    "ploughing": true,
+    "live": true,
+    "marks": 94
+   },
+   "landed": {
+    "ground": 2058.6,
+    "laid": 0.45,
+    "line": 742,
+    "sink": 0.61,
+    "pressed": 0.312,
+    "ploughing": true,
+    "live": true,
+    "marks": 96
+   }
+  }
+ },
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+}
