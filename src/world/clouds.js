@@ -1,6 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LOOK, airUniforms, wearLook } from './bestGraphics.js';
+import { GRAIN_GLSL, grainTexture } from './grain.js';
 import { WHOLE_VERT, drawInto, drawsHalfFloats } from './offscreen.js';
 
 /**
@@ -267,6 +268,7 @@ const WALK_FRAG = /* glsl */ `
   uniform float uBoil;
   uniform highp sampler3D uBillows;
   ${CLOUD_SHAPE_GLSL}
+  ${GRAIN_GLSL}
 
   /** How much light a metre of the thick of a cloud stops. */
   const float THICK = 0.032;
@@ -323,7 +325,7 @@ const WALK_FRAG = /* glsl */ `
     }
     if (t >= end) return;
 
-    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float grain = grainAt(gl_FragCoord.xy);
     float ahead = dot(dir, uSunDir);
     // Light goes on through a drop of water far more than it comes back, so the
     // thin edge of a cloud with the sun behind it is the brightest thing there is.
@@ -413,11 +415,13 @@ const LAY_VERT = /* glsl */ `
  * A picture of a cloud has one distance at each point of it, and a mountain that
  * runs up into one is either in front of that or behind it. So the edge between
  * them was a line, cut in steps the size of the small picture's squares, with
- * holes in it. Laid on in three, each a third of the whole and each a little
+ * holes in it. Laid on in four, each a quarter of the whole and each a little
  * further off, a slope going into a cloud takes the coats one after another and
- * is lost in it. Where nothing is in the way the three come to exactly the one.
+ * is lost in it, with a grain to it where one coat ends that is too fine and too
+ * even to look like anything. Where nothing is in the way the four come to
+ * exactly the one.
  */
-const COATS = 3;
+const COATS = 4;
 
 const LAY_FRAG = /* glsl */ `
   #include <common>
@@ -438,6 +442,7 @@ const LAY_FRAG = /* glsl */ `
   ${AIR_GLSL}
   ${HAZE_GLSL}
   ${DITHER_GLSL}
+  ${GRAIN_GLSL}
 
   void main() {
     // Four reads half an entry out each way: a soft enlargement, with none of
@@ -456,8 +461,8 @@ const LAY_FRAG = /* glsl */ `
     vec4 wide = c + 0.25 * (texture2D(uSmall, vAt + uSmallStep * vec2(-2.0, 0.6)) + texture2D(uSmall, vAt + uSmallStep * vec2(2.0, -0.6))
       + texture2D(uSmall, vAt + uSmallStep * vec2(-0.6, -2.0)) + texture2D(uSmall, vAt + uSmallStep * vec2(0.6, 2.0)));
     float behind = wide.b / wide.a * 1000.0;
-    float speck = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-    behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(220.0, behind * 0.25);
+    float speck = grainAt(gl_FragCoord.xy) - 0.5;
+    behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(110.0, behind * 0.125);
     // uAhead is one metre long straight ahead, so this is how far ahead of the
     // camera it is, which is what the depth of everything else is measured by.
     float deep = behind / length(ray);
@@ -512,6 +517,7 @@ export class Clouds {
         uPixel: { value: 0.001 },
         uBoil: { value: 0 },
         uBillows: { value: null },
+        uGrain: { value: grainTexture() },
       },
     });
     this.lay = wearLook(new THREE.ShaderMaterial({
@@ -527,6 +533,7 @@ export class Clouds {
         uFogEnabled: shared.uFogEnabled,
         uSmall: { value: null },
         uSmallStep: { value: new THREE.Vector2() },
+        uGrain: { value: grainTexture() },
         uCloudSun: { value: new THREE.Color() },
         uCloudSky: { value: new THREE.Color() },
       },

@@ -55,6 +55,8 @@ const HARD_LANDING = 12;
 /** Straight sides on a furrow for this far before it is taken as the next piece, metres. */
 const PIECE_M = 0.4;
 
+/** How far off a print is still looked down into, metres. */
+export const PRINTS_TO_M = 60;
 /** How far round the middle of the picture is drawn at its finest, metres: see trodden() below. */
 const FINE_M = 6;
 /** How far the middle may be from you before the picture is laid out again round you. */
@@ -104,6 +106,7 @@ export const SNOW_TRAIL_GLSL = /* glsl */ `
   uniform vec4 uTrailAt;
   // How far the world's origin has moved, so that what is fixed to the snow stays fixed to it.
   uniform vec2 uSnowPin;
+  const float PRINTS_TO_M = ${PRINTS_TO_M.toFixed(1)};
 ${LUMPS_GLSL}
   vec2 trailSpot(vec2 xz) {
     vec2 p = xz - uTrailAt.xy;
@@ -141,18 +144,101 @@ ${LUMPS_GLSL}
   float snowTop(vec2 t) {
     return t.y * (1.0 - smoothstep(0.0, 0.03, t.x)) - t.x;
   }
-  /** Whether anybody has been within about this many metres. */
-  bool troddenNear(vec2 xz, float wide) {
+  /** Whether anybody has trodden within a hand's breadth of here, which is as far as the shadow of a rim is long. */
+  bool troddenNear(vec2 xz) {
     float r = length(xz - uTrailAt.xy);
     float texel = 2.0 * (r + uTrailAt.z) / float(textureSize(uTrail, 0).x);
-    vec2 t = textureLod(uTrail, trailSpot(xz), clamp(log2(wide / texel), 1.0, 8.0)).xy;
+    vec2 t = textureLod(uTrail, trailSpot(xz), clamp(log2(0.15 / texel), 1.0, 8.0)).xy;
     return t.x + t.y > 5e-5;
   }
+
+  #ifdef SNOW_TRAIL
+  /** What is left of the snow where a line of sight meets it. */
+  struct Footing {
+    float on;     // how far on from where it came in at the top, metres
+    float down;   // how far under the top that is
+    vec2 at;      // over which spot
+    vec3 top;     // which way it faces
+    float hollow; // how much of the sky it sees
+    float sunIn;  // and of the sun
+  };
+
+  /**
+   * The ground is drawn at the top of the snow, so from there the line of sight
+   * goes on down until it meets what is left: the wall of a print, or its floor.
+   * Where the top is whole there is nothing to look down into.
+   *
+   * There is one loop where three would be plainer, and each kind of read of the
+   * picture is written down once: merely having them in a shader takes time.
+   */
+  Footing lookInto(vec3 from, vec3 n, float all) {
+    Footing foot = Footing(0.0, 0.0, from.xz, n, 1.0, 1.0);
+    vec3 ray = from - cameraPosition;
+    float away = length(ray);
+    if (all <= 0.0 || away > PRINTS_TO_M || !troddenNear(from.xz)) return foot;
+    ray /= max(away, 1e-3);
+    float fall = max(-dot(n, ray) / max(n.y, 0.2), 0.03);
+    float reach = min(all / fall, 5.0);
+    float stride = reach / clamp(reach * length(ray.xz) / 0.035, 8.0, 64.0);
+    float t = 0.0;
+    for (int i = 0; i < 64; i++) {
+      if (t > reach || t * fall >= min(trodden(from.xz + ray.xz * t).x, all)) break;
+      t += stride;
+    }
+    // Five looks to find where between the last two strides, if there were any,
+    // and four round about for the way it slopes.
+    float over = max(t - stride, 0.0);
+    float e = max(0.8 * trailTexel(from.xz + ray.xz * t), max(0.010, away * 0.0012));
+    vec2 up = vec2(0.0);
+    for (int i = t > 0.0 ? 0 : 5; i < 9; i++) {
+      bool finding = i < 5;
+      float mid = finding ? 0.5 * (over + t) : t;
+      vec2 aside = finding ? vec2(0.0) : (i < 7 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (i == 5 || i == 7 ? 1.0 : -1.0);
+      vec2 is = troddenSmooth(from.xz + ray.xz * mid + aside * e);
+      if (!finding) up += aside * snowTop(is);
+      else if (mid * fall < min(is.x, all)) over = mid;
+      else t = mid;
+    }
+    up /= 2.0 * e;
+    foot.on = t;
+    foot.down = t * fall;
+    foot.at += ray.xz * t;
+    foot.top = normalize(n + vec3(-up.x, 0.0, -up.y) * n.y);
+    // Down there it sees less of the sky, and the sun only over the edge.
+    foot.hollow = 1.0 - 0.55 * foot.down / (foot.down + 0.10);
+    float flatSun = max(length(uSunDir.xz), 1e-3);
+    float buried = 0.0;
+    for (int i = 1; i <= 8; i++) {
+      float s = 0.009 * float(i * i) + 0.012;
+      buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(trodden(foot.at + uSunDir.xz / flatSun * s)));
+    }
+    // Light finds its way through the top of a wall of it.
+    foot.sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * foot.down, buried);
+    return foot;
+  }
+  #endif
 `;
 
 /** The uniforms the ground's shader reads. */
 export function snowUniforms(shared) {
   return { uSnowLine: shared.uSnowLine, uTrail: shared.uTrail, uTrailAt: shared.uTrailAt, uSnowPin: shared.uSnowPin };
+}
+
+/**
+ * How far from the side of a mark the ground's shader can still see any of it,
+ * metres, for a mark this far from the middle of a picture this many texels across.
+ *
+ * A mark is drawn with room for its walls and its rim (MARK_VERT), and troddenNear
+ * looks for it in a smaller copy of the picture, where it has spread by up to a
+ * texel and a half of that copy. Both grow with the distance, as the texels do.
+ */
+export function trailReachM(r, size) {
+  const drawn = 0.55 + (4 * (r + FINE_M) ** 2) / (FINE_M * size);
+  const out = r + drawn + FINE_M;
+  // A texel and a half, corner to corner, of the copy it looks in: a hand's breadth
+  // to a texel near by, and never finer than every other texel of the whole.
+  const coarse = (10.4 / size) * (out / FINE_M);
+  return drawn + Math.max(out * (0.39 / FINE_M), coarse < 1 ? out / (1 - coarse) - out : Infinity);
 }
 
 /* ----------------------------------------------------------------- the trail */
@@ -220,11 +306,11 @@ ${SLUMP_GLSL}
     // Snow does not tear in a straight line. Crumbs, where the picture is fine enough to hold them.
     vec2 on = p + uAt.xy - uPin;
     float fine = 1.0 - smoothstep(0.018, 0.045, texel);
-    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * (boot ? 14.0 : 6.0)).x + 0.3 * lumps(on * (boot ? 37.0 : 17.0)).x, fine) : 0.5;
+    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * (boot ? 14.0 : 2.7)).x + 0.3 * lumps(on * (boot ? 37.0 : 9.0)).x, fine) : 0.5;
     // A boot is narrower at the heel and at the waist. A leg is as wide as a leg.
     float waist = 1.0 - smoothstep(0.0, 0.26, abs(h - 0.36));
     float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
-    float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.022) * (1.0 + old);
+    float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.018) * (1.0 - 0.6 * old);
     float soft = max(slump(vMark.x, old, boot), 1.4 * texel);
     float deep = vMark.x * (1.0 - smoothstep(0.04, 1.0, old));
     // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
@@ -293,6 +379,11 @@ export class Trail {
       most = Math.max(most, depth * (1 - smoothstep(0.04, 1, old)));
     }
     return most;
+  }
+
+  /** How far on its way to being closed a mark is, 0 to 1. */
+  age(i, now) {
+    return this.marks[i * 4] > 0 ? Math.min(1, (now - this.marks[i * 4 + 2]) / CLOSES_S) : 1;
   }
 
   /** Whether any of it is still open. */
