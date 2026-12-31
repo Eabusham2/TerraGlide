@@ -1,5 +1,6 @@
 // node film.mjs --port 8823 --out <folder> [--shots steps,jump] [--jpg]
 // Draws a short film of walking in the snow, frame by frame, in a page that snowrig.mjs keeps open
+// Recorded at a quarter of the speed (--slow 4), so that no frame is dropped; speed it up again afterwards.
 // (node snowrig.mjs --root <checkout> --real --size 1280x720 --port 8823), and saves <folder>/<shot>.webm; with --jpg the frames.
 import { mkdirSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
@@ -34,7 +35,7 @@ for (const [name, shot] of Object.entries(SHOTS)) {
   if (!JPG) {
     const done = await ask(`const pictures = []; for (const b of film) pictures.push(await createImageBitmap(b)); const c = document.createElement('canvas'); c.width = pictures[0].width; c.height = pictures[0].height; const k = c.getContext('2d'); k.drawImage(pictures[0], 0, 0);
       const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((x) => MediaRecorder.isTypeSupported(x)); const stream = c.captureStream(30); const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }); const parts = []; rec.ondataavailable = (e) => parts.push(e.data); const over = new Promise((r) => { rec.onstop = r; }); rec.start();
-      const start = performance.now(); for (let i = 0; i < pictures.length;) { const due = Math.floor((performance.now() - start) / (1000 / 30)); if (due >= i) { k.drawImage(pictures[Math.min(i, pictures.length - 1)], 0, 0); i++; } await new Promise((r) => setTimeout(r, 4)); }
+      const start = performance.now(); for (let i = 0; i < pictures.length;) { const due = Math.floor((performance.now() - start) / (${flag('slow', '4')} * 1000 / 30)); if (due >= i) { k.drawImage(pictures[Math.min(i, pictures.length - 1)], 0, 0); i++; } await new Promise((r) => setTimeout(r, 4)); }
       await new Promise((r) => setTimeout(r, 120)); rec.stop(); await over; const blob = new Blob(parts, { type }); window.film = []; return { type, data: await new Promise((r) => { const read = new FileReader(); read.onload = () => r(read.result); read.readAsDataURL(blob); }) };`);
     writeFileSync(`${out}/${name}.webm`, Buffer.from(done.data.split(',')[1], 'base64')); info = [...info, done.type];
   }
