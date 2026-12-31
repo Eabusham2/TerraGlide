@@ -1,0 +1,283 @@
+{
+ "alps_day": {
+  "lat": 46.655,
+  "lon": 7.87,
+  "alt": 1750,
+  "yaw": 163,
+  "pitch": -1,
+  "hour": 11,
+  "fov": 62,
+  "sky": {
+   "cloudCover": 0.4,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  }
+ },
+ "alps_golden": {
+  "lat": 46.655,
+  "lon": 7.87,
+  "alt": 1750,
+  "yaw": 163,
+  "pitch": -1,
+  "hour": 19.2,
+  "fov": 62,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  }
+ },
+ "amalfi_day": {
+  "lat": 40.595,
+  "lon": 14.5,
+  "alt": 900,
+  "yaw": 55,
+  "pitch": -7,
+  "hour": 11,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 14
+  }
+ },
+ "capri_glitter": {
+  "lat": 40.6,
+  "lon": 14.34,
+  "alt": 650,
+  "yaw": 262,
+  "pitch": -4,
+  "hour": 17.6,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.3,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 16
+  }
+ },
+ "sea_level": {
+  "lat": 40.585,
+  "lon": 14.3,
+  "alt": 5,
+  "yaw": 215,
+  "pitch": 3,
+  "hour": 15,
+  "fov": 70,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 20
+  }
+ },
+ "canyon_golden": {
+  "lat": 36.1,
+  "lon": -112.09,
+  "alt": 2350,
+  "yaw": 300,
+  "pitch": -7,
+  "hour": 18.2,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.3,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  }
+ },
+ "above_clouds": {
+  "lat": 46.655,
+  "lon": 7.87,
+  "alt": 5200,
+  "yaw": 163,
+  "pitch": -14,
+  "hour": 9.5,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.5,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 20
+  }
+ },
+ "ground": {
+  "lat": 46.6235,
+  "lon": 8.0365,
+  "agl": 1.75,
+  "alt": 1040,
+  "flying": true,
+  "yaw": 185,
+  "pitch": 12,
+  "hour": 10,
+  "fov": 71,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  }
+ },
+ "night": {
+  "lat": 46.655,
+  "lon": 7.87,
+  "alt": 1750,
+  "yaw": 163,
+  "pitch": 6,
+  "hour": 0,
+  "fov": 62,
+  "sky": {
+   "cloudCover": 0.2,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  }
+ },
+ "overcast": {
+  "lat": 40.595,
+  "lon": 14.5,
+  "alt": 500,
+  "yaw": 55,
+  "pitch": 0,
+  "hour": 14,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.95,
+   "precipitation": 2,
+   "kind": "rain",
+   "windKph": 30
+  }
+ },
+ "naples": {
+  "lat": 40.86,
+  "lon": 14.2,
+  "alt": 700,
+  "yaw": 118,
+  "pitch": -5,
+  "hour": 16.5,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 12
+  }
+ },
+ "down": {
+  "lat": 40.595,
+  "lon": 14.5,
+  "alt": 7000,
+  "yaw": 20,
+  "pitch": -52,
+  "hour": 9,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.4,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 14
+  }
+ },
+ "among": {
+  "lat": 40.595,
+  "lon": 14.5,
+  "alt": 2700,
+  "yaw": 100,
+  "pitch": 0,
+  "hour": 9,
+  "fov": 71,
+  "sky": {
+   "cloudCover": 0.4,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 14
+  }
+ },
+ "plain": {
+  "lat": 40.5,
+  "lon": 14.925,
+  "alt": 260,
+  "yaw": 95,
+  "pitch": -12,
+  "hour": 8.5,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 14
+  }
+ },
+ "town": {
+  "lat": 40.8505,
+  "lon": 14.27,
+  "agl": 22,
+  "alt": 60,
+  "flying": true,
+  "yaw": 115,
+  "pitch": -3,
+  "hour": 18.4,
+  "fov": 68,
+  "place": "town",
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 12
+  }
+ },
+ "third_day": {
+  "lat": 46.6235,
+  "lon": 8.0365,
+  "alt": 1040,
+  "flying": false,
+  "third": true,
+  "yaw": 185,
+  "pitch": -4,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  },
+  "hour": 10
+ },
+ "third_gold": {
+  "lat": 46.6235,
+  "lon": 8.0365,
+  "alt": 1040,
+  "flying": false,
+  "third": true,
+  "yaw": 95,
+  "pitch": -4,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  },
+  "hour": 18.8
+ },
+ "third_night": {
+  "lat": 46.6235,
+  "lon": 8.0365,
+  "alt": 1040,
+  "flying": false,
+  "third": true,
+  "yaw": 185,
+  "pitch": -4,
+  "fov": 65,
+  "sky": {
+   "cloudCover": 0.35,
+   "precipitation": 0,
+   "kind": "none",
+   "windKph": 10
+  },
+  "hour": 0
+ }
+}
