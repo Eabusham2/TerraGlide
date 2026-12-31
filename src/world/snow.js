@@ -32,7 +32,7 @@ const SNOWING_CLOSES = 2.5;
 const MARKS = 720;
 /** Sizes a grown person's boots and legs would have, as shares of their height. */
 const BOOT = { heel: 0.052, ball: 0.055, wide: 0.029, aside: 0.052, out: 0.12 };
-const LEG = { wide: 0.041, aside: 0.066 };
+const LEG = { wide: 0.046, aside: 0.067, toe: 0.083 };
 /** How far a boot goes in before you have sunk at all, as a share of what there is. */
 const CRUST = 0.22;
 /** How much further in each step takes you, and each second of standing still. */
@@ -592,7 +592,7 @@ export class Snow {
   }
 
   tread(w, who, avatar, groundM, normalAt, dt) {
-    avatar.wading = damp(avatar.wading ?? 0, w.ploughing ? 1 : 0, 5, dt);
+    avatar.wading = damp(avatar.wading ?? 0, who.onGround ? smoothstep(0.03, 0.08, w.pressed / who.height) : 0, 12, dt);
     const laid = who.clear ? 0 : this.depthAt(groundM);
     const away = Math.hypot(who.x - w.x, who.z - w.z);
     // A first frame, or a teleport: nothing joins the two.
@@ -655,13 +655,13 @@ export class Snow {
     const yaw = avatar.bodyYaw ?? who.yaw ?? 0;
     const slide = downhill(w.normal);
     if (w.still > 0.12 || landed) {
-      this.stand(w, who, yaw, deep, slide);
+      this.stand(w, who, avatar, yaw, deep, slide);
       if (!landed) w.furrows = null;
       w.steps = null;
       return;
     }
     w.standing = null;
-    if (w.ploughing) this.plough(w, who, avatar, yaw, deep, slide);
+    if (w.ploughing) this.plough(w, who, avatar, deep, slide);
     else this.stride(w, who, avatar, yaw, deep, slide);
   }
 
@@ -677,11 +677,11 @@ export class Snow {
   }
 
   /** Both feet, where you stand, going down as you do. */
-  stand(w, who, yaw, deep, slide) {
+  stand(w, who, avatar, yaw, deep, slide) {
     const now = this.clock;
     if (!w.standing) {
       w.standing = [-1, 1].map((side) => {
-        const foot = this.boot(who, yaw, side, 0, 0);
+        const foot = this.boot(who, avatar, yaw, side, true);
         return { ...foot, i: this.trail.press(...foot.ends, deep, BOOT.wide * who.height, now, false, slide), at: now, deep };
       });
       return;
@@ -707,23 +707,19 @@ export class Snow {
     // the other way about when you are walking backwards.
     const ahead = who.vx * Math.sin(yaw) - who.vz * Math.cos(yaw);
     const side = (((steps % 2) + 2) % 2 === 0) === (ahead >= 0) ? -1 : 1;
-    const leg = side < 0 ? avatar.legL : avatar.legR;
-    const foot = this.boot(who, yaw, side, reachOf(leg, 'x', who.height), reachOf(leg, 'z', who.height));
+    const foot = this.boot(who, avatar, yaw, side, false);
     this.trail.press(...foot.ends, deep, BOOT.wide * who.height, this.clock, false, slide);
   }
 
   /** In it: each leg drags a furrow behind it, and the furrow is one line however many steps it took. */
-  plough(w, who, avatar, yaw, deep, slide) {
+  plough(w, who, avatar, deep, slide) {
     const now = this.clock;
-    const rx = Math.cos(yaw);
-    const rz = Math.sin(yaw);
+    // Each as far as that leg has got, and the boot at the end of it: it pushes the
+    // snow in front of it. With the furrow only as long as the shin, the tip of a
+    // toe came up out of whole snow, a black speck by itself.
     const legs = [-1, 1].map((side) => {
-      // As far ahead as that leg has got: it pushes the snow in front of it.
-      const ahead = reachOf(side < 0 ? avatar.legL : avatar.legR, 'x', who.height);
-      return {
-        x: who.x + rx * side * LEG.aside * who.height + rz * ahead,
-        z: who.z + rz * side * LEG.aside * who.height - rx * ahead,
-      };
+      const { x, z } = avatar.footAt(side, LEG.aside, LEG.toe, false);
+      return { x, z };
     });
     if (!w.furrows) {
       w.furrows = legs.map((leg) => ({
@@ -741,12 +737,9 @@ export class Snow {
     });
   }
 
-  /** One boot on the ground: its heel and its ball, this far ahead of the hips and this far out. */
-  boot(who, yaw, side, ahead, out) {
-    const fx = Math.sin(yaw);
-    const fz = -Math.cos(yaw);
-    const x = who.x + fx * ahead - fz * (side * BOOT.aside * who.height + out);
-    const z = who.z + fz * ahead + fx * (side * BOOT.aside * who.height + out);
+  /** One boot on the ground: its heel and its ball, where the step has got to or where it stands still. */
+  boot(who, avatar, yaw, side, still) {
+    const { x, z } = avatar.footAt(side, BOOT.aside, 0, still);
     // Toes a little out, as they are.
     const tx = Math.sin(yaw + side * BOOT.out);
     const tz = -Math.cos(yaw + side * BOOT.out);
@@ -819,11 +812,6 @@ export class Snow {
     this.shared.uTrail.value = target.texture;
     return target;
   }
-}
-
-/** How far from under the hips a leg has its foot, forwards ('x') or to the right ('z'), metres. */
-function reachOf(leg, way, height) {
-  return Math.sin(leg?.pivot.rotation[way] ?? 0) * 0.46 * height;
 }
 
 /** How much of the layer stays on ground this steep: `up` is how far its normal points up. As the shader has it. */
