@@ -21,7 +21,7 @@ import {
   randomLatLon,
 } from '../src/geo/mercator.js';
 import { annualMeanC, climateAt } from '../src/geo/climate.js';
-import { solarPosition } from '../src/geo/sun.js';
+import { skyDate, solarPosition } from '../src/geo/sun.js';
 import { isWaterPixel } from '../src/geo/water.js';
 import { stepGlide, stepRocket, rocketTicks, rocketPowerFor, rocketTopSpeed, TICK } from '../src/player/elytra.js';
 import { Autopilot } from '../src/player/autopilot.js';
@@ -2702,6 +2702,15 @@ console.log('\nclimate and sun');
   const midnight = solarPosition(new Date(Date.UTC(2026, 5, 21, 0, 0)), 51.5, 0);
   ok('sun is up at midsummer noon in London', noon.altitudeDeg > 55, `${noon.altitudeDeg.toFixed(1)} deg`);
   ok('sun is down at midnight', midnight.altitudeDeg < 0, `${midnight.altitudeDeg.toFixed(1)} deg`);
+
+  // Golden hour, wherever and whenever you ask for it.
+  const golden = (lat, lon, month, day) => solarPosition(skyDate('golden', 0, lat, lon, new Date(Date.UTC(2026, month, day, 15, 0))), lat, lon);
+  const goldens = [[46.6, 8, 11, 31], [46.6, 8, 5, 21], [36.1, -112.1, 0, 15], [-33.9, 151.2, 6, 1], [0, 37, 2, 20], [60.4, 5.3, 2, 1]].map((of) => golden(...of));
+  ok(`golden hour has the sun low and going down, at New Year in the Alps too  (${goldens.map((g) => g.altitudeDeg.toFixed(1)).join(', ')} degrees up)`,
+    goldens.every((g) => g.altitudeDeg > 4 && g.altitudeDeg < 12 && Math.sin(g.azimuth) < 0));
+  const polar = [golden(70, 25, 11, 21), golden(80, 15, 5, 21)];
+  ok(`where it never gets that high it is noon, and where it never gets that low, midnight  (${polar.map((g) => g.altitudeDeg.toFixed(1)).join(', ')})`,
+    Math.abs(polar[0].altitudeDeg - (90 - 70 - 23.4)) < 0.5 && Math.abs(polar[1].altitudeDeg - (80 + 23.4 - 90)) < 0.5);
 }
 
 console.log('\nwater classifier');
@@ -13286,7 +13295,7 @@ console.log('\nplayers throw shadows on whatever is under them');
     shared.uCasterA.value.length === MAX_PLAYER_SHADOWS && shared.uCasterB.value.length === MAX_PLAYER_SHADOWS
     && new RegExp(`uniform vec4 uCasterA\\[${MAX_PLAYER_SHADOWS}\\]`).test(PLAYER_SHADOW_GLSL));
   const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
-  ok('the ground catches them', /lit \*= playerShadow\(vWorld, uSunDir\);/.test(shaders)
+  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#ifdef BEST_GRAPHICS\s[^#]*#endif\s*lit \*= unshaded;/.test(shaders)
     && /uCasterCount: shared\.uCasterCount/.test(shaders));
   const built = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\nvec3 outgoingLight = vec3(1.0);\n#include <opaque_fragment>\n}' };
   receivePlayerShadows(built, shared);
@@ -13554,6 +13563,29 @@ console.log('\nthe sky is worked out, not painted');
   const steps = [50, 40, 30, 20, 10, 5, 1].map((alt) => total(groundLight(alt, at(alt).sunlight, at(alt).colour(0.5, 0))) / 3);
   ok(`and it goes down gently, not a hundredfold  (${steps.map((v) => v.toFixed(2)).join(' ')})`,
     steps.every((v) => v > 0.55 && v < 1.1));
+
+  // Snow, level or facing the sun, worked out the way the ground's shader does. At
+  // 255 there is nothing left to draw a footprint with.
+  const shader = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
+  const [, noonShare, lowShare] = /snowfield \*= mix\((0\.\d+), (0\.\d+), smoothstep\(0\.0, 0\.4, uLowSun\)\);/.exec(shader).map(Number);
+  const [, fromRound] = /lit \+= white \* uDayShade \* \((0\.\d+) \* max\(1\.0 - has, 0\.0\)\);/.exec(shader).map(Number);
+  const shown = (v) => 255 * (1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);
+  const snowInSun = (alt, facing) => {
+    const l = groundLight(alt, at(alt).sunlight, at(alt).colour(0.5, 0));
+    const t = Math.min(1, l.low / 0.4);
+    const light = l.shade.map((v, c) => v + l.sun[c] * facing);
+    const has = 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2];
+    return [0.93, 0.94, 0.95].map((white, c) => {
+      const snow = white * (noonShare + (lowShare - noonShare) * t * t * (3 - 2 * t));
+      return shown((light[c] > 1 ? 1 - (1 - snow) ** light[c] : snow * light[c]) + snow * l.shade[c] * fromRound * Math.max(1 - has, 0)) / 3;
+    }).reduce((a, v) => a + v, 0);
+  };
+  const whites = [60, 44, 30, 20, 10, 5].flatMap((alt) => [1, Math.min(2.1, 1.22 / (Math.sin((alt * Math.PI) / 180) + 0.22))].map((facing) => snowInSun(alt, facing)));
+  ok(`snow in the sun is white, and never so white that nothing shows in it  (${Math.round(Math.min(...whites))} to ${Math.round(Math.max(...whites))} of 255)`,
+    whites.every((v) => v > 215 && v < 248));
+  const inShade = [40, 30, 20, 15].map((alt) => [snowInSun(alt, 0), snowInSun(alt, 1)]);
+  ok(`and in the shade less so, whatever the hour  (${inShade.map(([a, b]) => `${Math.round(a)} of ${Math.round(b)}`).join(', ')})`,
+    inShade.every(([shade, sun]) => shade < sun && shade > 170));
 }
 
 console.log('\nmountains stand in the light');
@@ -13966,8 +13998,20 @@ console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out
   ok('and no furrow yet', !f.snow.you.ploughing && f.depths.every(([, furrow]) => furrow === 0));
   f.depths.length = 0;
   f.go(4, { speed: 1.34 });
-  ok('sunk in, each leg leaves a line and there are no more prints', f.snow.you.ploughing && f.depths.length >= 4 && f.depths.at(-1)[1] === 1 && f.depths.at(-2)[1] === 1);
+  ok('sunk in, each leg leaves a line and there are no more prints', f.snow.you.ploughing && f.depths.length >= 4 && f.depths.at(-1)[1] > 0 && f.depths.at(-2)[1] > 0);
   const furrows = f.snow.trail;
+  // You go in deeper all the way along, and each piece of a line goes on from the last.
+  const steps = [];
+  for (let i = 0; i < furrows.next; i++) {
+    for (let j = i + 1; j < furrows.next; j++) {
+      const [from, to] = [i, j].map((k) => ({ ends: furrows.ends.subarray(k * 4, k * 4 + 4), deep: furrows.marks[k * 4], kind: furrows.marks[k * 4 + 3] }));
+      if (!(from.kind > 0) || !(to.kind > 0) || Math.hypot(to.ends[0] - from.ends[2], to.ends[1] - from.ends[3]) > 1e-4) continue;
+      steps.push({ step: Math.abs(to.deep * (to.kind - 1) - from.deep), went: to.deep - from.deep });
+    }
+  }
+  const most = (of) => Math.max(...steps.map((a) => a[of]));
+  ok(`with no step in the floor of it from one piece to the next  (${(most('step') * 1000).toFixed(1)} mm, and ${(most('went') * 1000).toFixed(1)} mm deeper along a piece)`,
+    steps.length >= 4 && most('step') < 1e-4 && most('went') > 0.002);
   const ends = [furrows.next - 1, furrows.next - 2].map((i) => furrows.ends[i * 4]);
   ok(`two of them, a stride apart from side to side  (${(Math.abs(ends[0] - ends[1]) * 100).toFixed(0)} cm)`, Math.abs(ends[0] - ends[1]) > 0.18 && Math.abs(ends[0] - ends[1]) < 0.30);
 

@@ -270,7 +270,7 @@ export class Sky {
       this.updateWorld(camera, lat, lon, elevationM);
       return;
     }
-    this.date = skyDate(settings.get('timeMode'), settings.get('customHour'), lon);
+    this.date = skyDate(settings.get('timeMode'), settings.get('customHour'), lat, lon);
     this.solar = solarPosition(this.date, lat, lon);
     const alt = this.solar.altitudeDeg;
 
