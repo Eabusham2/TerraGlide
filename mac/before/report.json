@@ -1,0 +1,310 @@
+{
+ "alps_day": {
+  "ms": 24,
+  "alt": 63.7,
+  "az": 146.6,
+  "y": 1750,
+  "calls": 592,
+  "opened": 10.691,
+  "state": {
+   "d": 588,
+   "b": 1486,
+   "q": 0,
+   "e": 0,
+   "n": 760,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 19.5,
+    "cpu": 7.4
+   },
+   "x2": {
+    "all": 27.8,
+    "cpu": 8.3
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "alps_golden": {
+  "ms": 14,
+  "alt": 5.7,
+  "az": -61.6,
+  "y": 1750,
+  "calls": 592,
+  "opened": 10.691,
+  "state": {
+   "d": 588,
+   "b": 1486,
+   "q": 0,
+   "e": 0,
+   "n": 760,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 18.8,
+    "cpu": 7.3
+   },
+   "x2": {
+    "all": 28.2,
+    "cpu": 8.5
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "night": {
+  "ms": 16,
+  "alt": -19.9,
+  "az": -0.4,
+  "y": 1750,
+  "calls": 593,
+  "opened": 10.691,
+  "state": {
+   "d": 588,
+   "b": 1486,
+   "q": 0,
+   "e": 0,
+   "n": 760,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 21.3,
+    "cpu": 8.4
+   },
+   "x2": {
+    "all": 24.1,
+    "cpu": 8.4
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "above_clouds": {
+  "ms": 20,
+  "alt": 51.8,
+  "az": 114.2,
+  "y": 5200,
+  "calls": 900,
+  "opened": 8.296,
+  "state": {
+   "d": 896,
+   "b": 2332,
+   "q": 0,
+   "e": 0,
+   "n": 500,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 26.8,
+    "cpu": 12
+   },
+   "x2": {
+    "all": 31.4,
+    "cpu": 11
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "amalfi_day": {
+  "ms": 15,
+  "alt": 68.5,
+  "az": 138.2,
+  "y": 900,
+  "calls": 433,
+  "opened": 8.011,
+  "state": {
+   "d": 429,
+   "b": 1553,
+   "q": 0,
+   "e": 0,
+   "n": 590,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 18.3,
+    "cpu": 6.1
+   },
+   "x2": {
+    "all": 29.4,
+    "cpu": 8.1
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "overcast": {
+  "ms": 13,
+  "alt": 59.9,
+  "az": -115.7,
+  "y": 500,
+  "calls": 389,
+  "opened": 8.011,
+  "state": {
+   "d": 429,
+   "b": 1553,
+   "q": 0,
+   "e": 0,
+   "n": 590,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 17.6,
+    "cpu": 5.2
+   },
+   "x2": {
+    "all": 28.2,
+    "cpu": 7.6
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "capri_glitter": {
+  "ms": 16,
+  "alt": 19.7,
+  "az": -75.6,
+  "y": 650,
+  "calls": 509,
+  "opened": 8.659,
+  "state": {
+   "d": 505,
+   "b": 1144,
+   "q": 0,
+   "e": 0,
+   "n": 605,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 19.4,
+    "cpu": 7
+   },
+   "x2": {
+    "all": 30.2,
+    "cpu": 8.7
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "sea_level": {
+  "ms": 8,
+  "alt": 49.1,
+  "az": -100.9,
+  "y": 5,
+  "calls": 372,
+  "opened": 6.267,
+  "state": {
+   "d": 368,
+   "b": 777,
+   "q": 0,
+   "e": 0,
+   "n": 470,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 10.7,
+    "cpu": 5
+   },
+   "x2": {
+    "all": 17.3,
+    "cpu": 5.6
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "canyon_golden": {
+  "ms": 16,
+  "alt": 11.6,
+  "az": -69.4,
+  "y": 2350,
+  "calls": 559,
+  "opened": 9.808,
+  "state": {
+   "d": 555,
+   "b": 1511,
+   "q": 0,
+   "e": 0,
+   "n": 670,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 20.3,
+    "cpu": 7.6
+   },
+   "x2": {
+    "all": 29.9,
+    "cpu": 8.9
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "ground": {
+  "ms": 21,
+  "alt": 56.3,
+  "az": 123,
+  "y": 1043,
+  "calls": 1090,
+  "opened": 100.03,
+  "state": {
+   "d": 1086,
+   "b": 20633,
+   "q": 0,
+   "e": 0,
+   "n": 5911,
+   "calm": 0
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 28.1,
+    "cpu": 12.6
+   },
+   "x2": {
+    "all": 33.7,
+    "cpu": 13.3
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "naples": {
+  "ms": 15,
+  "alt": 32.1,
+  "az": -85.5,
+  "y": 700,
+  "calls": 554,
+  "opened": 8.921,
+  "state": {
+   "d": 550,
+   "b": 1515,
+   "q": 0,
+   "e": 0,
+   "n": 635,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 18.4,
+    "cpu": 6.8
+   },
+   "x2": {
+    "all": 30.9,
+    "cpu": 8.3
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ }
+}
