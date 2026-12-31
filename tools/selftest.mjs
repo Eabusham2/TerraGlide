@@ -13974,7 +13974,7 @@ console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out
   const field = (depth, normal = level) => {
     const snow = new Snow(createSharedUniforms());
     const who = { x: 0, y: 100 + depth, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, height: H, onGround: true, clear: false };
-    const avatar = { bodyYaw: 0, walkPhase: 0, legL: { pivot: { rotation: { x: 0, z: 0 } } }, legR: { pivot: { rotation: { x: 0, z: 0 } } } };
+    const avatar = { bodyYaw: 0, walkPhase: 0, footAt: (side, aside, on) => ({ x: who.x + side * aside * H, z: who.z - on * H }) };
     const depths = [];
     const go = (seconds, { speed = 0, up = null, dt = 1 / 30, seen = null } = {}) => {
       for (let t = 0; t < seconds - 1e-6; t += dt) {
@@ -14004,6 +14004,26 @@ console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out
   f.depths.length = 0;
   f.go(4, { speed: 1.34 });
   ok('sunk in, each leg leaves a line and there are no more prints', f.snow.you.ploughing && f.depths.length >= 4 && f.depths.at(-1)[1] > 0 && f.depths.at(-2)[1] > 0);
+  ok('and pushes through it, with its boot in the furrow and not under the snow ahead',
+    f.avatar.wading > 0.9 && f.who.z - f.snow.trail.ends[((f.snow.trail.next + f.snow.trail.size - 1) % f.snow.trail.size) * 4 + 3] > 0.08);
+  {
+    // On a hill the body leans and its legs go with it. Prints that went by the
+    // hips were a hand's breadth beside the boots there.
+    const { Avatar } = await import('../src/player/avatar.js');
+    const body = new Avatar(new THREE.Scene());
+    body.root.scale.setScalar(H);
+    body.root.position.set(10, 5, -3);
+    body.root.rotation.y = 0.7;
+    body.body.rotation.set(0.15, 0, 0.1);
+    body.body.position.set(0.05, 0.02, -0.1);
+    body.legR.pivot.rotation.x = 0.4;
+    const off = [['bootL', -1], ['bootR', 1]].map(([name, side]) => {
+      const drawn = body[name].getWorldPosition(new THREE.Vector3());
+      const said = body.footAt(side, 0.051, 0, false);
+      return Math.hypot(drawn.x - said.x, drawn.z - said.z);
+    });
+    ok(`a print goes where the boot is drawn, on a slope as well  (${off.map((v) => `${(v * 100).toFixed(0)} cm`).join(' and ')} from the middle of it)`, off.every((v) => v < 0.09));
+  }
   const furrows = f.snow.trail;
   // You go in deeper all the way along, and each piece of a line goes on from the last.
   const steps = [];

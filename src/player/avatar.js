@@ -1591,7 +1591,7 @@ export class Avatar {
     this.wingPose = { x: 1.3, y: -0.5, z: -0.3 };
 
     this.walkPhase = 0;
-    /** 0 on the ground, 1 up to the shins in snow. Snow sets it. */
+    /** 0 on the ground, 1 well into snow. The snow sets it. */
     this.wading = 0;
     this.glideBlend = 0;
     /** Scratch for the pose pivot, and the damped first-person set-back. */
@@ -4583,11 +4583,8 @@ export class Avatar {
     // Strafing swings the legs sideways instead of marching on the spot.
     const side = strafing ? swing : 0;
     const fore = strafing ? swing * 0.25 : swing;
-    // In snow to the shins a leg pushes its way through and does not swing over
-    // it. At a full stride the heel came up out of it by itself, behind the leg.
-    const push = fore * (1 - 0.5 * this.wading);
-    this.legL.pivot.rotation.x = push;
-    this.legR.pivot.rotation.x = -push;
+    this.legL.pivot.rotation.x = fore;
+    this.legR.pivot.rotation.x = -fore;
     this.legL.pivot.rotation.z = side * 0.5;
     this.legR.pivot.rotation.z = -side * 0.5;
     this.armL.pivot.rotation.x = -fore * 0.8;
@@ -4596,6 +4593,9 @@ export class Avatar {
     this.armR.pivot.rotation.z = 0;
 
     this.poseLeap(player, dt);
+    // In snow a leg pushes its way through, and does not step as far.
+    this.legL.pivot.rotation.x *= 1 - 0.35 * this.wading;
+    this.legR.pivot.rotation.x *= 1 - 0.35 * this.wading;
 
     // Arms reach out in front in the air — which is what you see of yourself.
     //
@@ -4832,6 +4832,25 @@ export class Avatar {
     // Last, because it measures against where the camera actually is.
     this.hideWhatIsInYourEye(camera);
     this.holdSword(player, dt);
+  }
+
+  /**
+   * Where a foot is, out in the world, as it is drawn. The body leans with a hill
+   * and takes its legs along, so on a slope that is not under the hips.
+   *
+   * @param {number} side -1 left, 1 right
+   * @param {number} aside how far out from the middle, in heights
+   * @param {number} on how far on from the ankle, towards the toe, in heights
+   * @param {boolean} still with the leg hanging down, and not where its step has got to
+   */
+  footAt(side, aside, on, still) {
+    const { pivot } = side < 0 ? this.legL : this.legR;
+    const at = (this._foot ??= new THREE.Vector3()).set(side * aside, HIP_Y - LEG_LENGTH, -on);
+    if (!still) at.sub(pivot.position).applyQuaternion(pivot.quaternion).add(pivot.position);
+    // The scan is set back from your eyes in first person.
+    if (this.model?.visible) at.z += this.model.position.z;
+    this.body.updateWorldMatrix(true, false);
+    return at.applyMatrix4(this.body.matrixWorld);
   }
 
   /**
