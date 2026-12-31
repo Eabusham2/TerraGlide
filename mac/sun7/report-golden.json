@@ -1,0 +1,98 @@
+{
+ "pass": {
+  "live": {
+   "at": 1798714802476,
+   "lat": 46.585,
+   "lon": 7.961000000000013,
+   "observed": true,
+   "tempC": -7.5,
+   "feelsC": -13.1,
+   "isDay": false,
+   "cloudCover": 1,
+   "precipitation": 0.15,
+   "kind": "snow",
+   "windKph": 16.3,
+   "label": "Snow showers",
+   "elevationM": 2060,
+   "snow": {
+    "elevationM": 2060,
+    "depthM": 0.86,
+    "tempC": -7.5
+   },
+   "snowAround": [
+    {
+     "elevationM": 1385,
+     "depthM": 0.58,
+     "tempC": -3
+    },
+    {
+     "elevationM": 2969,
+     "depthM": 0.86,
+     "tempC": -14
+    },
+    {
+     "elevationM": 2197,
+     "depthM": 0.98,
+     "tempC": -10.3
+    },
+    {
+     "elevationM": 2120,
+     "depthM": 0.83,
+     "tempC": -7.9
+    },
+    {
+     "elevationM": 1883,
+     "depthM": 0.95,
+     "tempC": -6.6
+    },
+    {
+     "elevationM": 3027,
+     "depthM": 1.54,
+     "tempC": -14.4
+    },
+    {
+     "elevationM": 3059,
+     "depthM": 1.15,
+     "tempC": -14.2
+    },
+    {
+     "elevationM": 1489,
+     "depthM": 0.49,
+     "tempC": -3.6
+    }
+   ]
+  },
+  "golden": {
+   "depth": 0.45,
+   "line": 742.1428571428571,
+   "sink": 1
+  }
+ },
+ "valley": {
+  "live": {
+   "at": 1798714802444,
+   "lat": 46.6235,
+   "lon": 8.03649999999999,
+   "observed": true,
+   "tempC": -1.5,
+   "feelsC": -6.1,
+   "isDay": false,
+   "cloudCover": 1,
+   "precipitation": 0.15,
+   "kind": "snow",
+   "windKph": 13,
+   "label": "Snow",
+   "elevationM": 1040,
+   "snow": {
+    "elevationM": 1040,
+    "depthM": 0.28,
+    "tempC": -1.5
+   }
+  },
+  "golden": {
+   "depth": 0.2797443394728427,
+   "line": 640,
+   "sink": 1
+  }
+ }
+}
