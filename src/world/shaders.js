@@ -865,12 +865,13 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       // metres round. The second is what tells a field from a wood. Both have
       // dark spots in them and light ones, and spot by spot a wood came out as
       // white specks on grey. A square knows nothing of the one beside it, so
-      // towards its edge it looks less far round, and at the edge only at the
-      // spot: what the two make of one place is the same, and no line shows.
+      // towards its edge it looks less far round, and the two make nearly the
+      // same of one place. Never less than a crown is wide, though: down to the
+      // spot itself, every edge in a wood was a row of white dots.
       float photo = mix(0.2, texelLuma, uHasTexture);
       float texel = uTileSpan / (uUvScale * float(textureSize(uMap, 0).x));
       float inside = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)) * uTileSpan;
-      float roundAbout = clamp(2.0 * inside, texel, max(14.0, texel));
+      float roundAbout = clamp(2.0 * inside, max(5.0, texel), max(14.0, texel));
       float about = mix(0.2, dot(textureLod(uMap, uv, min(log2(roundAbout / texel), 5.0)).rgb, vec3(0.299, 0.587, 0.114)), uHasTexture);
       float field = smoothstep(0.055, 0.13, about);
       // Water has next to no red in it, and lies flat.
@@ -908,7 +909,8 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45);
       // Lanes, hedges and the edges of fields still show in it, as light and
       // shade and not as colour. That much of what is under it comes through.
-      snowfield *= clamp(1.0 + mix(0.35, 0.16, close) * field * (photo / max(about, 0.01) - 1.0), 0.65, 1.06);
+      float stands = field * smoothstep(0.0, 8.0, inside) * (photo / max(about, 0.01) - 1.0);
+      snowfield *= clamp(1.0 + mix(0.35, 0.16, close) * stands, 0.65, 1.06);
       // In full daylight a camera is set so that snow is not quite white. At
       // white there is nothing left to draw a footprint with. With the sun low
       // Best graphics takes some of this off the light itself.

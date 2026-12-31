@@ -2707,7 +2707,7 @@ console.log('\nclimate and sun');
   const golden = (lat, lon, month, day) => solarPosition(skyDate('golden', 0, lat, lon, new Date(Date.UTC(2026, month, day, 15, 0))), lat, lon);
   const goldens = [[46.6, 8, 11, 31], [46.6, 8, 5, 21], [36.1, -112.1, 0, 15], [-33.9, 151.2, 6, 1], [0, 37, 2, 20], [60.4, 5.3, 2, 1]].map((of) => golden(...of));
   ok(`golden hour has the sun low and going down, at New Year in the Alps too  (${goldens.map((g) => g.altitudeDeg.toFixed(1)).join(', ')} degrees up)`,
-    goldens.every((g) => g.altitudeDeg > 4 && g.altitudeDeg < 12 && Math.sin(g.azimuth) < 0));
+    goldens.every((g) => g.altitudeDeg > 3 && g.altitudeDeg < 9 && Math.sin(g.azimuth) < 0));
   const polar = [golden(70, 25, 11, 21), golden(80, 15, 5, 21)];
   ok(`where it never gets that high it is noon, and where it never gets that low, midnight  (${polar.map((g) => g.altitudeDeg.toFixed(1)).join(', ')})`,
     Math.abs(polar[0].altitudeDeg - (90 - 70 - 23.4)) < 0.5 && Math.abs(polar[1].altitudeDeg - (80 + 23.4 - 90)) < 0.5);
@@ -13662,6 +13662,7 @@ console.log('\nclouds with a shape, from the weather that is there');
   ok('as much of the map is cloud as the report says is covered',
     near(cloudLayer(0.3).edge, 0.7, 1e-9) && near(cloudLayer(0.6).edge, 0.4, 1e-9));
   ok('a sky covered from side to side has no gap left in it', cloudLayer(1).edge < 0);
+  ok('and is smooth from underneath, which one with gaps in it is not', cloudLayer(1).blanket === 1 && cloudLayer(0.7).blanket === 0);
   ok('more of it is taller, until it is a blanket', cloudLayer(0.6).tall > cloudLayer(0.1).tall && cloudLayer(1).tall < cloudLayer(0.6).tall);
   ok('and rain comes out of deep cloud', cloudLayer(0.8, 1).tall > cloudLayer(0.8, 0).tall + 500);
   ok(`their shadows are deep in a broken sky and faint under a grey one  (${cloudShade(0.3).toFixed(2)}, ${cloudShade(1).toFixed(2)})`,
