@@ -1429,7 +1429,11 @@ export class Game {
     // again put auto-quality's four-second window an hour out of reach, so the
     // tier everyone now starts on never once moved.
     const tierChange = this.autoQuality.update(elapsed);
-    if (tierChange) this.toast(`Graphics: ${tierChange.to} (${tierChange.fps} fps)`);
+    if (tierChange) {
+      const { to, fps, best } = tierChange;
+      this.toast(best === undefined ? `Graphics: ${to} (${fps} fps)`
+        : best ? `Best graphics back on (${fps} fps)` : `Best graphics off to keep up (${fps} fps)`);
+    }
     // Anything waiting on a real drawn frame — the benchmark, and nothing else
     // — is told how long this one took. Measuring the game is the only honest
     // way to measure the game.

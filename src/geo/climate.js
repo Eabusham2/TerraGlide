@@ -123,7 +123,13 @@ export function snowLineM(seaLevelAvgC) {
  * December, it puts it from 820 m in the Bernese Alps, where it was from 700,
  * and none on the ground in Chicago, Minneapolis, New York or London, where
  * there was none.
+ *
+ * It comes down half as fast once it is below that. These averages know the
+ * latitude and nothing of the sea, and most of the land that far north has a
+ * warm one beside it: at the full rate London had snow every New Year and
+ * Edinburgh lay under a foot of it.
  */
 export function snowLiesFromM(seaLevelAvgC) {
-  return clamp((seaLevelAvgC + 2) * 155 + 700, -1000, 5900);
+  const over = seaLevelAvgC + 2;
+  return clamp(700 + over * (over > 0 ? 155 : 70), -1000, 5900);
 }

@@ -786,7 +786,8 @@ console.log('\nthe quality dial can climb back, not only fall');
   {
     settings.set('autoTier', 'high');
     const auto = new AutoQuality();
-    for (let i = 0; i < 20 * 11; i++) auto.update(1 / 20);
+    // Best graphics goes first, and only then the tier.
+    for (let i = 0; i < 20 * 21; i++) auto.update(1 / 20);
     ok(`falling out of a tier marks it  (${auto.burnt} -> ${settings.get('autoTier')})`,
       auto.burnt === 'high' && settings.get('autoTier') === 'medium');
   }
@@ -816,7 +817,8 @@ console.log('\nthe quality dial can climb back, not only fall');
     while (clock < 1500) {
       const dt = 1 / (settings.get('autoTier') === 'high' ? 40 : 60);
       clock += dt;
-      if (auto.update(dt)?.to === 'high') tries.push(Math.round(clock));
+      const change = auto.update(dt);
+      if (change?.to === 'high' && change.from !== 'high') tries.push(Math.round(clock));
     }
     const waits = tries.map((t, i) => t - (tries[i - 1] ?? 0));
     ok(`a tier that keeps failing is tried less and less often  (after ${waits.join(', ')} s)`,
@@ -4619,7 +4621,8 @@ console.log('\nAuto graphics is a dial, not a label');
   };
 
   ok('a machine missing the target walks down', run('ultra', 20, 60) === 'low');
-  ok('and one with headroom walks back up', run('low', 200, 60) === 'ultra');
+  // Four steps up and not three: High comes in without Best graphics first.
+  ok('and one with headroom walks back up', run('low', 200, 80) === 'ultra');
   // A machine *over* the target has headroom by definition, and this used to
   // deny it: the old rule wanted target * 1.35, which vsync makes unreachable.
   ok('a machine just over the target climbs', run('high', 64, 60) === 'ultra');
@@ -13747,6 +13750,402 @@ console.log('\nthe interface on a phone, and on nothing bigger');
     near(map.zoom, 8, 1e-9) && near(after.lat, between.lat, 1e-6) && near(after.lon, between.lon, 1e-6));
   const { TOUCH_ROWS } = await import('../src/ui/help.js');
   ok('and the help card says what the thumbs do', TOUCH_ROWS.length >= 8 && TOUCH_ROWS.every(([name, what]) => name && what));
+}
+
+console.log('\nBest graphics is the first thing Auto lets go of, and the last it takes back');
+{
+  const { AutoQuality } = await import('../src/core/autoQuality.js');
+  const { settings } = await import('../src/core/settings.js');
+  const was = { graphics: settings.get('graphics'), tier: settings.get('autoTier') };
+  const now = () => `${settings.get('autoTier')}${settings.get('bestGraphics') ? '+best' : ''}`;
+  const start = (tier) => {
+    settings.set('graphics', 'low');
+    settings.set('graphics', 'auto');
+    settings.set('fpsTarget', 60);
+    settings.set('autoTier', tier);
+    return new AutoQuality();
+  };
+  /** Every change in so many seconds at a steady rate, with where each one left it. */
+  const run = (auto, fps, seconds) => {
+    const seen = [];
+    for (let t = 0; t < seconds; t += 1 / fps) if (auto.update(1 / fps)) seen.push(now());
+    return seen.join(' ');
+  };
+  const down = run(start('ultra'), 20, 60);
+  ok(`too slow, it goes one step at a time  (${down})`, down === 'high+best high medium low');
+  const up = run(start('low'), 60, 90);
+  ok(`and comes back the same way  (${up})`, up === 'medium high high+best ultra+best');
+  {
+    // Enough for High and not for Best graphics: it stops there and stays put.
+    const auto = start('high');
+    const seen = [];
+    for (let t = 0; t < 900; ) {
+      const dt = 1 / (settings.get('bestGraphics') ? 40 : 58.5);
+      t += dt;
+      if (auto.update(dt)) seen.push(now());
+    }
+    ok(`a machine with room for one and not the other settles on High without it  (${seen.join(' ')})`,
+      seen.every((s) => s.startsWith('high')) && seen.length <= 9 && now() === 'high');
+  }
+  {
+    const auto = start('high');
+    const change = [];
+    for (let t = 0; t < 5; t += 1 / 30) change.push(auto.update(1 / 30));
+    const it = change.find(Boolean);
+    ok('and it says which of the two it was', it?.best === false && it.from === 'high' && it.to === 'high'
+      && /Best graphics off to keep up/.test(readFileSync(new URL('../src/game.js', import.meta.url), 'utf8')));
+  }
+  // Switch it yourself and it is yours.
+  let auto = start('high');
+  settings.set('bestGraphics', false);
+  const climbed = run(auto, 60, 90);
+  ok(`switched off by hand, Auto does not switch it on  (${climbed})`, climbed === 'ultra' && !settings.get('bestGraphics'));
+  auto = start('high');
+  settings.set('bestGraphics', false);
+  settings.set('bestGraphics', true);
+  const kept = run(auto, 20, 60);
+  ok(`switched on by hand, it does not switch it off  (${kept})`, kept === 'medium+best low+best');
+  settings.set('graphics', 'medium');
+  ok('and choosing a level puts it back with the level', !settings.get('bestGraphics') && settings.get('bestByHand') === '');
+  settings.set('graphics', 'high');
+  ok('either way', settings.get('bestGraphics') === true);
+  settings.set('graphics', was.graphics);
+  settings.set('autoTier', was.tier);
+}
+
+console.log('\nsnow lies where it is lying, as deep as it is');
+{
+  const { NO_SNOW_M, SNOW_DEEPEST_M, SNOW_PER_M, placesAround, snowDepthAt, snowStartsAt, worthAskingAround } = await import('../src/geo/snowCover.js');
+  const { climateAt, snowLiesFromM } = await import('../src/geo/climate.js');
+  const { SNOW_DEPTH_GLSL } = await import('../src/world/snow.js');
+  const near = (a, b, by) => Math.abs(a - b) <= by;
+
+  ok('none under the line, and deeper the higher above it',
+    snowDepthAt(800, 900) === 0 && snowDepthAt(1000, 900) > 0 && snowDepthAt(1200, 900) > snowDepthAt(1000, 900));
+  ok('never deeper than a knee', snowDepthAt(4000, 0) === SNOW_DEEPEST_M);
+  ok('none on the sea, or on a beach beside it', snowDepthAt(0, -1000) === 0 && snowDepthAt(0.5, -1000) === 0 && snowDepthAt(3, -1000) > 0.4);
+  ok('and none at all with no line to be above', snowDepthAt(8848, NO_SNOW_M) === 0);
+  ok('the ground shader has the same three numbers in it',
+    SNOW_DEPTH_GLSL.includes(SNOW_PER_M.toFixed(6)) && SNOW_DEPTH_GLSL.includes(SNOW_DEEPEST_M.toFixed(3)) && SNOW_DEPTH_GLSL.includes('smoothstep(0.5, 2.5, height)'));
+
+  // Read off the weather service round one Alpine valley, 31 December 2026.
+  const valley = { elevationM: 1051, depthM: 0.25, tempC: 1 };
+  const around = [[1350, 0.40], [1401, 0.29], [1478, 0.49], [1735, 0.76], [1904, 0.96], [2652, 1.20], [3112, 1.27], [3121, 1.28]]
+    .map(([elevationM, depthM]) => ({ elevationM, depthM }));
+  const line = snowStartsAt({ climateLineM: 832, here: valley });
+  ok(`a reading comes back out as what it was  (from ${Math.round(line)} m)`, near(snowDepthAt(1051, line), 0.25, 0.001));
+  const high = snowStartsAt({ climateLineM: 832, here: { elevationM: 2652, depthM: 1.2 }, around: [valley, ...around] });
+  ok(`from a peak the places below say where it stops  (${Math.round(high)} m)`, near(high, line, 1));
+  const bare = snowStartsAt({ climateLineM: 832, here: { elevationM: 600, depthM: 0, tempC: 3 }, around });
+  ok(`from a bare valley floor the places above say where it starts  (${Math.round(bare)} m)`, bare > 630 && near(snowDepthAt(1350, bare), 0.4, 0.001));
+  ok('no snow anywhere near is no snow here, whatever the season says',
+    snowDepthAt(200, snowStartsAt({ climateLineM: -900, here: { elevationM: 200, depthM: 0, tempC: -6 } })) === 0);
+  ok('and with nobody to ask it is the season', snowStartsAt({ climateLineM: 1234 }) === 1234);
+
+  // The season on its own, against what was really on the ground that day.
+  const newYear = new Date(Date.UTC(2026, 11, 31));
+  const laid = (lat, elevationM) => snowDepthAt(elevationM, snowLiesFromM(climateAt({ lat, elevationM, date: newYear }).seaLevelAvgC));
+  ok('an Alpine valley has some at New Year', laid(46.62, 1051) > 0.1 && laid(46.62, 1051) < 0.4);
+  ok('Chicago, New York and London have none', laid(41.88, 181) === 0 && laid(40.71, 10) === 0 && laid(51.5, 11) === 0);
+  const august = climateAt({ lat: 46.62, elevationM: 1051, date: new Date(Date.UTC(2026, 7, 15)) });
+  ok('and nor has the valley in August', snowDepthAt(1051, snowLiesFromM(august.seaLevelAvgC)) === 0);
+
+  ok('it asks round about only where the answer could show', worthAskingAround({ elevationM: 2652, depthM: 1.2 }, 800)
+    && worthAskingAround({ elevationM: 600, depthM: 0, tempC: 2 }, 800) && !worthAskingAround(valley, 800)
+    && !worthAskingAround({ elevationM: 20, depthM: 0, tempC: 27 }, 800) && !worthAskingAround(null, 800));
+  ok('at places that are on the map, at the date line and by the pole as well',
+    [[0, 179.99], [89.9, 0], [-89.9, -179.99]].every(([lat, lon]) => placesAround(lat, lon).length === 8
+      && placesAround(lat, lon).every((p) => Math.abs(p.lat) <= 90 && p.lon >= -180 && p.lon <= 180)));
+}
+
+console.log('\nand what the weather service says is read as it is written');
+{
+  const { ObservedWeather } = await import('../src/geo/observed.js');
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  let answer = null;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    return answer === null ? Promise.reject(new Error('down')) : { ok: true, json: async () => answer };
+  };
+  const place = (elevation, current) => ({ elevation, current: { temperature_2m: -3, weather_code: 3, cloud_cover: 60, ...current } });
+  try {
+    answer = place(1051, { snow_depth: 0.25, snowfall: 0, precipitation: 0 });
+    let w = new ObservedWeather();
+    let now = await w.fetch(46.62, 8.04, 1041);
+    ok('how deep and how high it was read', now.snow.depthM === 0.25 && now.snow.elevationM === 1051 && now.kind === 'none');
+    ok('it asks for it by name', /[=,]snow_depth[,&]/.test(asked[0]));
+    ok('lying snow is not falling snow', now.precipitation === 0);
+    for (const missing of [null, undefined]) {
+      answer = place(1051, { snow_depth: missing });
+      now = await new ObservedWeather().fetch(46.62, 8.04);
+      ok(`no depth given is not a depth of nought  (${missing})`, now.snow === null);
+    }
+    answer = place(1051, { snow_depth: 0.2, weather_code: 71, snowfall: 0.07, precipitation: 0.1 });
+    now = await new ObservedWeather().fetch(46.62, 8.04);
+    ok('snowing there is snowing here, and enough of it to see', now.kind === 'snow' && now.precipitation >= 0.15);
+
+    // Off a peak, once, and all of them in one go.
+    answer = place(2652, { snow_depth: 1.2 });
+    w = new ObservedWeather();
+    await w.fetch(46.54, 7.98, 2650);
+    const before = asked.length;
+    answer = [place(1051, { snow_depth: 0.25 }), place(1350, { snow_depth: 0.4 }), place(900, { snow_depth: null })];
+    await w.lookAround(832);
+    await w.lookAround(832);
+    ok('round about is one request, once', asked.length === before + 1 && decodeURIComponent(asked.at(-1)).split('latitude=')[1].split('&')[0].split(',').length === 8);
+    ok('and only the places that answered count', w.current.snowAround.length === 2);
+    answer = null;
+    const lost = new ObservedWeather();
+    ok('out of reach is nothing known, and no error', await lost.fetch(46.62, 8.04) === null && lost.failed);
+
+    // A long way up or down the hill is another reading.
+    w.current.at = Date.now() - 90000;
+    ok('up the mountain it asks again', w.fromAnotherHeight(1100) && !w.fromAnotherHeight(2500));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+console.log('\nyou walk in it: prints, then two furrows, and a jump gets you out');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { CLOSES_S, JUMP_CLIMBS, Snow, Trail, holdsOn } = await import('../src/world/snow.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const H = 1.83;
+  const level = () => ({ x: 0, y: 1, z: 0 });
+  /** Somebody on level ground a hundred metres up, in so much snow. */
+  const field = (depth, normal = level) => {
+    const snow = new Snow(createSharedUniforms());
+    const who = { x: 0, y: 100 + depth, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, height: H, onGround: true, clear: false };
+    const avatar = { bodyYaw: 0, walkPhase: 0, legL: { pivot: { rotation: { x: 0, z: 0 } } }, legR: { pivot: { rotation: { x: 0, z: 0 } } } };
+    const depths = [];
+    const go = (seconds, { speed = 0, up = null, dt = 1 / 30, seen = null } = {}) => {
+      for (let t = 0; t < seconds - 1e-6; t += dt) {
+        snow.lay(dt, { on: true, climateLineM: 100 - depth / 0.0007, seen, waiting: false, groundM: 100 });
+        who.vz = -speed;
+        who.z -= speed * dt;
+        avatar.walkPhase += speed * dt * (Math.PI / (0.41 * H));
+        if (up !== null) { who.onGround = false; who.y = 100 + up; who.vy = up > 0 ? 3 : -3; } else { who.onGround = true; who.vy = 0; who.y = 100 + snow.footing(100); }
+        const next = snow.trail.next;
+        snow.walk(dt, who, avatar, 100, normal);
+        if (snow.trail.next !== next) depths.push([snow.trail.marks[next * 4], snow.trail.marks[next * 4 + 3]]);
+      }
+      return snow.you;
+    };
+    return { snow, who, avatar, go, depths };
+  };
+
+  const f = field(0.25);
+  f.go(0.1);
+  ok(`you stand on top of it, and not under it  (${f.snow.footing(100).toFixed(3)} m up)`, f.snow.footing(100) > 0.15 && f.snow.footing(100) < 0.25);
+  f.depths.length = 0;
+  f.go(4, { speed: 1.34 });
+  const prints = f.depths.filter(([, furrow]) => furrow === 0).map(([d]) => d);
+  ok(`walking leaves a print a step, each deeper than the last  (${prints.map((d) => Math.round(d * 1000) / 10).join(', ')} cm)`,
+    prints.length >= 5 && prints.every((d, i) => i === 0 || d > prints[i - 1]));
+  ok('and no furrow yet', !f.snow.you.ploughing && f.depths.every(([, furrow]) => furrow === 0));
+  f.depths.length = 0;
+  f.go(4, { speed: 1.34 });
+  ok('sunk in, each leg leaves a line and there are no more prints', f.snow.you.ploughing && f.depths.length >= 4 && f.depths.at(-1)[1] === 1 && f.depths.at(-2)[1] === 1);
+  const furrows = f.snow.trail;
+  const ends = [furrows.next - 1, furrows.next - 2].map((i) => furrows.ends[i * 4]);
+  ok(`two of them, a stride apart from side to side  (${(Math.abs(ends[0] - ends[1]) * 100).toFixed(0)} cm)`, Math.abs(ends[0] - ends[1]) > 0.18 && Math.abs(ends[0] - ends[1]) < 0.30);
+
+  // Up to your shins: a jump helps, and it takes a few.
+  f.go(6, { speed: 1.34 });
+  const sunk = f.snow.you.sink;
+  f.go(0.5, { up: 1 });
+  f.go(0.1);
+  ok(`from the furrows one jump gets you part of the way  (${sunk.toFixed(2)} to ${f.snow.you.sink.toFixed(2)})`,
+    Math.abs(sunk - JUMP_CLIMBS - f.snow.you.sink) < 0.03 && f.snow.you.sink > 0.3);
+  f.go(0.5, { up: 1 });
+  f.go(0.1);
+  f.go(0.5, { up: 1 });
+  f.go(0.1);
+  ok(`and three get you back on top  (${f.snow.you.sink.toFixed(2)})`, f.snow.you.sink < 0.02 && !f.snow.you.ploughing);
+  const g = field(0.25);
+  g.go(3, { speed: 1.34 });
+  const some = g.snow.you.sink;
+  g.go(0.4, { up: 1 });
+  g.go(0.05);
+  ok(`while you are still making prints one is enough  (${some.toFixed(2)} to ${g.snow.you.sink.toFixed(2)})`, some > 0.15 && g.snow.you.sink < 0.02);
+
+  const s = field(0.25);
+  s.go(0.2);
+  const first = s.snow.you.pressed;
+  s.go(20);
+  ok(`standing still you sink, slowly  (${(first * 100).toFixed(1)} to ${(s.snow.you.pressed * 100).toFixed(1)} cm in 20 s)`,
+    s.snow.you.pressed > first + 0.02 && s.snow.you.pressed < 0.15);
+  const deep = field(0.45);
+  deep.go(3, { speed: 1.34 });
+  ok('in deep snow the first steps are prints too', !deep.snow.you.ploughing && deep.depths.length >= 4 && deep.depths.every(([, furrow]) => furrow === 0));
+  const thin = field(0.05);
+  thin.go(30, { speed: 1.34 });
+  ok('in a dusting they never stop being', !thin.snow.you.ploughing && thin.depths.every(([, furrow]) => furrow === 0) && thin.snow.footing(100) >= 0);
+  const roof = field(0.25);
+  roof.who.clear = true;
+  roof.go(5, { speed: 1.34 });
+  ok('on a roof or in the sea there are none', roof.depths.length === 0 && roof.snow.you.lift === 0);
+
+  // Closing.
+  const t = new Trail(8);
+  t.press(0, 0, 0, -0.2, 0.2, 0.05, 0);
+  const at = [0, 20, 50, 80, CLOSES_S].map((now) => t.depthAt(0, -0.1, now));
+  const same = (a, b) => Math.abs(a - b) < 1e-5;
+  ok(`it fills in behind you  (${at.map((d) => (d * 100).toFixed(1)).join(', ')} cm at 0, 20, 50, 80 and ${CLOSES_S} s)`,
+    same(at[0], 0.2) && at.every((d, i) => i === 0 || d < at[i - 1]) && at.at(-1) === 0);
+  ok('and is done with once the last of it has', t.open(CLOSES_S - 1) && !t.open(CLOSES_S));
+  t.shift(1000, -500);
+  ok('the world being laid out again leaves it where it is', same(t.depthAt(1000, -500.1, 0), 0.2) && t.depthAt(0, -0.1, 0) === 0);
+  for (let i = 0; i < 20; i++) t.press(i, 0, i, 0.2, 0.1, 0.05, 1);
+  ok('there is an end to how many are kept, and the oldest goes', t.next === 5 && t.depthAt(19, 0.1, 1) > 0 && t.depthAt(3, 0.1, 1) === 0);
+  const slow = field(0.2);
+  slow.go(10);
+  const calm = slow.snow.clock;
+  slow.go(10, { seen: { kind: 'snow', snow: null } });
+  ok('while more is coming down it fills in faster', slow.snow.clock - calm > calm * 2);
+
+  // Somebody else.
+  const them = field(0.25);
+  them.go(0.1);
+  const other = { ...them.who, x: 5, clear: false };
+  const lift = them.snow.walkOther('b', 1 / 30, other, them.avatar, 100, level);
+  ok('other people stand in it too, and are forgotten when they go', lift > 0.15 && lift < 0.25 && them.snow.others.size === 1
+    && (them.snow.gone('b'), them.snow.others.size === 0));
+
+  // Slopes, and switching it off.
+  ok('it holds on a slope and not on a cliff', holdsOn(1) === 1 && holdsOn(0.75) > 0.9 && holdsOn(0.4) === 0);
+  f.snow.lay(0.1, { on: false });
+  ok('off, there is none: not to see, to stand on or to have walked in',
+    f.snow.shared.uSnowLine.value > 1e8 && f.snow.footing(3000) === 0 && !f.snow.trail.open(f.snow.clock));
+  const w = field(0.25);
+  w.snow.lay(0.1, { on: true, waiting: true, groundM: 100 });
+  ok('and until the first answer is in nothing is laid', w.snow.shared.uSnowLine.value > 1e8);
+  w.go(0.1);
+  const had = w.snow.line;
+  w.snow.lay(1 / 30, { on: true, climateLineM: had - 300, seen: null, waiting: false, groundM: 100 });
+  ok('a new answer about where you stand is snow settling, and not the ground jumping', w.snow.depthAt(100) - 0.25 < 0.01);
+  w.snow.lay(1 / 30, { on: true, climateLineM: had - 9000, seen: null, waiting: false, groundM: 100 });
+  ok('unless you are somewhere else altogether', w.snow.line === had - 9000);
+
+  // Wired in.
+  const game = src('game.js');
+  ok('the floor under you is worked out with it, before you move', /let movement = this\.input\.movement\(\);\s*this\.laySnow\(dt\);/.test(game)
+    && /ground \+= this\.snowLift;/.test(src('player/controller.js')));
+  ok('and trodden after everybody has been posed', /this\.shadows\.update\([^\n]*\n\s*this\.walkInSnow\(dt\);/.test(game));
+  ok('it stays put when the world is laid out again', /this\.snow\.moved\(\{ x: rebasedX, z: rebasedZ \}\)/.test(game));
+  ok('others are told where you would be without it', /alt: player\.position\.y - \(this\.game\.controller\?\.snowLift \?\? 0\)/.test(src('net/session.js')));
+}
+
+console.log('\nReal snow is a setting, and on');
+{
+  const { DEFAULT_SETTINGS, GRAPHICS_PRESETS, SettingsStore, settings } = await import('../src/core/settings.js');
+  const { LOOK, setLook } = await import('../src/world/bestGraphics.js');
+  const { createSharedUniforms, createSkyMaterial, createTerrainMaterial } = await import('../src/world/shaders.js');
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  ok('by default', DEFAULT_SETTINGS.realSnow === true && settings.get('realSnow') === true);
+  ok('called that where you switch it', /\{ key: 'realSnow', label: 'Real snow', type: 'toggle'/.test(src('ui/settingsPanel.js')));
+  ok('at every level alike', Object.values(GRAPHICS_PRESETS).every((p) => !('realSnow' in p.applies)));
+  ok('the white tint it replaces is gone, and switching that off said nothing about this',
+    !('seasonalSnow' in DEFAULT_SETTINGS) && typeof SettingsStore === 'function'
+    && !/seasonalSnow|0\.45 \* snow/.test(src('world/sky.js') + src('world/shaders.js') + src('game.js')));
+  const shared = createSharedUniforms();
+  const ground = createTerrainMaterial(shared);
+  const sky = createSkyMaterial(shared);
+  setLook({ best: false, snow: false });
+  ok('off, the ground is drawn without a word of it', !('REAL_SNOW' in (ground.defines ?? {})));
+  const sees = [ground.version, sky.version];
+  setLook({ best: false, snow: true });
+  ok('it needs nothing else switched on', LOOK.snow && !LOOK.best && 'REAL_SNOW' in ground.defines);
+  ok('and only the ground is built again for it', ground.version > sees[0] && sky.version === sees[1]);
+  setLook({ best: false, snow: false });
+}
+
+console.log('\nif it is snowing there it is snowing here');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { settings } = await import('../src/core/settings.js');
+  const { setLook } = await import('../src/world/bestGraphics.js');
+  const { Weather } = await import('../src/world/weather.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  const had = settings.get('weather');
+  settings.set('weather', true);
+  const shared = createSharedUniforms();
+  const weather = new Weather(new THREE.Scene(), shared);
+  const camera = new THREE.PerspectiveCamera(65, 1.6, 0.1, 1000);
+  camera.position.set(12, 1042, -7);
+  const fall = (kind, precipitation, seconds = 0.1) => {
+    weather.setState({ kind, precipitation, cloudCover: 0.9, windKph: 14 });
+    for (let t = 0; t < seconds; t += 0.1) {
+      shared.uFogDensity.value = 1 / 26000;
+      weather.update(camera, 0.1, null);
+    }
+    return weather.rain?.mesh;
+  };
+  setLook({ best: false, snow: true });
+  const light = fall('snow', 0.15).geometry.instanceCount;
+  ok('as flakes, whether or not the rest is at its best', weather.rain.mesh.visible && !weather.drops.visible && weather.rain.material.uniforms.uSnow.value === 1);
+  const heavy = fall('snow', 0.8).geometry.instanceCount;
+  ok(`a heavy fall is more of them than a light one  (${light} and ${heavy})`, light > 1000 && heavy > light * 2);
+  fall('snow', 0.8, 20);
+  const veil = 1 / shared.uFogDensity.value;
+  ok(`and the hills go pale behind it, and do not go  (${Math.round(veil)} m)`, veil > 3000 && veil < 6000);
+  fall('none', 0, 20);
+  ok('until it stops', !weather.rain.mesh.visible && 1 / shared.uFogDensity.value > 20000);
+  fall('rain', 0.5);
+  ok('rain is as it was: streaks with Best graphics, dots without', weather.drops.visible && !weather.rain.mesh.visible);
+  setLook({ best: false, snow: false });
+  fall('snow', 0.5);
+  ok('and so is snow with Real snow off', weather.drops.visible && !weather.rain.mesh.visible);
+  settings.set('weather', had);
+}
+
+console.log('\na jump looks like one');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Avatar } = await import('../src/player/avatar.js');
+  const avatar = new Avatar(new THREE.Scene());
+  const position = new THREE.Vector3(0, 10, 0);
+  const player = {
+    position, renderPosition: position, velocity: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, height: 1.83, scale: 1, radius: 0.35,
+    mode: 'walk', onGround: true, swimming: false, dead: false, horizontalSpeed: 0,
+  };
+  const legs = () => [avatar.legL, avatar.legR].map((l) => l.pivot.rotation.x);
+  const dt = 1 / 60;
+  const camera = new THREE.PerspectiveCamera();
+  const settle = (n) => { for (let i = 0; i < n; i++) avatar.update(player, dt, camera); };
+  settle(60);
+  const standing = legs();
+  const hips = avatar.root.position.y - player.position.y;
+  Object.assign(player, { mode: 'fall', onGround: false });
+  let apart = 0;
+  let arms = 0;
+  let vy = 8.4;
+  for (let i = 0; i < 33; i++) {
+    player.velocity.y = vy;
+    player.position.y += vy * dt;
+    vy -= 30 * dt;
+    avatar.update(player, dt, camera);
+    if (vy > 0) apart = Math.max(apart, Math.abs(legs()[0] - legs()[1]));
+    else arms = Math.max(arms, Math.abs(avatar.armL.pivot.rotation.z));
+  }
+  ok(`going up, one leg leads  (${apart.toFixed(2)} apart)`, apart > 0.25 && Math.abs(standing[0] - standing[1]) < 0.05);
+  ok(`coming down, the arms are out  (${arms.toFixed(2)})`, arms > 0.3);
+  Object.assign(player, { mode: 'walk', onGround: true });
+  player.velocity.y = 0;
+  settle(4);
+  const dip = hips - (avatar.root.position.y - player.position.y);
+  ok(`landing, the legs take it  (${(dip * 100).toFixed(1)} cm)`, dip > 0.005 && dip < 0.08);
+  settle(90);
+  ok('and a second later nothing of it is left', legs().every((x, i) => Math.abs(x - standing[i]) < 0.02)
+    && Math.abs(avatar.root.position.y - player.position.y - hips) < 0.002);
+  // A kerb is not a cliff.
+  Object.assign(player, { mode: 'fall', onGround: false });
+  player.velocity.y = -0.8;
+  settle(5);
+  ok('a step down off a kerb is not a jump', Math.abs(legs()[0] - legs()[1]) < 0.05);
 }
 
 console.log('\nevery module still parses');

@@ -11,7 +11,10 @@ import { settings } from './settings.js';
  * nothing was ever going to correct it.
  *
  * This corrects it, by watching the frame clock, which is the only thing that
- * knows. Two rules keep it from being worse than doing nothing:
+ * knows. The first thing to go is Best graphics, because that is a finer drawing
+ * of the same world, and a level lower is less of the world: so High is two
+ * steps, without it and with it. Two rules keep it from being worse than doing
+ * nothing:
  *
  *  - It moves one tier at a time and then waits. A dial that drops two tiers on
  *    one bad second, in a game that streams its scenery, will drop them during
@@ -76,6 +79,8 @@ const BURNT_FACTOR = 3;
 const MOST_FALLS = 3;
 /** Windows a tier has to be held for its falls to be forgotten: two minutes. */
 const HELD_WINDOWS = 30;
+/** The step between High and Ultra: High with Best graphics on. */
+const BEST = 'best';
 
 export class AutoQuality {
   constructor() {
@@ -108,7 +113,8 @@ export class AutoQuality {
 
   /**
    * @param {number} dt seconds of wall clock this frame took
-   * @returns {null | { from: string, to: string, fps: number }}
+   * @returns {null | { from: string, to: string, fps: number, best?: boolean }} `best` when what
+   *   changed is Best graphics and not the level
    */
   update(dt) {
     if (!this.engaged || !Number.isFinite(dt) || dt <= 0) return null;
@@ -131,24 +137,33 @@ export class AutoQuality {
     const current = settings.get('autoTier');
     const index = TIERS.indexOf(current);
     if (index < 0) return null;
+    // Unless you have switched Best graphics yourself: then it stays as you have
+    // it, and there are only the levels to go up and down.
+    const steps = current === 'high' && !settings.get('bestByHand');
+    const best = settings.get('bestGraphics');
+    const step = steps && best ? BEST : current;
 
     let next = index;
+    let nextBest = best;
     this.held++;
     if (fps < target * DROP_BELOW) {
-      next = Math.max(0, index - 1);
-      if (next !== index) {
-        this.burnt = current;
-        this.falls[current] = (this.falls[current] ?? 0) + 1;
+      if (step === BEST) nextBest = false;
+      else next = Math.max(0, index - 1);
+      if (next !== index || nextBest !== best) {
+        this.burnt = step;
+        this.falls[step] = (this.falls[step] ?? 0) + 1;
       }
       this.good = 0;
     } else if (fps >= target * RAISE_AT) {
       this.good++;
       const up = Math.min(TIERS.length - 1, index + 1);
-      if (this.good >= this.needed(TIERS[up])) {
-        next = up;
+      const to = steps && !best ? BEST : TIERS[up];
+      if (this.good >= this.needed(to)) {
+        if (to === BEST) nextBest = true;
+        else next = up;
         // Earned its way back in; the mark has done its job. Leaving it set
         // would go on charging for a tier this machine has just held.
-        if (TIERS[up] === this.burnt) this.burnt = null;
+        if (to === this.burnt) this.burnt = null;
       }
     } else {
       // Between the two: keeping up well enough to stay, not well enough to
@@ -157,16 +172,26 @@ export class AutoQuality {
       // half its evidence.
       this.good = 0;
     }
-    if (next === index) {
-      if (this.held >= HELD_WINDOWS) this.falls[current] = 0;
+    if (next === index && nextBest === best) {
+      if (this.held >= HELD_WINDOWS) {
+        this.falls[step] = 0;
+        this.falls[current] = 0;
+      }
       return null;
     }
 
-    settings.set('autoTier', TIERS[next]);
+    this.lastChange = { from: current, to: TIERS[next], fps: Math.round(fps) };
+    if (next === index) {
+      settings.autoBest(nextBest);
+      this.lastChange.best = nextBest;
+    } else {
+      settings.set('autoTier', TIERS[next]);
+      // Up into High is into High without it. That has to hold first.
+      if (next > index && TIERS[next] === 'high') settings.autoBest(false);
+    }
     this.cooldown = COOLDOWN_S;
     this.good = 0;
     this.held = 0;
-    this.lastChange = { from: current, to: TIERS[next], fps: Math.round(fps) };
     return this.lastChange;
   }
 }

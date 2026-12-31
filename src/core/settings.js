@@ -136,10 +136,17 @@ export const DEFAULT_SETTINGS = {
    *
    * It goes with the level. High and Ultra switch it on and Low and Medium
    * switch it off, each as it is chosen or as Auto arrives at it, and after that
-   * it is yours to change at any of them. Off is the picture as it was before
-   * any of it, at what that cost. See world/bestGraphics.js.
+   * it is yours to change at any of them. On Auto it is also the first thing to
+   * go on a machine that cannot keep up, before any of the level does. Off is
+   * the picture as it was before any of it, at what that cost. See
+   * world/bestGraphics.js.
    */
   bestGraphics: true,
+  /**
+   * 'on' or 'off' once you have switched it yourself, and nothing again when you
+   * choose a level. While it says something Auto leaves Best graphics alone.
+   */
+  bestByHand: '',
   renderDistanceKm: 24,
   /**
    * How far to keep drawing ground you have already flown over, in km.
@@ -663,6 +670,8 @@ export class SettingsStore extends Emitter {
     this.stored.add(key);
     if (this.values[key] === value) return;
     this.values[key] = value;
+    if (key === 'bestGraphics') this.values.bestByHand = value ? 'on' : 'off';
+    else if (key === 'graphics') this.values.bestByHand = '';
     this.persist();
     this.emit('change', { key, value });
     // Choosing a preset chooses everything the preset covers. Otherwise "Low"
@@ -689,10 +698,20 @@ export class SettingsStore extends Emitter {
     if (!preset || !preset.applies) return;
     for (const [key, value] of Object.entries(preset.applies)) {
       if (!(key in DEFAULT_SETTINGS) || this.values[key] === value) continue;
+      // Auto arriving at a level does not undo what you switched yourself.
+      if (key === 'bestGraphics' && this.values.bestByHand) continue;
       this.values[key] = value;
       this.emit('change', { key, value });
     }
     this.persist();
+  }
+
+  /** Auto switching Best graphics off or back on, which is not you doing it. */
+  autoBest(on) {
+    if (this.values.bestByHand || this.values.bestGraphics === on) return;
+    this.values.bestGraphics = on;
+    this.persist();
+    this.emit('change', { key: 'bestGraphics', value: on });
   }
 
   patch(partial) {
