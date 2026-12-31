@@ -218,12 +218,23 @@ ${LUMPS_GLSL}
     foot.top = normalize(n + vec3(-up.x, 0.0, -up.y) * n.y);
     // Down there it sees less of the sky, and the sun only over the edge.
     foot.hollow = 1.0 - 0.55 * foot.down / (foot.down + 0.10);
+    // Eight looks at what stands in its way, each as wide as the stride to it, and
+    // from two sizes of the picture where that is in between. Read as a picture is
+    // read, the corners between its texels were a row of teeth down the wall.
     float flatSun = max(length(uSunDir.xz), 1e-3);
     float buried = 0.0;
-    for (int i = 1; i <= 8; i++) {
-      float s = 0.009 * float(i * i) + 0.012;
-      vec2 is = trodden(foot.at + uSunDir.xz / flatSun * s, log2(max(0.018 * float(i) / texel, 1.0)));
-      buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(is));
+    vec2 near = vec2(0.0);
+    for (int i = 2; i < 18; i++) {
+      bool finer = i % 2 == 0;
+      float far = float(i / 2);
+      float s = 0.009 * far * far + 0.012;
+      float wide = log2(max(0.018 * far / texel, 1.0));
+      float coarse = smoothstep(0.5, 1.0, fract(wide));
+      if (finer || coarse > 0.0) {
+        vec2 is = troddenSmooth(foot.at + uSunDir.xz / flatSun * s, floor(wide) + (finer ? 0.0 : 1.0));
+        near = finer ? is : mix(near, is, coarse);
+      }
+      if (!finer) buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(near));
     }
     // Light finds its way through the top of a wall of it.
     foot.sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * foot.down, buried);
@@ -316,10 +327,12 @@ ${SLUMP_GLSL}
     float h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
     float old = clamp(vMark.z, 0.0, 1.0);
     bool boot = vMark.w < 0.5;
-    // Snow does not tear in a straight line. Crumbs, where the picture is fine enough to hold them.
-    vec2 on = p + uAt.xy - uPin;
+    // Snow does not tear in a straight line. Crumbs, where the picture is fine
+    // enough to hold them, and not in rows with the compass: walking due north
+    // they were teeth, as even as a saw's.
+    vec2 on = mat2(0.82, 0.57, -0.57, 0.82) * (p + uAt.xy - uPin);
     float fine = 1.0 - smoothstep(0.018, 0.045, texel);
-    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * (boot ? 14.0 : 2.7)).x + 0.3 * lumps(on * (boot ? 37.0 : 9.0)).x, fine) : 0.5;
+    float crumbs = fine > 0.0 ? mix(0.5, boot ? 0.7 * lumps(on * 14.0).x + 0.3 * lumps(on * 37.0).x : 0.86 * lumps(on * 2.3).x + 0.14 * lumps(on * 7.1).x, fine) : 0.5;
     // A boot is narrower at the heel and at the waist. A leg is as wide as a leg.
     float waist = 1.0 - smoothstep(0.0, 0.26, abs(h - 0.36));
     float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
@@ -329,11 +342,12 @@ ${SLUMP_GLSL}
     // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
     deep *= boot
       ? 1.0 - (1.0 - old) * (0.16 * waist + fine * min(0.10, 0.004 / max(vMark.x, 1e-3)) * (1.0 + sin((dot(p - a, ab) / max(length(ab), 1e-3)) * 230.0)))
-      : 1.0 - 0.22 * crumbs;
+      : 0.86 - 0.16 * crumbs;
     float down = deep * (1.0 - smoothstep(-soft, soft * 0.6, d));
-    // What was in the way has gone somewhere: up, on either side, in lumps.
+    // What was in the way has gone somewhere: up, on either side, in lumps. Low
+    // ones, or the shadow of it down the wall has teeth.
     float off = (d - 0.020 - 0.8 * soft) / (0.034 + 0.55 * soft);
-    float up = min(0.16 * vMark.x, 0.022) * (0.35 + 1.3 * crumbs) * exp(-off * off) * (1.0 - old) * (1.0 - old);
+    float up = min(0.16 * vMark.x, 0.022) * (0.7 + 0.6 * crumbs) * exp(-off * off) * (1.0 - old) * (1.0 - old);
     gl_FragColor = vec4(down, up, 0.0, 1.0);
   }
 `;
@@ -554,6 +568,7 @@ export class Snow {
     if (!this.on) {
       this.you.pressed = 0;
       this.you.lift = 0;
+      avatar.wading = 0;
       return;
     }
     this.tread(this.you, you, avatar, groundM, normalAt, dt);
@@ -561,7 +576,10 @@ export class Snow {
 
   /** The same for somebody else. Returns how far above the bare ground to draw them. */
   walkOther(id, dt, who, avatar, groundM, normalAt) {
-    if (!this.on) return 0;
+    if (!this.on) {
+      avatar.wading = 0;
+      return 0;
+    }
     let w = this.others.get(id);
     if (!w) this.others.set(id, (w = new Walker()));
     this.tread(w, who, avatar, groundM, normalAt, dt);
@@ -574,6 +592,7 @@ export class Snow {
   }
 
   tread(w, who, avatar, groundM, normalAt, dt) {
+    avatar.wading = damp(avatar.wading ?? 0, w.ploughing ? 1 : 0, 5, dt);
     const laid = who.clear ? 0 : this.depthAt(groundM);
     const away = Math.hypot(who.x - w.x, who.z - w.z);
     // A first frame, or a teleport: nothing joins the two.

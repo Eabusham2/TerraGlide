@@ -13295,7 +13295,7 @@ console.log('\nplayers throw shadows on whatever is under them');
     shared.uCasterA.value.length === MAX_PLAYER_SHADOWS && shared.uCasterB.value.length === MAX_PLAYER_SHADOWS
     && new RegExp(`uniform vec4 uCasterA\\[${MAX_PLAYER_SHADOWS}\\]`).test(PLAYER_SHADOW_GLSL));
   const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
-  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#ifdef BEST_GRAPHICS\s[^#]*#endif\s*lit \*= unshaded;/.test(shaders)
+  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#ifdef BEST_GRAPHICS\s[\s\S]{0,2500}?\n {4}#endif\n\n {4}lit \*= unshaded;/.test(shaders)
     && /uCasterCount: shared\.uCasterCount/.test(shaders));
   const built = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\nvec3 outgoingLight = vec3(1.0);\n#include <opaque_fragment>\n}' };
   receivePlayerShadows(built, shared);
@@ -13563,6 +13563,10 @@ console.log('\nthe sky is worked out, not painted');
   const steps = [50, 40, 30, 20, 10, 5, 1].map((alt) => total(groundLight(alt, at(alt).sunlight, at(alt).colour(0.5, 0))) / 3);
   ok(`and it goes down gently, not a hundredfold  (${steps.map((v) => v.toFixed(2)).join(' ')})`,
     steps.every((v) => v > 0.55 && v < 1.1));
+  const lit = (alt, covered) => groundLight(alt, at(alt).sunlight, at(alt).colour(0.5, 0), covered);
+  const grey = [60, 20, 6, 2].map((alt) => lit(alt, 1));
+  ok(`under a covered sky it is one grey light, with next to no sun in it, and less of it of an evening  (${grey.map((l) => l.shade[1].toFixed(2)).join(' ')})`,
+    grey.every((l, i) => near(l.shade[0], l.shade[2], 1e-9) && Math.max(...l.sun) < 0.06 && (i === 0 || l.shade[1] < grey[i - 1].shade[1])) && grey[3].shade[1] > 0.3);
 
   // Snow, level or facing the sun, worked out the way the ground's shader does. At
   // 255 there is nothing left to draw a footprint with.

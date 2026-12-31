@@ -299,6 +299,10 @@ export class Sky {
     this.ambientLight.color.copy(this.current.horizon);
     this.ambientLight.groundColor.copy(this.current.ambient);
     this.ambientLight.intensity = clamp(0.75 + Math.max(0, this.solar.altitude) * 0.7, 0.65, 1.5);
+    // Under a sky that is covered people are lit by all of it, and not from one side.
+    const covered = this.covered() * smoothstep(-6, 2, alt);
+    this.sunLight.intensity *= 1 - 0.9 * covered;
+    this.ambientLight.intensity *= 1 + 0.9 * covered;
 
     const shared = this.shared;
     shared.uSunDir.value.copy(sunDir);
@@ -338,6 +342,11 @@ export class Sky {
       landFraction: this.landFraction ?? 0.6,
     });
     this.climate.snowFromM = snowLiesFromM(this.climate.seaLevelAvgC);
+  }
+
+  /** How far the sky over you is covered from side to side by the clouds that are drawn, nought to one. */
+  covered() {
+    return LOOK.clouds ? Math.max(0, this.shared.uCloudLayer.value.w - 1) : 0;
   }
 
   /**
@@ -403,7 +412,7 @@ export class Sky {
     shared.uSunLight.value.setRGB(...air.sunlight);
     shared.uSunPower.value = air.power;
     // What a low sun does to the land under it. See LAND_LIGHT_GLSL.
-    const land = groundLight(altDeg, air.sunlight, this.airRound);
+    const land = groundLight(altDeg, air.sunlight, this.airRound, this.covered());
     shared.uLowSun.value = land.low;
     shared.uDaySun.value.setRGB(...land.sun);
     shared.uDayShade.value.setRGB(...land.shade);

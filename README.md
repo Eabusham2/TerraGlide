@@ -753,13 +753,13 @@ picking one by hand takes it from there.
 
 **Best graphics**, in **Settings → Graphics**, is the most realistic picture of
 Earth the game can draw: a sky and haze worked out from the air itself, golden
-light and mountain shadows while the sun is low, clouds with a shape to them
-that you can fly between and over, water that moves, mirrors the sky and
-glitters, and people and cities lit by the same light as the ground. High and
-Ultra switch it on and Low and Medium switch it off, and you can change it at
-any of them. Off, everything is drawn as it was before there was such a thing,
-for what it cost then. The other worlds have their own skies and are not
-touched by it.
+light and mountain shadows while the sun is low and an even grey under a covered
+sky, clouds with a shape to them that you can fly between and over, water that
+moves, mirrors the sky and glitters, and people and cities lit by the same light
+as the ground. High and Ultra switch it on and Low and Medium switch it off, and
+you can change it at any of them. Off, everything is drawn as it was before
+there was such a thing, for what it cost then. The other worlds have their own
+skies and are not touched by it.
 
 **Escape pauses.** Any menu stops the world — movement, timers and the burn on
 a firework all freeze — while the frame is still drawn and tiles keep arriving,
