@@ -823,6 +823,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // dusted and no more; a lake stays a lake; and a cliff keeps none.
     vec3 white = vec3(0.0);
     float snowy = 0.0;
+    float turned = 0.0;
     float laid = snowDepth(vHeight - 60.0 * vNormalW.z * sign(uLatitude));
     if (laid > 0.0) {
       vec3 ray = vWorld - cameraPosition;
@@ -897,6 +898,12 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       #endif
       float sunny = max(dot(top, uSunDir), 0.0) * sunIn;
       float toSun = clamp((sunny * 0.62 + 0.38 * hollow) / (0.62 * due + 0.38), 0.25, 1.3);
+      #ifdef BEST_GRAPHICS
+      // How much of the sun that is on this slope misses this bit of it: the wall
+      // of a print, or, with the snow round about to light it, half as much the
+      // far side of a ripple.
+      turned = smoothstep(0.0, 1.0, 1.0 - sunny / max(due, 0.05)) * mix(0.45, 1.0, smoothstep(0.0, 0.03, down)) * smoothstep(0.0, 0.05, uSunDir.y);
+      #endif
       vec3 snowfield = mix(vec3(0.58, 0.68, 0.83), vec3(0.93, 0.94, 0.95), smoothstep(0.40, 1.0, toSun))
         * (0.80 + 0.20 * (0.5 + 0.5 * top.y)) * mix(1.0, toSun, 0.45);
       // Lanes, hedges and the edges of fields still show in it, as light and
@@ -952,10 +959,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     lit *= unshaded;
     #ifdef REAL_SNOW
     if (snowy > 0.0) {
-      // Under a cloud, or behind somebody, snow has only the sky to light it, and
-      // white shows what colour that is. With the sun's own left in it, it was sand.
+      // Under a cloud, behind somebody or turned away, snow has only the sky to
+      // light it, and white shows what colour that is. With the sun's own left in
+      // it, it was sand.
       float under = 1.0 - sunPastCloud(shade);
-      float behind = min((1.0 - unshaded) * 2.2, 1.0);
+      float behind = max(min((1.0 - unshaded) * 2.2, 1.0), turned);
       vec3 skylit = vec3(1.0) + under * vec3(-0.035, 0.0, 0.05) + behind * vec3(-0.10, 0.0, 0.12);
       lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * skylit, snowy * max(under, behind));
     }
