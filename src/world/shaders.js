@@ -822,6 +822,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // pasture or a scree goes white; a wood is dark from above all winter,
     // dusted and no more; a lake stays a lake; and a cliff keeps none.
     vec3 white = vec3(0.0);
+    float snowy = 0.0;
     float laid = snowDepth(vHeight - 60.0 * vNormalW.z * sign(uLatitude));
     if (laid > 0.0) {
       vec3 ray = vWorld - cameraPosition;
@@ -849,31 +850,37 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       #endif
       #endif
       // What the wind does to the top of it: low ripples across, and lumps the
-      // size of a thumb. Near enough to see them, and nowhere else.
+      // size of a thumb. Near enough to see them, and nowhere else. Nor in a
+      // print: down a wall they were ribs.
       if (away < 45.0) {
         vec2 on = at - uSnowPin;
         vec3 ripple = lumps(vec2(on.x * 1.1 + on.y * 0.7, on.y * 3.0 - on.x * 1.9));
         vec2 slope = vec2(ripple.y * 1.1 - ripple.z * 1.9, ripple.y * 0.7 + ripple.z * 3.0) * 0.016 * (1.0 - smoothstep(15.0, 45.0, away));
         if (away < 13.0) slope += lumps(on * 15.0).yz * 0.0525 * (1.0 - smoothstep(4.0, 13.0, away));
-        top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down));
+        top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down) * (1.0 - smoothstep(0.0, 0.03, down)));
       }
       float left = max(laid - down, 0.0);
       // What is under it, off the photograph: at this spot, and for some fourteen
       // metres round. The second is what tells a field from a wood. Both have
       // dark spots in them and light ones, and spot by spot a wood came out as
-      // white specks on grey.
+      // white specks on grey. A square knows nothing of the one beside it, so
+      // towards its edge it looks less far round, and at the edge only at the
+      // spot: what the two make of one place is the same, and no line shows.
       float photo = mix(0.2, texelLuma, uHasTexture);
       float texel = uTileSpan / (uUvScale * float(textureSize(uMap, 0).x));
-      float about = mix(0.2, dot(textureLod(uMap, uv, clamp(log2(14.0 / texel), 0.0, 5.0)).rgb, vec3(0.299, 0.587, 0.114)), uHasTexture);
+      float inside = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)) * uTileSpan;
+      float roundAbout = clamp(2.0 * inside, texel, max(14.0, texel));
+      float about = mix(0.2, dot(textureLod(uMap, uv, min(log2(roundAbout / texel), 5.0)).rgb, vec3(0.299, 0.587, 0.114)), uHasTexture);
       float field = smoothstep(0.055, 0.13, about);
       // Water has next to no red in it, and lies flat.
       float dry = mix(1.0, max(smoothstep(0.28, 0.55, albedo.r / max(albedo.b, 1e-4)), 1.0 - smoothstep(0.97, 0.995, vNormalW.y)), uHasTexture);
       // That is how it looks from a way off. Close to, what the picture has there
       // is a road, a car or the floor of a wood, and deep snow is on all of them.
       float close = (1.0 - smoothstep(25.0, 120.0, away)) * mix(0.55, 1.0, smoothstep(0.03, 0.15, laid));
-      // A field is white but for what stands in it; a wood is dusted, and its
-      // crowns more than the gaps between them.
-      float lies = mix(0.45 * photo / (photo + 0.03), 0.97 * (1.0 - exp(-photo / 0.035)), field);
+      // A field is white but for what stands in it; a wood is dusted, its
+      // crowns far more than the gaps between them, and is still a dark thing.
+      float dusted = photo / (photo + 0.05);
+      float lies = mix(0.5 * dusted * dusted, 0.97 * (1.0 - exp(-photo / 0.035)), field);
       lies = mix(lies, 0.96, close) * max(dry, close);
       // Thin, it is see-through. Where the picture has snow in it already, as
       // white as this and not a pale roof, it knows better.
@@ -897,15 +904,15 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       snowfield *= clamp(1.0 + mix(0.35, 0.16, close) * field * (photo / max(about, 0.01) - 1.0), 0.65, 1.06);
       // In full daylight a camera is set so that snow is not quite white. At
       // white there is nothing left to draw a footprint with. With the sun low
-      // Best graphics takes this much off the light itself.
+      // Best graphics takes some of this off the light itself.
       #ifdef BEST_GRAPHICS
-      snowfield *= mix(0.83, 1.0, smoothstep(0.0, 0.4, uLowSun));
+      snowfield *= mix(0.83, 0.85, smoothstep(0.0, 0.4, uLowSun));
       #else
       snowfield *= 0.83;
       #endif
       // The night light is set for woods and fields. Snow is still the brightest
       // thing in it, and it is still night.
-      snowfield *= 1.0 - 0.68 * uNight;
+      snowfield *= 1.0 - 0.86 * uNight;
       // And what stands out of it is not in the leaf it was photographed in, nor
       // is the grass on a slope too steep to keep any.
       float leaf = smoothstep(0.0, 0.18, (albedo.g - max(albedo.r, albedo.b)) / (albedo.g + 1e-3));
@@ -913,6 +920,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         mix(0.35, 0.8, leaf * smoothstep(0.03, 0.12, photo)) * smoothstep(0.0, 0.12, laid) * (1.0 - snowed));
       lit = mix(lit * mix(1.0, hollow, min(1.0, down * 20.0)), min(snowfield, vec3(1.0)) * shade, lies);
       white = snowfield * lies;
+      snowy = lies;
     }
     #endif
 
@@ -921,19 +929,37 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // in the photograph: its colour, which way the ground faces it, and the hills
     // between the two.
     float open = hillSun(vWorld, 1.0);
-    lit = inThisLight(lit, facingTheSun(n), open);
+    float facing = facingTheSun(n);
+    lit = inThisLight(lit, facing, open);
     #ifdef REAL_SNOW
     // Snow lies among snow, and every slope of it lights the ones across from
-    // it: the side away from the sun is blue, and never dark.
-    if (uLowSun >= 0.004) lit = min(lit + white * uDayShade * 0.25, vec3(1.0));
+    // it: the side away from the sun is blue, and never dark. The less light it
+    // has of its own, the more that is.
+    float has = dot(uDayShade + uDaySun * (facing * open), vec3(0.2126, 0.7152, 0.0722));
+    lit += white * uDayShade * (0.7 * max(1.0 - has, 0.0));
     #endif
     lit = byNight(lit, uNight);
     #else
     lit = mix(lit, lit * vec3(0.46, 0.52, 0.7), uNight);
     #endif
 
-    // Anyone standing or flying between this patch and the sun.
-    lit *= playerShadow(vWorld, uSunDir);
+    // Anyone standing or flying between this patch and the sun. Where a hill or a
+    // cloud is there already, what is left of it is what they keep off of the sky.
+    float unshaded = playerShadow(vWorld, uSunDir);
+    #ifdef BEST_GRAPHICS
+    unshaded = 1.0 - (1.0 - unshaded) * mix(0.3, 1.0, open * sunPastCloud(shade));
+    #endif
+    lit *= unshaded;
+    #ifdef REAL_SNOW
+    if (snowy > 0.0) {
+      // Under a cloud, or behind somebody, snow has only the sky to light it, and
+      // white shows what colour that is. With the sun's own left in it, it was sand.
+      float under = 1.0 - sunPastCloud(shade);
+      float behind = min((1.0 - unshaded) * 2.2, 1.0);
+      vec3 skylit = vec3(1.0) + under * vec3(-0.035, 0.0, 0.05) + behind * vec3(-0.10, 0.0, 0.12);
+      lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * skylit, snowy * max(under, behind));
+    }
+    #endif
 
     // Water.
     //

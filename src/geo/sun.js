@@ -58,15 +58,30 @@ export function localSolarDate(utc, lon) {
 }
 
 /**
- * Build the UTC instant that the sky should be rendered for.
- * `mode` is one of 'live' | 'noon' | 'golden' | 'night' | 'custom'.
+ * The hour by the sun, of an afternoon, when it stands this many degrees high.
+ *
+ * Golden hour was twelve minutes past six all year round, and in the Alps at New
+ * Year that is an hour and a half after dark. Where the sun does not get this high
+ * today noon is as near as it comes, and where it does not get this low, midnight.
  */
-export function skyDate(mode, customHour, lon, now = new Date()) {
+export function afternoonHour(upDeg, lat, now = new Date()) {
+  const phi = lat * DEG;
+  const { declination } = solarPosition(now, lat, 0);
+  const cosH = (Math.sin(upDeg * DEG) - Math.sin(phi) * Math.sin(declination))
+    / Math.max(1e-6, Math.cos(phi) * Math.cos(declination));
+  return 12 + (Math.acos(Math.min(1, Math.max(-1, cosH))) * RAD) / 15;
+}
+
+/**
+ * Build the UTC instant that the sky should be rendered for.
+ * `mode` is one of 'live' | 'day' | 'golden' | 'night' | 'custom'.
+ */
+export function skyDate(mode, customHour, lat, lon, now = new Date()) {
   if (mode === 'live') return now;
   // 'day' is mid-morning: high enough to light the ground properly, low enough
   // that terrain still has relief instead of looking flat at true noon.
   const hour =
-    mode === 'day' ? 10.5 : mode === 'golden' ? 18.2 : mode === 'night' ? 0.5 : customHour;
+    mode === 'day' ? 10.5 : mode === 'golden' ? afternoonHour(8, lat, now) : mode === 'night' ? 0.5 : customHour;
   // Convert a desired *local solar* hour back to UTC at this longitude.
   const utcHour = hour - lon / 15;
   const d = new Date(now.getTime());

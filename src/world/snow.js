@@ -112,17 +112,20 @@ ${LUMPS_GLSL}
     vec2 p = xz - uTrailAt.xy;
     return 0.5 + 0.5 * p / (length(p) + uTrailAt.z);
   }
-  /** x: how far down the snow is pressed here, metres. y: how far up it has been pushed. */
-  vec2 trodden(vec2 xz) {
-    return textureLod(uTrail, trailSpot(xz), 0.0).xy;
+  /**
+   * x: how far down the snow is pressed here, metres. y: how far up it has been
+   * pushed. Evened out over 2 to the power of \`level\` texels.
+   */
+  vec2 trodden(vec2 xz, float level) {
+    return textureLod(uTrail, trailSpot(xz), level).xy;
   }
   /**
    * The same, without the corners a picture has between its texels: a cubic
    * through the sixteen round about, in four taps. A straight wall across a
    * square grid is a staircase otherwise, and by a low sun every stair shows.
    */
-  vec2 troddenSmooth(vec2 xz) {
-    vec2 size = vec2(textureSize(uTrail, 0));
+  vec2 troddenSmooth(vec2 xz, float level) {
+    vec2 size = vec2(textureSize(uTrail, int(level)));
     vec2 st = trailSpot(xz) * size - 0.5;
     vec2 i = floor(st);
     vec2 f = st - i;
@@ -132,8 +135,8 @@ ${LUMPS_GLSL}
     vec2 g0 = g * g * g / 6.0 + w1;
     vec2 g1 = 1.0 - g0;
     vec4 at = vec4(i - 0.5 + w1 / g0, i + 1.5 + w3 / g1) / size.xyxy;
-    return g0.y * (g0.x * textureLod(uTrail, at.xy, 0.0).xy + g1.x * textureLod(uTrail, at.zy, 0.0).xy)
-      + g1.y * (g0.x * textureLod(uTrail, at.xw, 0.0).xy + g1.x * textureLod(uTrail, at.zw, 0.0).xy);
+    return g0.y * (g0.x * textureLod(uTrail, at.xy, level).xy + g1.x * textureLod(uTrail, at.zy, level).xy)
+      + g1.y * (g0.x * textureLod(uTrail, at.xw, level).xy + g1.x * textureLod(uTrail, at.zw, level).xy);
   }
   /** How far across a texel is here, metres. */
   float trailTexel(vec2 xz) {
@@ -148,7 +151,7 @@ ${LUMPS_GLSL}
   bool troddenNear(vec2 xz) {
     float r = length(xz - uTrailAt.xy);
     float texel = 2.0 * (r + uTrailAt.z) / float(textureSize(uTrail, 0).x);
-    vec2 t = textureLod(uTrail, trailSpot(xz), clamp(log2(0.15 / texel), 1.0, 8.0)).xy;
+    vec2 t = textureLod(uTrail, trailSpot(xz), floor(clamp(log2(0.15 / texel), 1.0, 8.0) + 0.5)).xy;
     return t.x + t.y > 5e-5;
   }
 
@@ -179,22 +182,31 @@ ${LUMPS_GLSL}
     ray /= max(away, 1e-3);
     float fall = max(-dot(n, ray) / max(n.y, 0.2), 0.03);
     float reach = min(all / fall, 5.0);
-    float stride = reach / clamp(reach * length(ray.xz) / 0.035, 8.0, 64.0);
+    // Short strides to begin with and longer ones the further on it is: with your
+    // eyes low it is the thin top of a wall that you see first, and at even strides
+    // it was stepped over at every other line of the screen. Each look is as wide
+    // as the stride to it, so that nothing falls between two of them.
+    float along = max(length(ray.xz), 1e-3);
+    float texel = trailTexel(from.xz);
+    float stride = 0.0;
+    float level = 0.0;
     float t = 0.0;
-    for (int i = 0; i < 64; i++) {
-      if (t > reach || t * fall >= min(trodden(from.xz + ray.xz * t).x, all)) break;
+    for (int i = 0; i < 56; i++) {
+      if (t > reach || t * fall >= min(trodden(from.xz + ray.xz * t, level).x, all)) break;
+      stride = min(max(0.012, 0.7 * texel) / along + 0.07 * t, 0.25 * reach);
+      level = log2(max(stride * along / texel, 1.0));
       t += stride;
     }
     // Five looks to find where between the last two strides, if there were any,
     // and four round about for the way it slopes.
     float over = max(t - stride, 0.0);
-    float e = max(0.8 * trailTexel(from.xz + ray.xz * t), max(0.010, away * 0.0012));
+    float e = max(0.8 * texel * exp2(level), max(0.010, away * 0.0012));
     vec2 up = vec2(0.0);
     for (int i = t > 0.0 ? 0 : 5; i < 9; i++) {
       bool finding = i < 5;
       float mid = finding ? 0.5 * (over + t) : t;
       vec2 aside = finding ? vec2(0.0) : (i < 7 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (i == 5 || i == 7 ? 1.0 : -1.0);
-      vec2 is = troddenSmooth(from.xz + ray.xz * mid + aside * e);
+      vec2 is = troddenSmooth(from.xz + ray.xz * mid + aside * e, level);
       if (!finding) up += aside * snowTop(is);
       else if (mid * fall < min(is.x, all)) over = mid;
       else t = mid;
@@ -210,7 +222,8 @@ ${LUMPS_GLSL}
     float buried = 0.0;
     for (int i = 1; i <= 8; i++) {
       float s = 0.009 * float(i * i) + 0.012;
-      buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(trodden(foot.at + uSunDir.xz / flatSun * s)));
+      vec2 is = trodden(foot.at + uSunDir.xz / flatSun * s, log2(max(0.018 * float(i) / texel, 1.0)));
+      buried = max(buried, foot.down - s * max(uSunDir.y, 0.0) / flatSun + snowTop(is));
     }
     // Light finds its way through the top of a wall of it.
     foot.sunIn = 1.0 - smoothstep(0.0, 0.03 + 0.3 * foot.down, buried);
@@ -312,7 +325,7 @@ ${SLUMP_GLSL}
     float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
     float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.018) * (1.0 - 0.6 * old);
     float soft = max(slump(vMark.x, old, boot), 1.4 * texel);
-    float deep = vMark.x * (1.0 - smoothstep(0.04, 1.0, old));
+    float deep = vMark.x * (boot ? 1.0 : mix(vMark.w - 1.0, 1.0, h)) * (1.0 - smoothstep(0.04, 1.0, old));
     // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
     deep *= boot
       ? 1.0 - (1.0 - old) * (0.16 * waist + fine * min(0.10, 0.004 / max(vMark.x, 1e-3)) * (1.0 + sin((dot(p - a, ab) / max(length(ab), 1e-3)) * 230.0)))
@@ -331,7 +344,12 @@ export class Trail {
     this.size = size;
     /** Heel to ball for a boot, one end to the other for a furrow: x, z, x, z. */
     this.ends = new Float32Array(size * 4);
-    /** How deep, how wide from the middle to the side, when, and which: 0 a boot, 1 a furrow. */
+    /**
+     * How deep, how wide from the middle to the side, when, and which: 0 a boot,
+     * and for a furrow 1 and how deep it starts, as a share of how deep it ends.
+     * You go in deeper all the time, and a piece of furrow as deep all along as
+     * where it ended had a step up to it at every join.
+     */
     this.marks = new Float32Array(size * 4);
     /** How far downhill it will have gone by the time it has closed: x, z. */
     this.slides = new Float32Array(size * 2);
@@ -346,7 +364,7 @@ export class Trail {
     const i = this.next;
     this.next = (this.next + 1) % this.size;
     this.ends.set([ax, az, bx, bz], i * 4);
-    this.marks.set([depth, wide, now, furrow ? 1 : 0], i * 4);
+    this.marks.set([depth, wide, now, furrow ? 2 : 0], i * 4);
     this.slides[i * 2] = slide?.x ?? 0;
     this.slides[i * 2 + 1] = slide?.z ?? 0;
     this.newest = Math.max(this.newest, now);
@@ -356,10 +374,14 @@ export class Trail {
 
   /** The same mark, further on or further down. */
   stretch(i, bx, bz, depth, now) {
-    this.ends[i * 4 + 2] = bx;
-    this.ends[i * 4 + 3] = bz;
-    this.marks[i * 4] = Math.max(this.marks[i * 4], depth);
-    this.marks[i * 4 + 2] = now;
+    const m = i * 4;
+    this.ends[m + 2] = bx;
+    this.ends[m + 3] = bz;
+    if (depth > this.marks[m]) {
+      if (this.marks[m + 3] > 0) this.marks[m + 3] = 1 + ((this.marks[m + 3] - 1) * this.marks[m]) / depth;
+      this.marks[m] = depth;
+    }
+    this.marks[m + 2] = now;
     this.newest = Math.max(this.newest, now);
     this.changed = true;
   }
@@ -368,7 +390,7 @@ export class Trail {
   depthAt(x, z, now) {
     let most = 0;
     for (let i = 0; i < this.size; i++) {
-      const [depth, wide, born] = this.marks.subarray(i * 4, i * 4 + 3);
+      const [depth, wide, born, kind] = this.marks.subarray(i * 4, i * 4 + 4);
       const old = (now - born) / CLOSES_S;
       if (!(depth > 0) || old >= 1) continue;
       const [ax, az, bx, bz] = this.ends.subarray(i * 4, i * 4 + 4);
@@ -376,7 +398,8 @@ export class Trail {
       const dz = bz - az;
       const h = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz), 0, 1);
       if (Math.hypot(x - ax - dx * h, z - az - dz * h) > wide * (1 - 0.35 * old)) continue;
-      most = Math.max(most, depth * (1 - smoothstep(0.04, 1, old)));
+      const share = kind > 0 ? kind - 1 + (2 - kind) * h : 1;
+      most = Math.max(most, depth * share * (1 - smoothstep(0.04, 1, old)));
     }
     return most;
   }
@@ -747,7 +770,7 @@ export class Snow {
       type: drawsHalfFloats(renderer) ? THREE.HalfFloatType : THREE.UnsignedByteType,
       format: THREE.RGFormat,
       magFilter: THREE.LinearFilter,
-      minFilter: THREE.LinearMipmapNearestFilter,
+      minFilter: THREE.LinearMipmapLinearFilter,
       generateMipmaps: true,
       depthBuffer: false,
     });

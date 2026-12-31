@@ -33,9 +33,10 @@ export class PrintedGround {
     this.madeFor = '';
     this.since = 0;
     this.compiled = false;
-    /** The ground each mark has any say in: x, z, x, z. And round all of it. */
-    this.reach = [];
-    this.round = [0, 0, 0, 0];
+    /** The ground each mark near enough has any say in, as x, z, x, z, and how many of them there are. */
+    this.reach = new Float64Array(0);
+    this.near = 0;
+    this.frame = 0;
   }
 
   /**
@@ -50,17 +51,13 @@ export class PrintedGround {
     }
     const open = snow.on && snow.shared.uTrailAt.value.w > 0.5;
     if (!open && !this.parted.size) return;
-    const wanted = new Set();
+    this.frame += 1;
     if (open) {
       this.gather(snow, camera.position);
-      const [ax, az, bx, bz] = this.round;
       for (const { mesh, material, size, grid } of terrain.drawn) {
         // A stand-in is ground that has not arrived yet, a long way from what you would stand on.
         if (!mesh?.visible || material.uniforms.uDepthPush.value !== 0) continue;
-        const { x, z } = mesh.position;
-        if (!(bx > x && ax < x + size && bz > z && az < z + size)) continue;
-        const near = this.reach.filter((r) => r[2] > x && r[0] < x + size && r[3] > z && r[1] < z + size);
-        if (!near.length) continue;
+        if (!this.trodden(mesh.position, size)) continue;
         let two = this.parted.get(mesh);
         if (two && (two.geometry !== mesh.geometry || two.ground !== material)) {
           this.join(mesh);
@@ -68,11 +65,11 @@ export class PrintedGround {
         }
         if (!two && !this.compiled) continue;
         two ??= this.divide(mesh, material, grid);
-        wanted.add(mesh);
-        this.share(two, near, x, z, size);
+        two.frame = this.frame;
+        this.share(two, mesh.position, size);
       }
     }
-    for (const mesh of this.parted.keys()) if (!wanted.has(mesh)) this.join(mesh);
+    for (const [mesh, two] of this.parted) if (two.frame !== this.frame) this.join(mesh);
   }
 
   /**
@@ -99,9 +96,8 @@ export class PrintedGround {
   gather(snow, eye) {
     const { ends, marks, slides, size } = snow.trail;
     const { x: midX, y: midZ } = snow.shared.uTrailAt.value;
-    const round = [Infinity, Infinity, -Infinity, -Infinity];
-    this.round = round;
-    this.reach.length = 0;
+    if (this.reach.length < size * 4) this.reach = new Float64Array(size * 4);
+    this.near = 0;
     for (let i = 0; i < size; i++) {
       const old = snow.trail.age(i, snow.clock);
       if (old >= 1) continue;
@@ -115,12 +111,22 @@ export class PrintedGround {
       const r = Math.hypot(Math.max(Math.abs(ax - midX), Math.abs(bx - midX)), Math.max(Math.abs(az - midZ), Math.abs(bz - midZ)));
       const far = marks[e + 1] + trailReachM(r, snow.size);
       if (Math.hypot(eye.x - (ax + bx) / 2, eye.z - (az + bz) / 2) > PRINTS_TO_M + far + (bx - ax) + (bz - az)) continue;
-      this.reach.push([ax - far, az - far, bx + far, bz + far]);
-      round[0] = Math.min(round[0], ax - far);
-      round[1] = Math.min(round[1], az - far);
-      round[2] = Math.max(round[2], bx + far);
-      round[3] = Math.max(round[3], bz + far);
+      const to = this.near * 4;
+      this.reach[to] = ax - far;
+      this.reach[to + 1] = az - far;
+      this.reach[to + 2] = bx + far;
+      this.reach[to + 3] = bz + far;
+      this.near += 1;
     }
+  }
+
+  /** Whether any of that is in a square. */
+  trodden({ x, z }, size) {
+    const { reach } = this;
+    for (let i = 0; i < this.near * 4; i += 4) {
+      if (reach[i + 2] > x && reach[i] < x + size && reach[i + 3] > z && reach[i + 1] < z + size) return true;
+    }
+    return false;
   }
 
   /** A square in two parts: still one mesh, with its triangles in an order of its own. */
@@ -135,8 +141,9 @@ export class PrintedGround {
       whole: geometry.index,
       order: new THREE.BufferAttribute(new geometry.index.array.constructor(geometry.index.count), 1),
       across,
-      trodden: new Uint8Array(across * across),
+      cells: new Uint8Array(across * across),
       before: null,
+      frame: 0,
     };
     two.order.setUsage(THREE.DynamicDrawUsage);
     this.parted.set(mesh, two);
@@ -146,29 +153,30 @@ export class PrintedGround {
   }
 
   /** Which cells are whose. Nothing goes to the graphics card unless one has changed hands. */
-  share(two, near, x, z, size) {
-    const { across, trodden, before, geometry, whole, order } = two;
+  share(two, { x, z }, size) {
+    const { across, cells, before, geometry, whole, order } = two;
+    const { reach } = this;
     // The first and last cells either way are the curtain, which has no width and
     // goes with the cells it hangs from: a print at the edge is dug out of both.
     const cell = size / (across - 2);
     const last = across - 1;
-    trodden.fill(0);
-    for (const [ax, az, bx, bz] of near) {
-      const x0 = Math.max(0, 1 + Math.floor((ax - x) / cell));
-      const x1 = Math.min(last, 1 + Math.floor((bx - x) / cell));
-      const z0 = Math.max(0, 1 + Math.floor((az - z) / cell));
-      const z1 = Math.min(last, 1 + Math.floor((bz - z) / cell));
-      for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) trodden[j * across + i] = 1;
+    cells.fill(0);
+    for (let n = 0; n < this.near * 4; n += 4) {
+      const x0 = Math.max(0, 1 + Math.floor((reach[n] - x) / cell));
+      const z0 = Math.max(0, 1 + Math.floor((reach[n + 1] - z) / cell));
+      const x1 = Math.min(last, 1 + Math.floor((reach[n + 2] - x) / cell));
+      const z1 = Math.min(last, 1 + Math.floor((reach[n + 3] - z) / cell));
+      for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) cells[j * across + i] = 1;
     }
-    if (before && trodden.every((is, i) => is === before[i])) return;
-    two.before = trodden;
-    two.trodden = before ?? new Uint8Array(trodden.length);
-    const some = trodden.reduce((sum, is) => sum + is, 0);
-    const rest = (trodden.length - some) * 6;
+    if (before && cells.every((is, i) => is === before[i])) return;
+    two.before = cells;
+    two.cells = before ?? new Uint8Array(cells.length);
+    const some = cells.reduce((sum, is) => sum + is, 0);
+    const rest = (cells.length - some) * 6;
     let ground = 0;
     let prints = rest;
-    for (let i = 0; i < trodden.length; i++) {
-      for (let k = i * 6; k < i * 6 + 6; k++) order.array[trodden[i] ? prints++ : ground++] = whole.array[k];
+    for (let i = 0; i < cells.length; i++) {
+      for (let k = i * 6; k < i * 6 + 6; k++) order.array[cells[i] ? prints++ : ground++] = whole.array[k];
     }
     order.needsUpdate = true;
     geometry.clearGroups();
