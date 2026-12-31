@@ -46,6 +46,9 @@ export class WorldMap {
     this.draggingWaypoint = null;
     /** Where the pointer last was over the canvas, or null once it left. */
     this.pointer = null;
+    /** The fingers on the map, and what they had hold of when that changed. */
+    this.fingers = new Map();
+    this.hold = null;
     this.dirty = true;
     this.onTeleport = null;
     this.onRandomTeleport = null;
@@ -207,6 +210,26 @@ export class WorldMap {
       canvas.classList.remove('dragging');
       canvas.classList.remove('dragging-waypoint');
     });
+    // A finger. All of the above is a mouse's, and a phone sends none of it for
+    // a drag, so the map could be opened there and not moved. One finger drags
+    // it and two zoom it about the point between them. Neither picks a waypoint
+    // up: with no pointer to say one is under your finger, that would be done by
+    // accident as often as not.
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'touch') return;
+      this.fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      this.takeHold();
+    });
+    window.addEventListener('pointermove', (event) => {
+      if (!this.fingers.has(event.pointerId)) return;
+      this.fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      this.dragByHand();
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      window.addEventListener(type, (event) => {
+        if (this.fingers.delete(event.pointerId)) this.takeHold();
+      });
+    }
     // Which one the pointer is over, so the cursor says it can be picked up
     // before you try.
     canvas.addEventListener('mousemove', (event) => {
@@ -262,6 +285,38 @@ export class WorldMap {
     const px = origin.x + (event.clientX - rect.left - rect.width / 2);
     const py = origin.y + (event.clientY - rect.top - rect.height / 2);
     return unproject(px, py, this.zoom);
+  }
+
+  /** The point between the fingers, and how far apart they are: one is a point. */
+  grip() {
+    const [a, b = a] = this.fingers.values();
+    return { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
+  /** A finger has landed or left: go on from here, or the map would jump. */
+  takeHold() {
+    this.hold = null;
+    if (!this.fingers.size) return;
+    const grip = this.grip();
+    const at = this.pointToLatLon(grip);
+    if (at) this.hold = { at, spread: grip.spread, zoom: this.zoom };
+  }
+
+  /** Whatever place the fingers took hold of stays under them. */
+  dragByHand() {
+    if (!this.open || !this.hold) return;
+    const grip = this.grip();
+    if (this.hold.spread > 0 && grip.spread > 0) {
+      this.setZoom(this.hold.zoom + Math.log2(grip.spread / this.hold.spread));
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const place = project(this.hold.at.lat, this.hold.at.lon, this.zoom);
+    this.centre = unproject(
+      place.x - (grip.clientX - rect.left - rect.width / 2),
+      clamp(place.y - (grip.clientY - rect.top - rect.height / 2), 0, worldPixelSize(this.zoom)),
+      this.zoom,
+    );
+    this.dirty = true;
   }
 
   handleAction(action, target) {
@@ -442,6 +497,8 @@ export class WorldMap {
   close() {
     this.open = false;
     this.pointer = null;
+    this.fingers.clear();
+    this.hold = null;
     this.element.hidden = true;
     this.resultList.hidden = true;
   }

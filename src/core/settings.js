@@ -126,6 +126,17 @@ export const DEFAULT_SETTINGS = {
   graphics: 'auto',
   /** The tier auto sits on. Seeded from the device, then measured. */
   autoTier: 'high',
+  /**
+   * The most realistic picture the game can draw of Earth: the sky and the haze
+   * worked out from the air itself, mountains' shadows and the colour of a low
+   * sun, clouds with a shape to them, water that moves.
+   *
+   * It goes with the level. High and Ultra switch it on and Low and Medium
+   * switch it off, each as it is chosen or as Auto arrives at it, and after that
+   * it is yours to change at any of them. Off is the picture as it was before
+   * any of it, at what that cost. See world/bestGraphics.js.
+   */
+  bestGraphics: true,
   renderDistanceKm: 24,
   /**
    * How far to keep drawing ground you have already flown over, in km.
@@ -301,7 +312,7 @@ export const DEFAULT_SETTINGS = {
    * Which set of defaults this save was last brought up to. Not shown in the
    * panel. See DEFAULTS_UPGRADES.
    */
-  defaultsVersion: 2,
+  defaultsVersion: 3,
 };
 
 /**
@@ -325,7 +336,22 @@ const DEFAULTS_UPGRADES = [
       values.detailedPlayerModel = true;
     },
   },
+  {
+    version: 3,
+    // Best graphics came in, and goes with the level: a save from before it has
+    // it on or off as the level that save is on would have it. Not a save that
+    // already says which.
+    apply(values, saved) {
+      if (!('bestGraphics' in saved)) values.bestGraphics = levelIsBest(values);
+    },
+  },
 ];
+
+/** The level some settings come to: the one chosen, or the one auto has settled on. */
+const levelOf = (values) => (values.graphics === 'auto' ? values.autoTier : values.graphics);
+
+/** Whether that level switches Best graphics on. */
+const levelIsBest = (values) => (GRAPHICS_PRESETS[levelOf(values)] ?? GRAPHICS_PRESETS.high).applies.bestGraphics;
 
 /**
  * Per-quality tuning.
@@ -476,6 +502,7 @@ export const GRAPHICS_PRESETS = {
       weather: false,
       streetLevel: true,
       world3dDetail: 'low',
+      bestGraphics: false,
     },
   },
   medium: {
@@ -498,6 +525,7 @@ export const GRAPHICS_PRESETS = {
       weather: true,
       streetLevel: true,
       world3dDetail: 'medium',
+      bestGraphics: false,
     },
   },
   high: {
@@ -521,6 +549,7 @@ export const GRAPHICS_PRESETS = {
       weather: true,
       streetLevel: true,
       world3dDetail: 'high',
+      bestGraphics: true,
     },
     // Draw at the screen's own resolution. Capping this below the display's
     // device pixel ratio renders the world smaller than the screen and lets
@@ -557,6 +586,7 @@ export const GRAPHICS_PRESETS = {
       weather: true,
       streetLevel: true,
       world3dDetail: 'ultra',
+      bestGraphics: true,
     },
   },
 };
@@ -610,7 +640,7 @@ export class SettingsStore extends Emitter {
     const from = Number.isFinite(saved.defaultsVersion) ? saved.defaultsVersion : 1;
     if (from >= DEFAULT_SETTINGS.defaultsVersion) return;
     for (const step of DEFAULTS_UPGRADES) {
-      if (step.version > from) step.apply(this.values);
+      if (step.version > from) step.apply(this.values, saved);
     }
     this.values.defaultsVersion = DEFAULT_SETTINGS.defaultsVersion;
     this.persist();
@@ -664,6 +694,11 @@ export class SettingsStore extends Emitter {
 
   patch(partial) {
     let changed = false;
+    // A save from before Best graphics names a level and not that: it comes in
+    // as the level has it.
+    if (partial && ('graphics' in partial || 'autoTier' in partial) && !('bestGraphics' in partial)) {
+      partial = { ...partial, bestGraphics: levelIsBest({ ...this.values, ...partial }) };
+    }
     for (const key of Object.keys(partial ?? {})) {
       // Only what the panel itself could have set: see settingValue.
       const value = settingValue(key, partial[key]);
@@ -687,7 +722,7 @@ export class SettingsStore extends Emitter {
   /** Tuning block for the current graphics level. */
   /** The tier in force: your choice, or the one auto has settled on. */
   get tier() {
-    return this.values.graphics === 'auto' ? this.values.autoTier : this.values.graphics;
+    return levelOf(this.values);
   }
 
   preset() {

@@ -45,6 +45,8 @@ export class HUD {
           <div class="climate-sub" data-id="climate-sub">—</div>
         </div>
         <div class="toolbar">
+          <button type="button" class="toolbar-menu" data-menu aria-expanded="false" aria-label="Menu" title="Menu"><i></i></button>
+          <div class="toolbar-list">
           <button type="button" data-action="rtp" class="primary">Random teleport<kbd data-key="rtp"></kbd></button>
           <button type="button" data-action="map">Map<kbd data-key="worldMap"></kbd></button>
           <button type="button" data-action="waypoint">Waypoint<kbd data-key="waypoint"></kbd></button>
@@ -57,6 +59,8 @@ export class HUD {
           <button type="button" data-action="settings">Settings<kbd data-key="settings"></kbd></button>
           <button type="button" data-action="help">Controls<kbd data-key="help"></kbd></button>
           <button type="button" data-action="vr" hidden title="Into the headset: look with your head, fly with the hand controllers">VR</button>
+          </div>
+          ${online ? '<button type="button" class="toolbar-chat" data-action="chat">Chat</button>' : ''}
         </div>
       </div>
 
@@ -150,9 +154,18 @@ export class HUD {
       const button = event.target instanceof HTMLElement ? event.target.closest('button') : null;
       if (button) button.blur();
     });
+    this.toolbar = this.element.querySelector('.toolbar');
     this.element.addEventListener('click', (event) => {
+      const menu = event.target.closest('[data-menu]');
+      if (menu) {
+        menu.blur();
+        this.showMenu(!this.toolbar.classList.contains('open'));
+        return;
+      }
       const button = event.target.closest('[data-action]');
       if (!button || !this.onAction) return;
+      // Whatever was chosen, the list has done its job.
+      this.showMenu(false);
       // Hand the keyboard back before doing anything else. A button that keeps
       // focus after a click is a button that Space presses: you would click
       // Random teleport, land, press Space to jump, and get the Controls panel
@@ -161,6 +174,11 @@ export class HUD {
       button.blur();
       this.onAction(button.dataset.action);
     });
+
+    // A press anywhere else puts the list away again.
+    window.addEventListener('pointerdown', (event) => {
+      if (!event.target?.closest?.('.toolbar')) this.showMenu(false);
+    }, { passive: true });
 
     this.buildHotbar();
     this.refreshKeyHints();
@@ -171,6 +189,18 @@ export class HUD {
       }
     });
     this.applyVisibility();
+  }
+
+  /**
+   * On a phone the toolbar is one button, and this is the list behind it.
+   * Everywhere else the stylesheet lays the same buttons out in the open and
+   * there is nothing to press (main.css, "small screens").
+   */
+  showMenu(open) {
+    if (this.toolbar.classList.contains('open') === open) return;
+    this.toolbar.classList.toggle('open', open);
+    this.element.classList.toggle('menu-open', open);
+    this.toolbar.querySelector('[data-menu]').setAttribute('aria-expanded', String(open));
   }
 
   applyVisibility() {
@@ -190,8 +220,9 @@ export class HUD {
   buildHotbar() {
     const host = this.refs.hotbar;
     if (!host) return;
-    // As many slots as there are, for the touch layout's widths (main.css).
-    host.style.setProperty('--slots', String(this.slots.length));
+    // As many slots as there are, for the widths beside the bar (main.css).
+    this.element.style.setProperty('--slots', String(this.slots.length));
+    this.element.dataset.slots = String(this.slots.length);
     host.innerHTML = this.slots.map((item, index) => {
       const key = keybinds.labelFor(`hotbar${index + 1}`);
       return `
@@ -486,7 +517,10 @@ export class HUD {
       strip.innerHTML = marks.join('');
       this._compassBuilt = true;
     }
-    strip.style.transform = `translateX(${-((degrees + 180) * 2) + 150}px)`;
+    // From the middle of the box, wherever that is: the stylesheet puts the
+    // strip and the needle there both, so a narrower compass still has the
+    // needle over the way you are facing.
+    strip.style.transform = `translateX(${-(degrees + 180) * 2}px)`;
     // The exact bearing, under the needle, padded so it does not jitter in
     // width as it counts through 9 to 10 to 100.
     this.setText('compass-heading', `${String(Math.round(degrees) % 360).padStart(3, '0')}\u00b0`);
@@ -529,6 +563,7 @@ export class HUD {
       this.setText('oxygen-text', player.oxygenSource ? 'refilling'
         : seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'EMPTY');
     }
+    this.countRows();
     // A red edge on the screen when you are hurt, the way a hit feels.
     const since = performance.now() - (this.hurtAt ?? -Infinity);
     const hurt = since < 450 ? 1 - since / 450 : 0;
@@ -536,6 +571,18 @@ export class HUD {
       this.cache.set('hurt', hurt.toFixed(2));
       this.refs.hurt.style.opacity = hurt.toFixed(2);
     }
+  }
+
+  /**
+   * How many rows stand above the hotbar, so that the corners and the messages
+   * can keep clear of them: hearts and oxygen are one, the locator another.
+   */
+  countRows() {
+    const shown = (id) => this.cache.get(`${id}:hidden`) === false;
+    const rows = (shown('hearts') || shown('oxygen') ? 1 : 0) + (shown('locator') ? 1 : 0);
+    if (this.cache.get('rows') === rows) return;
+    this.cache.set('rows', rows);
+    this.element.dataset.rows = String(rows);
   }
 
   /** Flash the edges red. Called when you take damage. */
@@ -591,6 +638,7 @@ export class HUD {
     if (!host) return;
     const live = others.filter((o) => o.sameWorld);
     this.setHidden('locator', !settings.get('showLocatorBar') || live.length === 0);
+    this.countRows();
     if (!live.length || !settings.get('showLocatorBar')) return;
     this._dots ??= new Map();
     const seen = new Set();

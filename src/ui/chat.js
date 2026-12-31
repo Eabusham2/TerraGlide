@@ -77,6 +77,8 @@ export class ChatBox {
     this.input.value = prefill;
     this.historyIndex = -1;
     this.updateHint();
+    // Open is shorter than closed on a phone on its side: keep the last line in.
+    this.log.scrollTop = this.log.scrollHeight;
     // After the key that opened it has finished, or the T lands in the box.
     setTimeout(() => {
       this.input.focus();

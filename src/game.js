@@ -40,6 +40,11 @@ import { Buildings } from './world/buildings.js';
 import { Panorama } from './world/panorama.js';
 import { pickRandomDestination } from './world/rtp.js';
 import { createSharedUniforms, SEA_SKY_SHARE } from './world/shaders.js';
+import { LOOK, setLook } from './world/bestGraphics.js';
+import { HillShadows } from './world/hillShadows.js';
+import { Pinned } from './world/pinned.js';
+import { Waves } from './world/waves.js';
+import { Clouds } from './world/clouds.js';
 import { EdgeWall } from './world/edgeWall.js';
 import { Beacons } from './world/beacons.js';
 import { SeaFloor } from './world/seaFloor.js';
@@ -83,6 +88,8 @@ import { TravelPanel } from './ui/travelPanel.js';
 
 /** The weather anywhere but Earth, as far as this game can draw it. */
 const OFFWORLD_WEATHER = Object.freeze({ cloudCover: 0, precipitation: 0, kind: 'none', label: 'Clear' });
+/** The wind the sea is given where nobody has measured one, km/h: a gentle breeze. */
+const CALM_WIND_KPH = 14;
 const DEFAULT_SPAWN = { lat: BODY.spawn.lat, lon: BODY.spawn.lon }; // Lauterbrunnen valley, on Earth
 /** How often the lander can be moved, seconds. */
 const POSITION_KEY = 'last-position';
@@ -218,6 +225,8 @@ export class Game {
     this.worker = createTileWorker();
 
     this.frame = new LocalFrame(DEFAULT_SPAWN.lat, DEFAULT_SPAWN.lon);
+    // Before anything is made, so nothing is compiled in the look it will not wear.
+    this.chooseLook();
     this.shared = createSharedUniforms();
     this.streamer = new ImageryStreamer(this.worker, this.renderer);
     this.elevation = new ElevationField(this.worker);
@@ -234,6 +243,14 @@ export class Game {
     this.sky = new Sky(this.scene, this.shared);
     this.edgeWall = new EdgeWall(this.scene, this.shared);
     this.seaFloor = new SeaFloor(this.scene, this.shared);
+    // What the mountains stand in the light of when the sun is low.
+    this.hills = ON_EARTH ? new HillShadows(this.shared) : null;
+    // The waves on the water, and what keeps them where they are when the
+    // world's origin moves.
+    this.waves = new Waves(this.shared);
+    this.pinned = new Pinned();
+    /** Clouds in the round, where this machine can draw them. See world/clouds.js. */
+    this.clouds = ON_EARTH && Clouds.able(this.renderer) ? new Clouds(this.scene, this.shared) : null;
     // A beam of light on every waypoint, so a saved place is findable from the
     // air rather than only on a map. See world/beacons.js.
     this.beacons = new Beacons({
@@ -1026,6 +1043,24 @@ export class Game {
   }
 
   /**
+   * The look the settings ask for: Best graphics, and the parts of it that have
+   * a switch of their own as well.
+   *
+   * Asked every frame rather than on a change, like the sea's share of the sky
+   * is, so there is no way of writing a setting that leaves the picture behind.
+   * It is three comparisons unless something did change; then every shader in
+   * play is compiled again, once, and nothing is fetched or rebuilt.
+   */
+  chooseLook() {
+    setLook({
+      best: settings.get('bestGraphics'),
+      water: settings.get('waterShading'),
+      // Not in a headset: they are made for one eye, and it keeps the flat deck.
+      clouds: settings.get('weather') && this.clouds && !this.vr?.presenting,
+    });
+  }
+
+  /**
    * A probe came back with somebody better over this square.
    *
    * Only ever reached for a setting left on Auto, and only when the winner is
@@ -1342,7 +1377,31 @@ export class Game {
     this.gamepad.poll(elapsed, { menu: this.takingKeys, vr: this.vr.presenting });
     this.update(this.paused ? 0 : elapsed * cheats.gameSpeed);
     if (this.vr.presenting) this.vrFrame(elapsed);
+    this.drawAhead();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * What has to be drawn before the frame that reads it. Nothing at all with
+   * Best graphics off.
+   */
+  drawAhead() {
+    if (!LOOK.best) {
+      // Switched off with a sky full of them, they would hang there for good.
+      if (this.clouds) this.clouds.mesh.visible = false;
+      return;
+    }
+    this.pinned.follow(this.frame, this.camera.position);
+    this.waves.update(this.renderer, this.weather.time, this.weatherState?.windKph ?? CALM_WIND_KPH, this.pinned);
+    this.clouds?.update(this.renderer, this.camera, {
+      cover: this.shared.uCloudCover.value,
+      rain: this.weatherState?.precipitation ?? 0,
+      time: this.weather.time,
+      pinned: this.pinned,
+      terrain: this.terrain,
+      sunlight: this.sky.cloudSun,
+      sky: this.sky.cloudSky,
+    });
   }
 
   /* ------------------------------------------------------------------ tick */
@@ -1561,7 +1620,12 @@ export class Game {
     const groundHeight = player.groundHeight;
     this.sky.setLandFraction(this.landFraction);
     this.sky.pixelRatio = this.renderer.getPixelRatio();
+    this.chooseLook();
     this.sky.update(this.camera, player.lat, player.lon, groundHeight);
+    if (LOOK.best) {
+      this.hills.update(this.camera.position, this.terrain, this.shared.uSunDir.value,
+        this.shared.uLowSun.value > 0.004 && this.sky.solar.altitudeDeg > -0.6);
+    }
     this.scene.fog.color.copy(this.sky.horizonColor);
     this.scene.fog.density = this.shared.uFogDensity.value;
     this.renderer.setClearColor(this.sky.horizonColor, 1);

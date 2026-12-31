@@ -18,6 +18,25 @@ import { drawMap, metresPerPixel } from './mapRenderer.js';
 
 const REDRAW_INTERVAL = 1 / 20;
 
+/** A phone, either way up: the same question main.css asks ("small screens"). */
+export const PHONE = '(max-width: 700px), (max-height: 460px) and (max-width: 1000px)';
+
+/**
+ * The most pixels across the minimap may take on a window this size.
+ *
+ * A third of the shorter side is right on a computer or a tablet and far too
+ * much on a phone, where it was a hundred and thirty pixels of a
+ * three-hundred-and-ninety pixel screen. So on a phone, and only there, the
+ * share comes down with the window to a quarter, with a floor under it: smaller
+ * than that and there is nothing to read.
+ */
+export function minimapRoom(width, height, phone) {
+  const side = Math.min(width, height);
+  if (!phone) return Math.max(100, Math.round(side * 0.34));
+  const share = 0.25 + 0.09 * clamp((side - 460) / 140, 0, 1);
+  return Math.max(84, Math.round(side * share));
+}
+
 export class Minimap {
   constructor(root, { tiles, street, exploration, waypointStore, trail, others = null }) {
     this.others = others;
@@ -97,11 +116,13 @@ export class Minimap {
   }
 
   applySettings() {
-    // Never more than a third of the window across. The setting is a size in
-    // pixels, and a 240 px minimap on a 320 px phone is most of the screen
-    // with the toolbar underneath it — so the window gets the last word.
-    const room = Math.max(100, Math.round(Math.min(window.innerWidth, window.innerHeight) * 0.34));
-    const size = Math.min(clamp(settings.get('minimapSize'), 140, 460), room);
+    const phone = window.matchMedia?.(PHONE).matches ?? false;
+    // The setting is a size in pixels, and a 240 px minimap on a 320 px phone
+    // is most of the screen — so the window gets the last word.
+    const size = Math.min(
+      clamp(settings.get('minimapSize'), 140, 460),
+      minimapRoom(window.innerWidth, window.innerHeight, phone),
+    );
     const dpr = clamp(window.devicePixelRatio || 1, 1, 2);
     this.element.style.width = `${size}px`;
     this.element.style.height = `${size}px`;
@@ -111,12 +132,16 @@ export class Minimap {
     this.canvas.style.height = `${size}px`;
     this.dpr = dpr;
     this.size = size;
-    this.element.dataset.corner = settings.get('minimapCorner');
+    // A phone has one corner to spare. The others hold the menu and your
+    // thumbs, so there the map goes to the top right whatever was chosen for a
+    // big screen.
+    const corner = phone ? 'top-right' : settings.get('minimapCorner');
+    this.element.dataset.corner = corner;
     this.element.dataset.shape = settings.get('minimapShape');
     this.element.style.display = settings.get('minimapVisible') ? '' : 'none';
     // A narrow screen has no room for the compass beside a minimap in the top
     // right corner, so the compass moves down past it (main.css).
-    const topRight = settings.get('minimapVisible') && settings.get('minimapCorner') === 'top-right';
+    const topRight = settings.get('minimapVisible') && corner === 'top-right';
     document.documentElement.style.setProperty('--minimap-top-right', topRight ? `${size}px` : '0px');
     this.timer = REDRAW_INTERVAL;
   }

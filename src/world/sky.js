@@ -5,6 +5,8 @@ import { BODY, ON_EARTH, gravityRatio } from '../geo/bodies.js';
 import { climateAt, snowLineM } from '../geo/climate.js';
 import { skyFrame } from '../geo/ephemeris.js';
 import { skyDate, solarPosition, sunDirection } from '../geo/sun.js';
+import { Atmosphere, SKY_COLUMNS, SKY_ROWS, groundLight } from './atmosphere.js';
+import { LOOK } from './bestGraphics.js';
 import { createSkyMaterial } from './shaders.js';
 import { Stars } from './stars.js';
 
@@ -15,7 +17,16 @@ import { Stars } from './stars.js';
  * standing, so flying east into the sunrise actually works. Colours are muted
  * and photographic rather than saturated — the world is the subject, not the
  * sky.
+ *
+ * With Best graphics on, Earth's sky is not a palette at all: it is worked out
+ * from the air (atmosphere.js), and what is left of the palette is the light
+ * things are lit with — the sun's colour on a wall, the light in the shade.
  */
+
+/** How much of the sun on a cloud is shown. See updateAir. */
+const CLOUD_WHITE = 0.11;
+/** Scratch. */
+const LIGHT = new THREE.Color();
 
 const DAY = {
   zenith: new THREE.Color(0.17, 0.34, 0.66),
@@ -230,6 +241,13 @@ export class Sky {
     this.solar = { altitude: 0.8, azimuth: 2.4, altitudeDeg: 45 };
     this.climate = null;
     this.date = new Date();
+    /** Earth's air with Best graphics on, and the table of it every shader reads. Made the first time it is wanted. */
+    this.air = null;
+    /** The light on the clouds, from the sun and from the sky, with Best graphics on. */
+    this.cloudSun = [1, 1, 1];
+    this.cloudSky = [1, 1, 1];
+    /** How far the sky the table was last written for was covered over. */
+    this.airCovered = 0;
     this.stars = new Stars(scene);
     /** The renderer's pixel ratio, so a star is the same size at any render scale. Set by the game. */
     this.pixelRatio = 1;
@@ -263,6 +281,7 @@ export class Sky {
 
     sunDirection(this.solar.altitude, this.solar.azimuth, this.sunVec);
     const sunDir = new THREE.Vector3(this.sunVec.x, this.sunVec.y, this.sunVec.z).normalize();
+    if (LOOK.best) this.updateAir(sunDir, camera.position.y, alt);
 
     this.material.uniforms.uZenith.value.copy(this.current.zenith);
     this.material.uniforms.uHorizon.value.copy(this.current.horizon);
@@ -276,6 +295,7 @@ export class Sky {
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.color.copy(this.current.sun);
     this.sunLight.intensity = clamp(0.5 + Math.max(0, Math.sin(this.solar.altitude)) * 2.0, 0.45, 2.5);
+    if (LOOK.best) this.lightPeople(alt);
     this.ambientLight.color.copy(this.current.horizon);
     this.ambientLight.groundColor.copy(this.current.ambient);
     this.ambientLight.intensity = clamp(0.75 + Math.max(0, this.solar.altitude) * 0.7, 0.65, 1.5);
@@ -322,6 +342,91 @@ export class Sky {
     shared.uSnowLine.value = settings.get('seasonalSnow')
       ? snowLineM(this.climate.seaLevelAvgC)
       : 1e9;
+  }
+
+  /**
+   * Best graphics: work the air out again if the sun or your height has moved
+   * enough to see, and hand it to everything that reads it.
+   *
+   * The palette's two flat colours are filled in from it as well, because the
+   * lights, the minimap's edge and the far fog all want one colour for the
+   * horizon, and that is the horizon's own, averaged all the way round.
+   */
+  updateAir(sunDir, height, altDeg) {
+    const { shared } = this;
+    const air = (this.air ??= new Atmosphere());
+    // A sky covered from side to side has no blue to give the air below it: the
+    // far haze under it is grey, and the glow round the sun is behind it.
+    const covered = LOOK.clouds ? smoothstep(0.6, 0.95, shared.uCloudCover.value) : 0;
+    const fresh = air.update(sunDir.y, height);
+    if (fresh || (air.current && Math.abs(covered - this.airCovered) > 0.02)) {
+      this.airCovered = covered;
+      const table = shared.uSkyTable.value;
+      const out = table.image.data;
+      for (let i = 0; i < out.length; i += 4) {
+        const up = ((i >> 2) / SKY_COLUMNS | 0) / (SKY_ROWS - 1);
+        const grey = covered * (1 - smoothstep(0.3, 0.75, up));
+        const [r, g, b, dust] = [air.sky[i], air.sky[i + 1], air.sky[i + 2], air.sky[i + 3]];
+        const plain = (0.2126 * r + 0.7152 * g + 0.0722 * b) * 0.8;
+        out[i] = THREE.DataUtils.toHalfFloat(Math.min(r + (plain * 0.95 - r) * grey, 60));
+        out[i + 1] = THREE.DataUtils.toHalfFloat(Math.min(g + (plain - g) * grey, 60));
+        out[i + 2] = THREE.DataUtils.toHalfFloat(Math.min(b + (plain * 1.1 - b) * grey, 60));
+        out[i + 3] = THREE.DataUtils.toHalfFloat(Math.min(dust * (1 - 0.85 * covered), 60));
+      }
+      table.needsUpdate = true;
+      shared.uSkyGlow.value.setRGB(...air.glow);
+      shared.uSkyHorizon.value = air.horizon;
+      const low = [0, 0, 0];
+      const one = [0, 0, 0];
+      const around = [0.6, 0.15, -0.3, -0.75];
+      for (const side of around) {
+        air.colour(air.horizon + 0.03, side, one);
+        for (let c = 0; c < 3; c++) low[c] += one[c] / around.length;
+      }
+      const plain = 0.2126 * low[0] + 0.7152 * low[1] + 0.0722 * low[2];
+      this.airLow = low.map((v) => v + (plain * 0.86 - v) * covered);
+      this.airHigh = air.colour(1, 0);
+      // The sky as a patch of shaded ground sees it: mostly what is overhead.
+      this.airRound = this.airHigh.map((v, c) => v * 0.6 + low[c] * 0.4);
+    }
+    this.current.horizon.setRGB(...this.airLow);
+    this.current.zenith.setRGB(...this.airHigh);
+    // What the clouds are lit by. A thick one throws back most of the sun that
+    // falls on it, which beside the blue behind it is far more than a screen can
+    // show, so it is shown at a part of that: white, with its shape still in it.
+    air.lightAt(shared.uCloudLayer.value.x + 600, this.cloudSun);
+    for (let c = 0; c < 3; c++) this.cloudSun[c] *= air.power * CLOUD_WHITE;
+    // In the shade it is lit by the sky, and by light that has come through the
+    // rest of the cloud and lost its colour on the way.
+    const grey = 0.2126 * this.airRound[0] + 0.7152 * this.airRound[1] + 0.0722 * this.airRound[2];
+    // At night there is no sun for one to be dark beside: it is a little paler than
+    // the sky it hangs in, and the same blue.
+    const night = 1 - smoothstep(-12, -3, altDeg);
+    const own = 0.3 + 0.6 * night;
+    this.airRound.forEach((v, c) => { this.cloudSky[c] = -(0.6 + 1.3 * night) * Math.log(1 - Math.min(0.98, v * own + grey * (1 - own))); });
+    shared.uSunLight.value.setRGB(...air.sunlight);
+    shared.uSunPower.value = air.power;
+    // What a low sun does to the land under it. See LAND_LIGHT_GLSL.
+    const land = groundLight(altDeg, air.sunlight, this.airRound);
+    shared.uLowSun.value = land.low;
+    shared.uDaySun.value.setRGB(...land.sun);
+    shared.uDayShade.value.setRGB(...land.shade);
+  }
+
+  /**
+   * Best graphics: the sun on what is lit by the scene's own lights, people and
+   * surveyed buildings. It was let down as it sank, which is right for the ground
+   * and wrong for anything standing on it: a low sun is a third of the strength
+   * and shines on a wall, or a face, full on. So it is as strong as what has come
+   * through the air, and that colour. By night it is left as it was.
+   */
+  lightPeople(altDeg) {
+    const [r, g, b] = this.air.sunlight;
+    const up = smoothstep(-1, 2, altDeg);
+    const most = Math.max(r, g, b, 1e-3);
+    this.sunLight.color.lerp(LIGHT.setRGB(r / most, g / most, b / most), up);
+    const strong = 2.5 * Math.sqrt(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    this.sunLight.intensity += (strong - this.sunLight.intensity) * up;
   }
 
   /**

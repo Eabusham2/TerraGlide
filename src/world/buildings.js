@@ -4,7 +4,8 @@ import { sampleImageryAt } from './imagerySample.js';
 import { settings } from '../core/settings.js';
 import { latToNormY, lonToNormX, normXToLon, normYToLat, tileKey } from '../geo/mercator.js';
 import { overpass } from './overpass.js';
-import { bendShader, receivePlayerShadows } from './shaders.js';
+import { bendShader, inTheSameAir, receivePlayerShadows } from './shaders.js';
+import { wearLook } from './bestGraphics.js';
 
 /**
  * Buildings.
@@ -189,10 +190,21 @@ export class Buildings {
     });
     // Curved with the ground under them, like everything else. See bendShader.
     // And they catch players' shadows like the ground does.
+    // With Best graphics on they stand in its light and its air as well.
     this.material.onBeforeCompile = (shader) => {
       bendShader(shader, shared);
       receivePlayerShadows(shader, shared);
+      // A wall's corners go round it one way and its normal points the other, so
+      // three takes the outside of it for the inside and lights it from behind:
+      // the sunny side of a street came out the dark one. A building is solid,
+      // and whatever you can see of a solid thing faces you.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  #ifdef BEST_GRAPHICS
+  normal *= dot(normal, vViewPosition) < 0.0 ? -1.0 : 1.0;
+  #endif`);
+      inTheSameAir(shader, shared);
     };
+    wearLook(this.material);
     this.material.customProgramCacheKey = () => 'buildings-bent';
 
     this.tiles = new Map();

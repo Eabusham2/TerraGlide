@@ -62,6 +62,20 @@ const RAISE_WINDOWS = 3;
  * stopped streaming or a heavy setting went off, still gets there.
  */
 const BURNT_FACTOR = 3;
+/**
+ * And how many times over, for a tier that keeps failing.
+ *
+ * One threefold wait was enough while the tiers differed by how far you could
+ * see. High and Medium now differ by the whole look of the world — Best
+ * graphics goes on with High — so a machine that holds High for ten seconds and
+ * loses it again would have the clouds and the sea come and go every three
+ * quarters of a minute, for as long as it was played. So each further fall out
+ * of the same tier triples the wait again: thirty-six seconds, then not quite
+ * two minutes, then five and a half, and no longer than that.
+ */
+const MOST_FALLS = 3;
+/** Windows a tier has to be held for its falls to be forgotten: two minutes. */
+const HELD_WINDOWS = 30;
 
 export class AutoQuality {
   constructor() {
@@ -73,6 +87,18 @@ export class AutoQuality {
     this.good = 0;
     /** The tier this machine was last dropped out of. See BURNT_FACTOR. */
     this.burnt = null;
+    /** How many times it has been dropped out of each tier. See MOST_FALLS. */
+    this.falls = {};
+    /** Windows spent in the present tier. See HELD_WINDOWS. */
+    this.held = 0;
+  }
+
+  /** Good windows in a row it takes to climb into this tier. */
+  needed(tier) {
+    const falls = this.falls[tier] ?? 0;
+    // One fall counts only for the tier it came out of last, as it always has.
+    const times = falls > 1 ? falls : tier === this.burnt ? 1 : 0;
+    return RAISE_WINDOWS * BURNT_FACTOR ** Math.min(MOST_FALLS, times);
   }
 
   /** True when the player has left this to the game rather than picking. */
@@ -107,15 +133,18 @@ export class AutoQuality {
     if (index < 0) return null;
 
     let next = index;
+    this.held++;
     if (fps < target * DROP_BELOW) {
       next = Math.max(0, index - 1);
-      if (next !== index) this.burnt = current;
+      if (next !== index) {
+        this.burnt = current;
+        this.falls[current] = (this.falls[current] ?? 0) + 1;
+      }
       this.good = 0;
     } else if (fps >= target * RAISE_AT) {
       this.good++;
       const up = Math.min(TIERS.length - 1, index + 1);
-      const needed = TIERS[up] === this.burnt ? RAISE_WINDOWS * BURNT_FACTOR : RAISE_WINDOWS;
-      if (this.good >= needed) {
+      if (this.good >= this.needed(TIERS[up])) {
         next = up;
         // Earned its way back in; the mark has done its job. Leaving it set
         // would go on charging for a tier this machine has just held.
@@ -128,11 +157,15 @@ export class AutoQuality {
       // half its evidence.
       this.good = 0;
     }
-    if (next === index) return null;
+    if (next === index) {
+      if (this.held >= HELD_WINDOWS) this.falls[current] = 0;
+      return null;
+    }
 
     settings.set('autoTier', TIERS[next]);
     this.cooldown = COOLDOWN_S;
     this.good = 0;
+    this.held = 0;
     this.lastChange = { from: current, to: TIERS[next], fps: Math.round(fps) };
     return this.lastChange;
   }

@@ -1,6 +1,8 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp } from '../core/math.js';
 import { settings } from '../core/settings.js';
+import { LOOK } from './bestGraphics.js';
+import { Rain } from './rain.js';
 import { BEND_PARS_GLSL } from './shaders.js';
 import { WORLD_RADIUS } from '../geo/mercator.js';
 
@@ -169,6 +171,8 @@ export class Weather {
     this.drops.frustumCulled = false;
     this.drops.visible = false;
     scene.add(this.drops);
+    /** What falls with Best graphics on: made the first time it does. */
+    this.rain = null;
   }
 
   /** @param {{cloudCover:number, precipitation:number, kind:string}} state */
@@ -179,6 +183,9 @@ export class Weather {
   update(camera, dt, sky) {
     const enabled = settings.get('weather');
     this.deck.visible = enabled && this.state.cloudCover > 0.05;
+    // With Best graphics on there are clouds in the round in its place, and what
+    // is left of the deck is the numbers they are made from. See clouds.js.
+    this.cloudMaterial.visible = !LOOK.clouds;
     this.time += dt;
 
     if (this.shared) {
@@ -201,8 +208,13 @@ export class Weather {
     }
 
     const falling = enabled && this.state.kind !== 'none' && this.state.precipitation > 0.04;
-    this.drops.visible = falling;
-    if (!falling) return;
+    this.drops.visible = falling && !LOOK.best;
+    if (falling && LOOK.best) {
+      this.rain ??= new Rain(this.scene);
+      this.rain.update(camera, dt, this.time, this.state, sky?.current.horizon ?? this.dropMaterial.color);
+    }
+    if (this.rain) this.rain.mesh.visible = falling && LOOK.best;
+    if (!this.drops.visible) return;
 
     const snow = this.state.kind === 'snow';
     this.dropMaterial.size = snow ? 0.16 : 0.075;

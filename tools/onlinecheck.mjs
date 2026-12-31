@@ -243,14 +243,20 @@ try {
   // seconds was not always enough on a software-rendered machine: Bruno's page
   // had put him on the coarse ground it had loaded so far, 11 m above the
   // real ground, and Ada swung at that, at nobody, and the check failed with
-  // the sword working fine.
+  // the sword working fine. And until he has stood still for a second: he comes
+  // down a metre or two as finer ground arrives, and a swing aimed at him
+  // before that and made after it goes over his head, about two times in five.
   await sleep(2000);
   await until(a.page, () => {
     const me = window.terraglide.player;
     const other = window.terraglide.session.remote.list().find((x) => x.name === 'Bruno');
     if (!other?.now) return false;
     const p = other.pose.position;
-    return Math.abs(p.y - me.position.y) < 1 && Math.hypot(p.x - me.position.x, p.z - me.position.z) < 2.9;
+    const near = Math.abs(p.y - me.position.y) < 1 && Math.hypot(p.x - me.position.x, p.z - me.position.z) < 2.9;
+    const stood = window.checkStood;
+    if (near && stood && Math.abs(stood.y - p.y) < 0.05) return performance.now() - stood.since > 1000;
+    window.checkStood = { y: p.y, since: performance.now() };
+    return false;
   }, null, { timeout: 60000 }).catch(() => {});
   const attacks = [];
   const original = game.onAttack.bind(game);

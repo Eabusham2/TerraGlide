@@ -1,6 +1,11 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { BODY, ON_EARTH } from '../geo/bodies.js';
 import { WORLD_RADIUS } from '../geo/mercator.js';
+import {
+  AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LAND_LIGHT_GLSL, airUniforms, bestUniforms, landLightUniforms, wearLook, whenBest,
+} from './bestGraphics.js';
+import { CLOUD_SHAPE_GLSL, cloudSharedUniforms, cloudUniforms } from './clouds.js';
+import { WATER_LIGHT_GLSL, waterUniforms, waveUniforms } from './waves.js';
 
 /**
  * Terrain shader.
@@ -50,7 +55,17 @@ const CLOUD_NOISE_GLSL = /* glsl */ `
 `;
 
 const CLOUD_SHADOW_ONLY_GLSL = /* glsl */ `
+  ${whenBest(`${CLOUD_SHAPE_GLSL}\n  uniform float uCloudShade;`, 'clouds')}
   float cloudShadow(vec3 world) {
+    #ifdef BEST_CLOUDS
+    // The clouds that are drawn, off the map they are drawn from. See clouds.js.
+    if (uCloudLayer.w < 0.5 || uSunDir.y < 0.03) return 1.0;
+    float climb = uCloudLayer.x + 0.2 * uCloudLayer.y - world.y;
+    if (climb < 0.0) return 1.0;
+    vec2 over = world.xz + uSunDir.xz * (climb / uSunDir.y);
+    float reach = cloudReach(cloudHere(over, log2(max(1.0, distance(world, cameraPosition) * 5e-5))));
+    return 1.0 - uCloudShade * smoothstep(-60.0, 240.0, reach) * smoothstep(0.03, 0.12, uSunDir.y);
+    #else
     if (uCloudCover < 0.02 || uSunDir.y < 0.05) return 1.0;
     // Where the sun's ray from here crosses the cloud deck.
     float rise = uCloudHeight - world.y;
@@ -78,6 +93,16 @@ const CLOUD_SHADOW_ONLY_GLSL = /* glsl */ `
     // gives you; under real overcast the light is diffuse and the ground goes
     // flat and slightly dull rather than dark.
     return 1.0 - density * 0.18;
+    #endif
+  }
+
+  /** What that shadow leaves of the sun itself, for light that is only the sun's. */
+  float sunPastCloud(float shade) {
+    #ifdef BEST_CLOUDS
+    return max(0.0, 1.0 - (1.0 - shade) / uCloudShade);
+    #else
+    return max(0.0, 1.0 - (1.0 - shade) / 0.18);
+    #endif
   }`;
 
 /** The pair together, for anything that has neither yet. */
@@ -162,6 +187,84 @@ export function receivePlayerShadows(shader, shared) {
     '#include <opaque_fragment>',
     'outgoingLight *= playerShadow(vPsWorld, uPsSunDir);\n  #include <opaque_fragment>',
   );
+}
+
+/** Declare something at the top of a shader, once, whoever declared it before. */
+function declareFirst(text, lines) {
+  let body = text;
+  for (const line of lines) body = body.replace(line, '');
+  return `${lines.join('\n')}\n${body}`;
+}
+
+/**
+ * Best graphics: put one of three's own materials in the ground's light and the
+ * ground's air.
+ *
+ * The scanned city, the surveyed buildings and the people are drawn with three's
+ * materials and faded with three's fog, which is one colour all the way round
+ * and takes no notice of height. Under a sky worked out from the air they would
+ * stand in front of it like cut-outs. So with Best graphics on they are lit and
+ * hazed by the very sums the ground is, and three's fog stands down. With it off
+ * nothing here is compiled.
+ *
+ * Call it from onBeforeCompile, last. The material has to wearLook as well.
+ *
+ * @param {boolean} photograph a photograph of the place, like the ground's own:
+ *   it takes the cloud, the low sun and the night as the ground does. Without it
+ *   the material is lit by the scene's lights, and what is left to do is to stop
+ *   the sun among them where a hill or a cloud is in the way.
+ */
+export function inTheSameAir(shader, shared, { photograph = false } = {}) {
+  if (!shared?.uSkyTable || !shader.fragmentShader.includes('#include <opaque_fragment>')) return;
+  Object.assign(shader.uniforms, airUniforms(shared), landLightUniforms(shared), cloudUniforms(shared), {
+    uSunDir: shared.uSunDir,
+    uNight: shared.uNight,
+    uFogDensity: shared.uFogDensity,
+    uFogEnabled: shared.uFogEnabled,
+    uCloudTime: shared.uCloudTime,
+    uCloudCover: shared.uCloudCover,
+    uCloudHeight: shared.uCloudHeight,
+  });
+  // Lit by the scene and already under the cloud: the people. See litLikeTheWorld.
+  const clouded = shader.fragmentShader.includes('float cloudShadow(');
+  shader.vertexShader = `varying vec3 vAirWorld;\nvarying vec3 vAirView;\n${shader.vertexShader}`
+    .replace('#include <fog_vertex>', `#include <fog_vertex>
+  #ifdef BEST_GRAPHICS
+  vAirWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vAirView = mvPosition.xyz;
+  #endif`);
+  shader.fragmentShader = declareFirst(shader.fragmentShader, [
+    'varying vec3 vAirWorld;', 'varying vec3 vAirView;', 'uniform vec3 uSunDir;', 'uniform float uNight;',
+    'uniform float uFogDensity;', 'uniform float uFogEnabled;', 'uniform float uCloudTime;',
+    'uniform float uCloudCover;', 'uniform float uCloudHeight;',
+    whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + (clouded ? '' : CLOUD_SHADOW_CHUNK)),
+  ])
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  #ifdef BEST_GRAPHICS
+    reflectedLight.directDiffuse *= hillSun(vAirWorld, 0.0);
+    reflectedLight.directSpecular *= hillSun(vAirWorld, 0.0);
+  #endif`)
+    .replace(/vec3 outgoingLight = [^;]+;/, (line) => `${line}
+  #ifdef BEST_GRAPHICS
+  {${clouded ? '' : `
+    float airShade = cloudShadow(vAirWorld);
+    outgoingLight *= airShade;`}${photograph ? `
+    if (uLowSun > 0.004) {
+      // Which way a wall faces. Only a wall: the scan's streets and roofs are
+      // lumpier than the real ones, and a low sun would show every lump.
+      vec3 n = normalize(cross(dFdx(vAirView), dFdy(vAirView)));
+      n = normalize((vec4(n * sign(-dot(n, vAirView)), 0.0) * viewMatrix).xyz);
+      float facing = mix(1.0, facingTheSun(n), smoothstep(0.35, 0.85, 1.0 - abs(n.y)));
+      outgoingLight = inThisLight(outgoingLight, facing, hillSun(vAirWorld, 0.0)${clouded ? '' : ' * sunPastCloud(airShade)'});
+    }
+    outgoingLight = byNight(outgoingLight, uNight);` : ''}
+  }
+  #endif`)
+    .replace('#include <opaque_fragment>', `#ifdef BEST_GRAPHICS
+  outgoingLight = throughAir(outgoingLight, vAirWorld);
+  #endif
+  #include <opaque_fragment>`)
+    .replace('#include <fog_fragment>', '#ifndef BEST_GRAPHICS\n  #include <fog_fragment>\n  #endif');
 }
 
 const TERRAIN_VERT = /* glsl */ `
@@ -429,7 +532,7 @@ ${CLOUD_NOISE_GLSL}
 
 ${CLOUD_SHADOW_ONLY_GLSL}
 ${PLAYER_SHADOW_GLSL}
-
+${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATER_LIGHT_GLSL, 'water')}
   /**
    * What the ground looks like when there is no photograph of it yet.
    *
@@ -448,6 +551,31 @@ ${PLAYER_SHADOW_GLSL}
   vec3 groundNotLoaded(float flatness) {
     return mix(vec3(0.24, 0.25, 0.26), vec3(0.34, 0.35, 0.36), flatness);
   }
+
+  #ifdef BEST_WATER
+  /**
+   * What the photograph round about here says this is. x: that it could be
+   * water. y: that it can be nothing else.
+   *
+   * Water takes the red out of light, so in a picture it has far less red in it
+   * than blue; soil, grass, streets and roofs have as much or more. The first is
+   * read over about sixteen metres and the second over sixty, so that one boat or
+   * one roof does not answer for all of what it stands in. Ice is blue as well,
+   * and bright; so is snow in the shade, and no deep water is as pale as that.
+   */
+  vec2 waterSeen(vec2 uv) {
+    if (uHasTexture < 0.5) return vec2(1.0, 0.0);
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    float texel = uTileSpan / (uUvScale * float(textureSize(uMap, 0).x));
+    vec3 near = textureLod(uMap, uv, clamp(log2(16.0 / texel), 0.0, 4.0)).rgb;
+    vec3 wide = textureLod(uMap, uv, clamp(log2(60.0 / texel), 0.0, 6.0)).rgb;
+    float dry = max(smoothstep(0.8, 1.2, near.r / max(near.b, 1e-4)), smoothstep(0.42, 0.65, dot(near, LUMA)));
+    float sea = (1.0 - smoothstep(0.32, 0.50, wide.r / max(wide.b, 1e-4)))
+      * (1.0 - smoothstep(1.2, 1.6, wide.g / max(wide.b, 1e-4)))
+      * (1.0 - smoothstep(0.12, 0.22, dot(wide, LUMA)));
+    return vec2(1.0 - dry, sea);
+  }
+  #endif
 
   bool cellOn(vec2 p) {
     ivec2 c = ivec2(clamp(floor(p), 0.0, 7.0));
@@ -684,7 +812,16 @@ ${PLAYER_SHADOW_GLSL}
     vec3 snowColour = vec3(0.86, 0.88, 0.92) * (uAmbient + uSunColor * wrapped);
     lit = mix(lit, snowColour, snow * 0.45);
 
+    #ifdef BEST_GRAPHICS
+    // The sun that is up now, when it is low enough to look nothing like the one
+    // in the photograph: its colour, which way the ground faces it, and the hills
+    // between the two.
+    float open = hillSun(vWorld, 1.0);
+    lit = inThisLight(lit, facingTheSun(n), open);
+    lit = byNight(lit, uNight);
+    #else
     lit = mix(lit, lit * vec3(0.46, 0.52, 0.7), uNight);
+    #endif
 
     // Anyone standing or flying between this patch and the sun.
     lit *= playerShadow(vWorld, uSunDir);
@@ -712,6 +849,30 @@ ${PLAYER_SHADOW_GLSL}
     // Only Earth has a sea. Everywhere else height nought is just the datum
     // the maps are measured from, and plenty of Mars is below it, dry.
     wet *= ${ON_EARTH ? '1.0' : '0.0'};
+    #ifdef BEST_WATER
+    // Best graphics: the same two things, off waves that are really there. See
+    // waves.js.
+    //
+    // Waves on a field would be a flood, so height is not enough to put them
+    // there. Half of Holland is under sea level, and the photograph is asked:
+    // where it plainly shows land, what is below draws it, as it always has. It
+    // is asked the other way too. Heights are measured thirty metres apart, so
+    // the foot of a cliff stands a little way out into the sea, and the water
+    // climbs it: up to a mast's height, where the picture shows sea and nothing
+    // else, it is sea. Looked down on, that is: from a boat it would be water
+    // standing up the rock, so there the cliff is left as it is.
+    vec4 stride = seaStride(vWorld.xz);
+    float low = uMeasured * (1.0 - smoothstep(25.0, 50.0, vHeight)) * ${ON_EARTH ? '1.0' : '0.0'};
+    low *= max(1.0 - smoothstep(0.0, 2.0, vHeight), smoothstep(0.04, 0.14, (cameraPosition.y - vWorld.y) / max(vDist, 1.0)));
+    if (low > 0.001) {
+      vec2 seen = waterSeen(uv);
+      float waves = max(wet * seen.x, low * seen.y);
+      if (waves > 0.001) {
+        lit = mix(lit, waterLight(lit, vWorld, seaSlopes(vWorld.xz, stride), open * sunPastCloud(shade)), waves);
+      }
+      wet *= 1.0 - seen.x;
+    }
+    #endif
     if (wet > 0.001) {
       vec3 view = normalize(cameraPosition - vWorld);
       float facing = clamp(view.y, 0.0, 1.0);
@@ -756,6 +917,9 @@ ${PLAYER_SHADOW_GLSL}
       lit = mix(lit, surface, wet);
     }
 
+    #ifdef BEST_GRAPHICS
+    lit = throughAir(lit, vWorld);
+    #else
     if (uFogEnabled > 0.5) {
       // Aerial perspective, not a distance fade.
       //
@@ -784,9 +948,13 @@ ${PLAYER_SHADOW_GLSL}
       vec3 haze = mix(uFogColor, uSunColor * 1.08, pow(towardsSun, 5.0) * 0.45 * (1.0 - uNight));
       lit = mix(lit, haze, clamp(f, 0.0, 1.0));
     }
+    #endif
 
     gl_FragColor = vec4(lit, 1.0);
     #include <colorspace_fragment>
+    #ifdef BEST_GRAPHICS
+    gl_FragColor.rgb += dither(gl_FragCoord.xy);
+    #endif
   }
 `;
 
@@ -805,7 +973,7 @@ const BLACK_PIXEL = (() => {
 })();
 
 export function createTerrainMaterial(shared) {
-  return new THREE.ShaderMaterial({
+  return wearLook(new THREE.ShaderMaterial({
     uniforms: {
       uMap: { value: WHITE_PIXEL },
       uUvOffset: { value: new THREE.Vector2(0, 0) },
@@ -827,6 +995,10 @@ export function createTerrainMaterial(shared) {
       uCloudTime: shared.uCloudTime,
       uCloudCover: shared.uCloudCover,
       uCloudHeight: shared.uCloudHeight,
+      ...airUniforms(shared),
+      ...landLightUniforms(shared),
+      ...waterUniforms(shared),
+      ...cloudUniforms(shared),
       // Whether this tile's relief was actually measured when it was built.
       // Set per node in Terrain.build; see the water block above.
       uMeasured: { value: 0 },
@@ -851,7 +1023,7 @@ export function createTerrainMaterial(shared) {
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
-  });
+  }));
 }
 
 /**
@@ -971,12 +1143,19 @@ export function createSharedUniforms() {
     uCasterA: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
     uCasterB: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
     uCasterCount: { value: 0 },
+    /** And what Best graphics adds: the sky's table, the low sun's light, the waves, the clouds. */
+    ...bestUniforms(),
+    ...waveUniforms(),
+    ...cloudSharedUniforms(),
   };
 }
 
 /**
  * Sky dome: an air-mass gradient, forward scattering round the sun, and a sun
  * disc. No lens flare, no god rays, nothing the eye would not see.
+ *
+ * With Best graphics on, the air's own light instead, from the table
+ * atmosphere.js works out, and the sun in it.
  */
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -987,6 +1166,39 @@ const SKY_VERT = /* glsl */ `
 `;
 
 const SKY_FRAG = /* glsl */ `
+#ifdef BEST_GRAPHICS
+  precision highp float;
+  uniform vec3 uGround;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunLight;
+  uniform float uSunRadius;
+  varying vec3 vDir;
+${AIR_GLSL + DITHER_GLSL}
+
+  void main() {
+    vec3 dir = normalize(vDir);
+    float up = dir.y;
+    vec3 light = airLight(dir);
+
+    // The sun: a disc a little darker at its rim, as it is, and the glare an
+    // eye or a lens puts round anything that bright. Its own colour, which is
+    // white overhead and orange by the time it touches the ground.
+    float angle = length(dir - uSunDir);
+    float across = clamp(angle / uSunRadius, 0.0, 1.0);
+    float disc = (1.0 - smoothstep(uSunRadius * 0.94, uSunRadius * 1.06, angle)) * (0.55 + 0.45 * sqrt(1.0 - across * across));
+    float glare = 6.0 * exp(-angle * 70.0) + 1.5 * exp(-angle * 22.0) + 0.3 * exp(-angle * 6.0);
+    float risen = smoothstep(uSkyHorizon - 0.004, uSkyHorizon + 0.004, up);
+    light += uSunLight * (disc * 26.0 + glare) * risen;
+    vec3 sky = 1.0 - exp(-light);
+
+    // Under the horizon there is ground, a long way off through a lot of air.
+    sky = mix(sky, uGround, smoothstep(0.0, -0.12, up - uSkyHorizon) * 0.85);
+
+    gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
+    #include <colorspace_fragment>
+    gl_FragColor.rgb += dither(gl_FragCoord.xy);
+  }
+#else
   precision highp float;
   uniform vec3 uZenith;
   uniform vec3 uHorizon;
@@ -1030,6 +1242,7 @@ const SKY_FRAG = /* glsl */ `
     gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
     #include <colorspace_fragment>
   }
+#endif
 `;
 
 /**
@@ -1142,7 +1355,7 @@ const SPACE_SKY_FRAG = /* glsl */ `
 
 export function createSkyMaterial(shared) {
   if (!ON_EARTH) return createSpaceSkyMaterial(shared);
-  return new THREE.ShaderMaterial({
+  return wearLook(new THREE.ShaderMaterial({
     uniforms: {
       uZenith: { value: new THREE.Color(0.19, 0.36, 0.66) },
       uHorizon: { value: new THREE.Color(0.72, 0.79, 0.87) },
@@ -1150,6 +1363,10 @@ export function createSkyMaterial(shared) {
       uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
       uSunColor: { value: new THREE.Color(1, 0.95, 0.85) },
       uSunSize: { value: 0.9994 },
+      ...airUniforms(shared),
+      uSunLight: shared.uSunLight,
+      // How big Best graphics draws the sun: half as wide again as it is.
+      uSunRadius: { value: 0.0072 },
     },
     vertexShader: SKY_VERT,
     fragmentShader: SKY_FRAG,
@@ -1157,7 +1374,7 @@ export function createSkyMaterial(shared) {
     depthWrite: false,
     depthTest: false,
     fog: false,
-  });
+  }));
 }
 
 function createSpaceSkyMaterial(shared) {

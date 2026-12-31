@@ -1,4 +1,5 @@
 import * as THREE from '../../vendor/three/three.module.js';
+import { AIR_GLSL, DITHER_GLSL, airUniforms, wearLook, whenBest } from './bestGraphics.js';
 
 /**
  * The wall at the edge of the loaded world.
@@ -80,7 +81,7 @@ const WALL_FRAG = /* glsl */ `
   uniform float uNight;
   varying float vDepth;
   varying vec3 vDir;
-
+${whenBest(AIR_GLSL + DITHER_GLSL)}
   void main() {
     #include <logdepthbuf_fragment>
     // Darkening with depth, the way a cliff face does.
@@ -109,6 +110,10 @@ const WALL_FRAG = /* glsl */ `
     // Toward whatever colour the air scatters: the sun's own, times the 1.6
     // the sky multiplies it by, on Earth; blue on Mars; nothing in a vacuum.
     vec3 haze = mix(uFogColor, uScatterColor, clamp(scatter * uScatterStrength, 0.0, 0.62));
+    #ifdef BEST_GRAPHICS
+    // Or, with Best graphics on, off the very table that sky is drawn from.
+    haze = hazeColour(vDir);
+    #endif
     // And below the horizon the sky darkens toward its own ground tint, so the
     // wall follows it there too.
     haze = mix(haze, uFogColor * 0.55, smoothstep(0.0, -0.12, vDir.y));
@@ -129,6 +134,9 @@ const WALL_FRAG = /* glsl */ `
     // pale band along the horizon, and no amount of adjusting the wall's own
     // shade was ever going to close it.
     #include <colorspace_fragment>
+    #ifdef BEST_GRAPHICS
+    gl_FragColor.rgb += dither(gl_FragCoord.xy);
+    #endif
   }
 `;
 
@@ -160,7 +168,7 @@ export class EdgeWall {
     geometry.setAttribute('aRadius', this.radiusAttribute);
     geometry.setIndex(indices);
 
-    this.material = new THREE.ShaderMaterial({
+    this.material = wearLook(new THREE.ShaderMaterial({
       uniforms: {
         uEarthRadius: shared.uEarthRadius,
         uCurvature: shared.uCurvature,
@@ -170,6 +178,7 @@ export class EdgeWall {
         uScatterColor: shared.uScatterColor,
         uScatterStrength: shared.uScatterStrength,
         uNight: shared.uNight,
+        ...airUniforms(shared),
       },
       vertexShader: WALL_VERT,
       fragmentShader: WALL_FRAG,
@@ -181,7 +190,7 @@ export class EdgeWall {
       // Never occludes: terrain in front wins on depth, and the wall must not
       // stop the water or the clouds behind it drawing.
       depthWrite: false,
-    });
+    }));
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.name = 'edge-wall';
     this.mesh.frustumCulled = false;

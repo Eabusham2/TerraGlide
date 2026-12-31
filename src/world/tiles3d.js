@@ -3,7 +3,9 @@ import { GLTFLoader } from '../../vendor/three/loaders/GLTFLoader.js';
 import { DRACOLoader } from '../../vendor/three/loaders/DRACOLoader.js';
 import { DRACO_BASE } from '../core/paths.js';
 import { settings } from '../core/settings.js';
-import { bendShader, receivePlayerShadows } from './shaders.js';
+import { bendShader, inTheSameAir, receivePlayerShadows } from './shaders.js';
+import { wearLook, whenBest } from './bestGraphics.js';
+import { WATER_LIGHT_GLSL, waterUniforms } from './waves.js';
 import { boundingSphereOf, ecefToLocalMatrix, screenSpaceError } from '../geo/ecef.js';
 
 /**
@@ -380,6 +382,15 @@ const WATER_GLSL = /* glsl */ `
     float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     float mapped = texture(uWaterMap, clamp(uv, 0.0, 1.0)).r * inside * smoothstep(0.0, 0.06, edge);
     float wet = uWaterReady * mapped * (1.0 - smoothstep(3.0, 6.0, vTgWorld.y));
+    #ifdef BEST_WATER
+    // Best graphics: the ground's own waves and the light on them, over the same
+    // water the old way made of the photograph. See waves.js.
+    vec4 stride = seaStride(vTgWorld.xz);
+    if (wet < 0.001) return photo;
+    vec3 under = mix(photo, vec3(0.010, 0.050, 0.085) * mix(vec3(1.0), vec3(0.46, 0.52, 0.7), uNight), 0.85);
+    vec3 river = vec3(vTgWorld.x, max(vTgWorld.y, 0.0), vTgWorld.z);
+    return mix(photo, waterLight(under, river, seaSlopes(river.xz, stride), hillSun(river, 0.0) * sunPastCloud(cloudShadow(river))), wet);
+    #else
     if (wet < 0.001) return photo;
     vec3 view = normalize(cameraPosition - vTgWorld);
     float facing = clamp(view.y, 0.0, 1.0);
@@ -396,6 +407,7 @@ const WATER_GLSL = /* glsl */ `
     vec3 surface = mix(body, uFogColor, fresnel * 0.25);
     surface += uSunColor * glint * 0.5 * (1.0 - uNight);
     return mix(photo, surface, wet);
+    #endif
   }
 `;
 
@@ -1502,8 +1514,15 @@ export class Tiles3D {
         '#include <opaque_fragment>',
         'outgoingLight = tgWater(outgoingLight);\n  #include <opaque_fragment>',
       );
+      // And with Best graphics on, the ground's own light, haze and waves.
+      if (shared.uWaves) {
+        Object.assign(shader.uniforms, waterUniforms(shared));
+        shader.fragmentShader = `${whenBest(WATER_LIGHT_GLSL, 'water')}${shader.fragmentShader}`;
+      }
+      inTheSameAir(shader, shared, { photograph: Boolean(material.isMeshBasicMaterial) });
     };
     material.customProgramCacheKey = () => 'tiles3d-wet';
+    wearLook(material);
     material.needsUpdate = true;
   }
 

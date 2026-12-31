@@ -265,9 +265,19 @@ export class Beacons {
       beam.mesh.scale.set(radius, BEAM_HEIGHT, radius);
       beam.mesh.position.set(x, ground + BEAM_HEIGHT / 2, z);
       // Fade the last stretch rather than switching it off, so a beam does not
-      // blink into existence as you fly toward it.
-      beam.material.uniforms.uFade.value = Math.min(1, (BEACON_REACH_M - flat) / 20000);
-      beam.mesh.visible = true;
+      // blink into existence as you fly toward it — and fade it out again up
+      // close. It is light added to whatever is behind it, so from inside the
+      // column it washed the whole view out: landing at a base, which is where
+      // you arrive on every world but Earth, was a blank screen until you left,
+      // and so was standing on your own lander or any waypoint. Gone within
+      // about 2.4 m, back in full by about 9 m, and wider beams in proportion.
+      // From above its top you are outside it, however straight down it is.
+      const over = Math.max(0, camera.position.y - ground - BEAM_HEIGHT);
+      const away = Math.hypot(flat, over);
+      const near = Math.min(1, Math.max(0, (away - radius * 1.5) / (radius * 4)));
+      const fade = near * Math.min(1, (BEACON_REACH_M - flat) / 20000);
+      beam.material.uniforms.uFade.value = fade;
+      beam.mesh.visible = fade > 0;
       this.targets.push({ id: waypoint.id, x, z, y0: ground, y1: ground + BEAM_HEIGHT, radius });
 
       // The label at the foot of the beam when that is on screen, and pinned

@@ -1,4 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
+import { AIR_GLSL, HAZE_GLSL, airUniforms, wearLook, whenBest } from './bestGraphics.js';
+import { WATER_LIGHT_GLSL, waterUniforms } from './waves.js';
 
 /**
  * A sheet of sea, a few metres under the sea.
@@ -116,6 +118,8 @@ const FRAG = /* glsl */ `
   uniform float uMaskSpan;
   uniform float uHasMask;
   varying vec3 vWorld;
+  ${whenBest(`uniform float uFogDensity;\nuniform float uFogEnabled;\n${AIR_GLSL}${HAZE_GLSL}`)}
+  ${whenBest(WATER_LIGHT_GLSL, 'water')}
 
   void main() {
     #include <logdepthbuf_fragment>
@@ -139,6 +143,20 @@ const FRAG = /* glsl */ `
     vec3 halfV = normalize(view + uSunDir);
     colour += uSunColor * pow(max(halfV.y, 0.0), 90.0) * 0.5 * (1.0 - uNight);
     colour = mix(colour, colour * vec3(0.46, 0.52, 0.7), uNight);
+    // With Best graphics on, what the surface over it does: the sheet is only
+    // ever seen through a crack, and has to be the colour of what is cracked.
+    // The waves are left as roughness, which is what they come to on average.
+    vec3 surface = vec3(vWorld.x, 0.0, vWorld.z);
+    #ifdef BEST_WATER
+    // Not from under the surface, though: a diver looking down has no surface
+    // there with a sky in it, only the deep.
+    if (cameraPosition.y > 0.0) {
+      colour = waterLight(mix(deep, deep * vec3(0.46, 0.52, 0.7), uNight), surface, vec3(0.0, 0.0, uSeaSlope), 1.0);
+    }
+    #endif
+    #ifdef BEST_GRAPHICS
+    colour = throughAir(colour, surface);
+    #endif
     gl_FragColor = vec4(colour, 1.0);
     #include <colorspace_fragment>
   }
@@ -150,8 +168,11 @@ export class SeaFloor {
     // reaching a factor of root two further in the corners.
     const geometry = new THREE.CircleGeometry(1, 96);
     geometry.rotateX(-Math.PI / 2);
-    this.material = new THREE.ShaderMaterial({
+    this.material = wearLook(new THREE.ShaderMaterial({
       uniforms: {
+        ...(shared.uSkyTable ? { ...airUniforms(shared), ...waterUniforms(shared) } : {}),
+        uFogDensity: shared.uFogDensity,
+        uFogEnabled: shared.uFogEnabled,
         uEarthRadius: shared.uEarthRadius,
         uCurvature: shared.uCurvature,
         uFogColor: shared.uFogColor,
@@ -167,7 +188,7 @@ export class SeaFloor {
       vertexShader: VERT,
       fragmentShader: FRAG,
       side: THREE.DoubleSide,
-    });
+    }));
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.name = 'sea-floor';
     this.mesh.frustumCulled = false;

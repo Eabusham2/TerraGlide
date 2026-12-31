@@ -206,6 +206,7 @@ const SECTIONS = [
           ? `Watches the frame clock and keeps the preset at the heaviest tier this machine actually holds, one step at a time. Currently on ${settings.tier}.`
           : 'Sets terrain detail, texture cache and how many tiles load at once. Auto will not touch it while a tier is chosen here.'),
       },
+      { key: 'bestGraphics', label: 'Best graphics', type: 'toggle', help: 'The most realistic picture of Earth: a sky and haze worked out from the air, golden light and mountain shadows when the sun is low, clouds you can fly around, and water that moves and mirrors the sky. High and Ultra switch it on, Low and Medium switch it off, and you can change it at any level. Off draws everything as it was before.' },
 
       { key: 'renderDistanceKm', label: 'Render distance', type: 'range', min: 4, max: 64, step: 1, unit: ' km', help: 'How far the ground is drawn when you are near it. Far tiles stay coarse, so the cost grows more slowly than the number does \u2014 but every kilometre of it is country that has to be fetched. Climbing extends it: from four hundred metres up the real horizon is seventy kilometres, and stopping the world at your setting anyway puts a flat band of haze across the view where the mountains should be. It reaches as far as the horizon does, up to six times this, and no further.' },
       { key: 'distantMode', label: 'Keep drawing past the horizon where you have been', type: 'toggle', help: 'Ground you have already flown over carries on past the render distance instead of stopping at it. Its tiles are already cached, so this costs drawing rather than fetching, and somewhere new still stops at the edge exactly as before.' },
@@ -532,6 +533,11 @@ export class SettingsPanel {
     this.element.querySelectorAll('[data-section]').forEach((button) => {
       button.classList.toggle('active', button.dataset.section === this.activeSection);
     });
+    // On a phone the sections are a row you slide along: keep the one you are
+    // on in the middle of it, so the ones either side are there to press.
+    const nav = this.element.querySelector('.settings-nav');
+    const active = nav.querySelector('.active');
+    if (active) nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
 
     if (this.activeSection === 'data') {
       this.content.innerHTML = this.renderData();

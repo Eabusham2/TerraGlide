@@ -1071,6 +1071,25 @@ export class Terrain {
         this.seeableMove(node, size, this._camX ?? x0, this._camZ ?? z0))) {
       node.dirty = true;
     }
+    // And the one case where nothing has to move for the answer to change. The
+    // sea stands at nought, and so does ground nobody has measured yet: a square
+    // of sea made before its heights arrived is already the right shape, so
+    // nothing above ever marked it, and it went on being drawn as unmeasured
+    // ground — a dark square in the water, for as long as you looked at it.
+    // Heights that say sea are written down as they are; heights that say land,
+    // however low, build the square again.
+    if (node?.mesh && !node.dirty && builtFrom < 0 && bestZoom >= 0) {
+      if (this.isSea(node, size)) {
+        node.builtElevZoom = bestZoom;
+        node.material.uniforms.uMeasured.value = 1;
+      } else node.dirty = true;
+    }
+    // Nor does this one show at the few points the ground is asked about. Seen
+    // from far out a cliff is smeared over the water beside it, so a square of
+    // sea made from those heights can have a corner of land in it, a few metres
+    // high and a hundred across, that was never there. Better heights say it is
+    // all sea, and every point asked was sea already.
+    if (node?.mesh && !node.dirty && bestZoom > builtFrom && node.maxY > 6 && this.isSea(node, size)) node.dirty = true;
     // Two levels coarser is a mesh that is merely soft. Three or more is a
     // plateau standing in for a hillside, and no budget is worth leaving one
     // of those in front of you: it is the wrong shape, at the wrong height,
@@ -1456,6 +1475,35 @@ export class Terrain {
       }
     }
 
+    /*
+      The row of ground just past each edge, for the slope along it.
+
+      The slope at a point is the height either side of it, and along an edge one
+      of those is in the next square. It used to be read as this square's own
+      edge again, which is half the slope there really is: a crease down every
+      join, on both sides of it. Under a high sun that was too faint to notice.
+      Under a low one the light is all slope, and it drew the squares.
+
+      Where nothing past the edge has been measured, the ground is taken to carry
+      on the way it was going.
+    */
+    const past = (at, inside, nx, ny, dx, dy) => {
+      const row = new Float32Array(grid);
+      const known = measured
+        && this.elevation.hasDataAt(nx + dx * step * (grid - 1) * 0.5, ny + dy * step * (grid - 1) * 0.5);
+      for (let i = 0; i < grid; i++) {
+        row[i] = known
+          ? Math.max(SEA_LEVEL, this.elevation.sampleNorm(nx + dx * step * i, ny + dy * step * i))
+          : 2 * heights[at(i)] - heights[inside(i)];
+      }
+      return row;
+    };
+    const last = (grid - 1) * grid;
+    const above = past((i) => i, (i) => i + grid, nx0, ny0 - step, 1, 0);
+    const below = past((i) => last + i, (i) => last - grid + i, nx0, ny0 + 1 / n + step, 1, 0);
+    const before = past((i) => i * grid, (i) => i * grid + 1, nx0 - step, ny0, 0, 1);
+    const after = past((i) => i * grid + grid - 1, (i) => i * grid + grid - 2, nx0 + 1 / n + step, ny0, 0, 1);
+
     const cell = size / (grid - 1);
     // The skirt only has to be as deep as the crack it hides, and the crack is
     // bounded by how much this tile's surface can differ from a neighbour at
@@ -1577,10 +1625,10 @@ export class Terrain {
         skirts[vy * verts + vx] = (vy === 0 || vy === verts - 1 || vx === 0 || vx === verts - 1) ? 1 : 0;
         beds[vy * verts + vx] = bedHeights[gy * grid + gx];
 
-        const hl = heights[gy * grid + Math.max(0, gx - 1)];
-        const hr = heights[gy * grid + Math.min(grid - 1, gx + 1)];
-        const hu = heights[Math.max(0, gy - 1) * grid + gx];
-        const hd = heights[Math.min(grid - 1, gy + 1) * grid + gx];
+        const hl = gx > 0 ? heights[gy * grid + gx - 1] : before[gy];
+        const hr = gx < grid - 1 ? heights[gy * grid + gx + 1] : after[gy];
+        const hu = gy > 0 ? heights[(gy - 1) * grid + gx] : above[gx];
+        const hd = gy < grid - 1 ? heights[(gy + 1) * grid + gx] : below[gx];
         const nxv = hl - hr;
         const nzv = hu - hd;
         const inv = 1 / Math.hypot(nxv, 2 * cell, nzv);
@@ -2024,6 +2072,16 @@ export class Terrain {
       bookkeeping that turns them into one answer.
     */
     return seeable;
+  }
+
+  /** Whether the heights loaded now say this whole square is sea. */
+  isSea(node, size) {
+    const points = this.movedProbes(node.mesh.position.x, node.mesh.position.z,
+      size, this._probeScratch ??= []);
+    for (let i = 0; i < points.length; i += 2) {
+      if (!(this.heightAt(points[i], points[i + 1]) <= 0.5)) return false;
+    }
+    return true;
   }
 
   /**

@@ -63,6 +63,27 @@ export const ROWS = [
  */
 export const DOCUMENTED_BY_RANGE = ['hotbar2', 'hotbar3', 'hotbar4'];
 
+/**
+ * The same game by thumb. The card used to answer a phone with forty keys it
+ * does not have, and the stick and the buttons were written down nowhere.
+ */
+export const TOUCH_ROWS = [
+  ['Stick', 'Walk, and steer in the air. All the way out is a sprint'],
+  ['Drag the view', 'Look around'],
+  ['Jump', 'Jump. Again in the air opens the wings, and once more stows them. In water, rise'],
+  ['Boost', 'Fire a rocket, which opens the wings for you. With the sword out, swing it'],
+  ['Dive', 'Nose down in the air, crouch on the ground, sink in water'],
+  ['Surge', '2.4x for twelve seconds, then it recharges'],
+  ['Random', 'Somewhere else, at random'],
+  ['Map', 'Opens the world map; a tap on the small one does too. One finger moves it, two zoom'],
+  ['Rocket pictures', 'Tap one to choose which rocket Boost fires'],
+];
+
+/** Whether whoever is reading this is playing with their thumbs. */
+function byThumb() {
+  return document.body.classList.contains('touch-active');
+}
+
 export class HelpCard {
   constructor(root) {
     this.element = document.createElement('div');
@@ -90,6 +111,7 @@ export class HelpCard {
   }
 
   render() {
+    const thumbs = byThumb();
     const mouse =
       settings.get('mouseMode') === 'locked'
         ? 'Pointer is locked: move the mouse to look, <strong>either mouse button</strong> fires a rocket.'
@@ -104,10 +126,16 @@ export class HelpCard {
       </div>
       <div class="help-body">
         <p class="help-lead">
-          Fly the real world. Press <kbd>${escapeHtml(keybinds.labelFor('rtp'))}</kbd> to be dropped somewhere at random,
+          Fly the real world. ${thumbs ? 'Tap <strong>Random</strong>' : `Press <kbd>${escapeHtml(keybinds.labelFor('rtp'))}</kbd>`} to be dropped somewhere at random,
           open the wings and glide — dive to build speed, flare to trade it back for height, and use a rocket when
           you run out of either. You are ${escapeHtml(heightLabel())} tall and you can grow.
         </p>
+        ${thumbs ? `<div class="help-grid help-touch">
+          ${TOUCH_ROWS.map(([name, what]) => `
+            <div class="help-row"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(what)}</span></div>`).join('')}
+        </div>
+        <details class="help-pad">
+          <summary>Keyboard and mouse</summary>` : ''}
         <p class="help-mouse">${mouse}</p>
         ${settings.get('barrelRoll') ? `<p class="help-note"><strong>Do a Barrel Roll is on.</strong> With the wings open,
           mouse left and right rolls you, up and down pitches you about your own wings, and
@@ -124,6 +152,7 @@ export class HelpCard {
               </div>`,
           ).join('')}
         </div>
+        ${thumbs ? '</details>' : ''}
         <details class="help-pad">
           <summary>Controller and VR</summary>
           <p class="help-note">A game controller works as it is: plug it in or pair it and press a button. In VR
@@ -143,7 +172,7 @@ export class HelpCard {
           over: the ground stays bare rather than being made up.
         </p>
         <p class="help-note">
-          On a touch screen the on-screen stick and buttons appear by themselves. To play with no internet
+          ${thumbs ? '' : 'On a touch screen the on-screen stick and buttons appear by themselves. '}To play with no internet
           at all, download <a href="./terraglide.html" download>terraglide.html</a> — one file, opens by
           double-clicking, no server needed.
         </p>

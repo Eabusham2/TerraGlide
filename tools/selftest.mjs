@@ -805,6 +805,31 @@ console.log('\nthe quality dial can climb back, not only fall');
     ok('and the mark is cleared once it has been held',
       auto.burnt === null);
   }
+  // High and Medium differ by the whole look of the world now, so a machine that
+  // cannot hold High must not try it every forty seconds for ever.
+  {
+    settings.set('autoTier', 'high');
+    const auto = new AutoQuality();
+    const tries = [];
+    let clock = 0;
+    // Too slow on High, easy on Medium.
+    while (clock < 1500) {
+      const dt = 1 / (settings.get('autoTier') === 'high' ? 40 : 60);
+      clock += dt;
+      if (auto.update(dt)?.to === 'high') tries.push(Math.round(clock));
+    }
+    const waits = tries.map((t, i) => t - (tries[i - 1] ?? 0));
+    ok(`a tier that keeps failing is tried less and less often  (after ${waits.join(', ')} s)`,
+      waits.length >= 3 && waits[1] > waits[0] * 2 && waits[2] > waits[1] * 2 && tries.length < 8);
+    // And is forgiven: two minutes held says whatever was wrong has passed.
+    settings.set('autoTier', 'high');
+    const steady = new AutoQuality();
+    steady.falls.high = 3;
+    for (let i = 0; i < 55 * 100; i++) steady.update(1 / 55);
+    const kept = steady.falls.high;
+    for (let i = 0; i < 55 * 35; i++) steady.update(1 / 55);
+    ok('and holding it for two minutes clears the count', kept === 3 && steady.falls.high === 0);
+  }
 
   settings.set('graphics', 'auto');
   settings.set('autoTier', 'high');
@@ -1495,7 +1520,7 @@ console.log('\nthe figure stands in the weather, not on top of it');
     (shaders.match(/float cloudShadow\(vec3 world\)/g) || []).length === 1
     && /\$\{CLOUD_SHADOW_ONLY_GLSL\}/.test(shaders));
   ok('the player imports it rather than copying it',
-    /import \{ CLOUD_SHADOW_CHUNK \} from '\.\.\/world\/shaders\.js'/.test(effects));
+    /import \{[^}]*\bCLOUD_SHADOW_CHUNK\b[^}]*\} from '\.\.\/world\/shaders\.js'/.test(effects));
 
   // The patch has to hook chunks that exist. A replace on a chunk name three
   // does not have fails *silently* — it compiles perfectly and does nothing —
@@ -2752,8 +2777,8 @@ console.log('\nNothing is generated');
   // every one of them — which is the shape M17 exists to forbid: guard the
   // system, not the places that were wrong once.
   //
-  // So the whole of src is scanned, and the two deliberate uses are named here
-  // rather than left to be rediscovered. Both are rendering, neither invents
+  // So the whole of src is scanned, and the three deliberate uses are named here
+  // rather than left to be rediscovered. All are rendering, none invents
   // ground or content:
   //
   //   world/weather.js  the cloud deck. There is no per-frame photograph of
@@ -2763,16 +2788,19 @@ console.log('\nNothing is generated');
   //                     crown-scale relief over woodland — shading only,
   //                     nothing is built, the ground does not move, and it is
   //                     off wherever OpenStreetMap has no wood mapped (H1).
+  //   world/clouds.js   the deck again, in the round, with Best graphics on. The
+  //                     same reason and the same real cover, wind and rain; what
+  //                     is made up is the shape of each cloud, as it always was.
   //
   // Anything else using noise has to come here and say why.
-  const NOISE_ALLOWED = new Set(['world/shaders.js', 'world/weather.js']);
+  const NOISE_ALLOWED = new Set(['world/shaders.js', 'world/weather.js', 'world/clouds.js']);
   const NOISE = /\bsimplex\b|\bperlin\b|\bfbm\b|value ?noise|\bprocedural\b/i;
   const PRNG = /\bmakeRng\b|\bmulberry32\b|\bxorshift\b|\bsfc32\b|\bhash3\b|\brand3\b/;
   const all = readdirSync(new URL('../src/', import.meta.url), { recursive: true })
     .map(String).filter((f) => f.endsWith('.js'));
   ok(`the scan reaches the whole of src  (${all.length} files)`, all.length > 60);
   const noisy = all.filter((f) => !NOISE_ALLOWED.has(f) && NOISE.test(read(f)));
-  ok(`nothing outside the two rendering files reaches for noise  (${noisy.join(', ') || 'none'})`,
+  ok(`nothing outside the three rendering files reaches for noise  (${noisy.join(', ') || 'none'})`,
     noisy.length === 0);
   const seeded = all.filter((f) => PRNG.test(read(f)));
   ok(`and no file carries a seeded generator  (${seeded.join(', ') || 'none'})`,
@@ -2780,7 +2808,7 @@ console.log('\nNothing is generated');
   // The exemptions have to stay honest: if one of them stops using noise, it
   // should come off the list rather than sit there licensing a future use.
   const unused = [...NOISE_ALLOWED].filter((f) => !NOISE.test(read(f)));
-  ok(`and every exemption is still using it  (${unused.join(', ') || 'both'})`, unused.length === 0);
+  ok(`and every exemption is still using it  (${unused.join(', ') || 'all three'})`, unused.length === 0);
 }
 
 console.log('\ncheats');
@@ -3546,22 +3574,26 @@ console.log('\nThe HUD fits the window');
     Number.isFinite(slotWidth) && Number.isFinite(barGap) && Number.isFinite(shedAt)
       && slotWidth * 5 + barGap * 4 <= shedAt);
 
-  // A touch screen shrinks the slot to 74px, which is an icon and a keycap
-  // wide. The name and the burn-and-speed line were left in it and truncated
-  // mid-word; on a touch screen you pick a rocket by its colour.
+  // A touch screen shrinks the slot to an icon and a keycap wide. The name and
+  // the burn-and-speed line were left in it and truncated mid-word; on a touch
+  // screen you pick a rocket by its colour. A tablet's slots and a phone's.
   ok('and a touch-sized slot drops them too',
-    /body\.touch-active \.hud-hotbar \.slot \.slot-label[\s\S]{0,120}display: none/.test(css));
+    (css.match(/body\.touch-active \.hud-hotbar \.slot \.slot-text \{\s*display: none/g) ?? []).length === 2);
 
   // The touch hotbar used to run across the top, where the minimap is. On a
   // 390x844 phone the two overlapped by 133x44px, which hid rockets four and
   // five completely, and at 360 wide the bar ran off the left edge as well.
   ok('the touch hotbar sits above the controls, however many rows of them there are, not across the minimap',
-    /body\.touch-active \.hud-hotbar \{[\s\S]{0,200}bottom: max\(182px, calc\(var\(--touch-rows, 2\) \* 60px \+ 30px\)\)/.test(css));
+    /--controls: max\([\s\S]{0,120}var\(--touch-rows, 3\) \* \(var\(--pad-h\) \+ var\(--pad-gap\)\)/.test(css)
+    && /@media \(max-width: 700px\) and \(min-height: 461px\) \{[\s\S]{0,500}body\.touch-active \{\s*--bar-at: calc\(var\(--controls\) \+ 10px/.test(css)
+    && /\.hud-hotbar \{[\s\S]{0,80}bottom: var\(--bar-at\)/.test(css));
   // Six slots now, the sword with the rockets: sized for five, the sixth ran
   // off the edge of a phone. The count comes from the page.
-  ok('and every slot is sized to share the window, however many there are',
-    /body\.touch-active \.hud-hotbar \.slot \{[\s\S]{0,120}width: min\(74px, calc\(\(100vw - 28px\) \/ var\(--slots, 6\)\)\)/.test(css)
-    && /host\.style\.setProperty\('--slots', String\(this\.slots\.length\)\)/.test(readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8')));
+  const phoneSlot = Number(/\.hud \.hud-hotbar \.slot \{\s*flex: 0 1 (\d+)px/.exec(css)?.[1]);
+  ok(`and every slot is sized to share the window, however many there are  (six of ${phoneSlot}px)`,
+    phoneSlot >= 40 && phoneSlot * 6 + barGap * 5 <= 320 - 16
+    && /\.hud \.hud-hotbar \{[\s\S]{0,120}max-width: 100%/.test(css)
+    && /this\.element\.style\.setProperty\('--slots', String\(this\.slots\.length\)\)/.test(readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8')));
   // Steering by the stick there is nothing to aim, so touch hides the cross;
   // with the blade out there is.
   ok('and the crosshair is back whenever the sword is out',
@@ -3570,15 +3602,18 @@ console.log('\nThe HUD fits the window');
   // A phone on its side is 390px tall and the four things wanting the left
   // edge came to 431px of content, so they overlapped instead of overflowing:
   // the location panel sat on the toolbar, 282x91px of collision.
+  const short = css.slice(css.indexOf('@media (max-height: 460px) and (max-width: 1000px) {'));
   ok('a short window shrinks what wants the left edge',
-    /@media \(max-height: 460px\)[\s\S]{0,1400}\.location-figures[\s\S]{0,60}display: none/.test(css));
+    /\.climate-sub \{\s*display: none/.test(short)
+    && /\.hud \.hud-bottomleft \{\s*position: absolute;\s*top:/.test(short)
+    && /\.location-coords \{\s*display: none/.test(css));
   ok('and brings the controls down with it',
-    /@media \(max-height: 460px\)[\s\S]{0,1400}\.touch-stick \{[\s\S]{0,120}height: 92px/.test(css));
+    /:root \{\s*--stick: 92px/.test(short) && /\.touch-stick \{[\s\S]{0,200}height: var\(--stick\)/.test(css));
 
   // The licence requires the provider credits to stay on screen, and pale grey
   // text with nothing behind it is not on screen over pale ground.
   ok('the provider credits stay legible over any ground',
-    /\.hud-bottomright \{[\s\S]{0,700}text-shadow:/.test(css));
+    /\.hud-bottomright \{[^}]*text-shadow:/.test(css));
 
   // The slot label has to fit the slot and has to be true. It read
   // "dur 5 - pwr 5", which was neither, then "5s", which was not the burn,
@@ -6124,7 +6159,7 @@ console.log('\nThe compass says a number');
   // way you are pointed, and no number anywhere.
   ok('there is a live bearing readout', /data-id="compass-heading"/.test(hud));
   ok('and it is drawn', /\.compass-heading \{/.test(css));
-  ok('kept under the needle', /\.compass-heading[\s\S]{0,200}left: 150px/.test(css));
+  ok('kept under the needle', /\.compass-heading[\s\S]{0,200}left: 50%/.test(css));
   // Digits that do not change width as they count, or the readout jitters.
   ok('in figures that do not jitter', /font-variant-numeric: tabular-nums/.test(css));
   ok('padded to three', /padStart\(3, '0'\)/.test(hud));
@@ -6176,7 +6211,7 @@ console.log('\nThe minimap is whatever shape you want it');
   // minimap says how far down the top-right corner it reaches.
   ok('and on a narrow screen the compass keeps clear of it',
     /setProperty\('--minimap-top-right'/.test(minimap)
-    && /top: calc\(var\(--minimap-top-right, 0px\) \+ 14px\)/.test(css));
+    && /\.hud-compass \{\s*top: calc\(var\(--minimap-top-right, 0px\) \+ var\(--map-in\) \+ 4px/.test(css));
 }
 
 // ---------------------------------------------------------------------------
@@ -13301,6 +13336,417 @@ console.log('\nplayers throw shadows on whatever is under them');
     && GRAPHICS_PRESETS.low.playerShadows === 1 && GRAPHICS_PRESETS.ultra.playerShadows === MAX_PLAYER_SHADOWS);
   ok('the game updates them after you and the others are posed',
     /this\.avatar\.update\(player, dt, this\.camera\);\s*(?:\/\/[^\n]*\n\s*)*this\.shadows\.update\(/.test(src('game.js')));
+}
+
+console.log('\na beam of light you can stand in');
+{
+  /*
+    You land at a base on every world but Earth, and a base wears a beam: a
+    column of light added to whatever is behind it. From inside, that was the
+    whole screen, blue over the Moon's sky and white over its ground, until you
+    left. Standing on your own lander or on any waypoint did the same.
+  */
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Beacons } = await import('../src/world/beacons.js');
+  const { LocalFrame } = await import('../src/geo/frame.js');
+  const frame = new LocalFrame(0.674, 23.473);
+  const store = { waypoints: [{ id: 1, name: 'Here', lat: 0.674, lon: 23.473, colour: '#9fd3ff' }] };
+  const ground = -1900;
+  const beacons = new Beacons({ scene: new THREE.Scene(), store, frame, terrain: { heightAt: () => ground } });
+  const camera = new THREE.PerspectiveCamera(70, 1.6, 0.15, 260000);
+  const seen = (metres, up = 1.72) => {
+    camera.position.set(metres, ground + up, 0);
+    camera.updateMatrixWorld(true);
+    beacons.update(camera, { lat: 0.674, lon: 23.473 });
+    const beam = [...beacons.beams.values()][0];
+    return beam.mesh.visible ? beam.material.uniforms.uFade.value : 0;
+  };
+  ok(`there is nothing of it where it stands  (${seen(0)}, ${seen(2.3)} at 2.3 m)`, seen(0) === 0 && seen(2.3) === 0);
+  const rising = [2.5, 4, 5.5, 7, 8.7].map((m) => seen(m));
+  ok(`it comes up as you step away  (${rising.map((f) => f.toFixed(2)).join(', ')})`,
+    rising.every((f, i) => f > (rising[i - 1] ?? 0)) && rising.at(-1) > 0.95);
+  ok(`and is all there from nine metres off  (${seen(9).toFixed(2)})`, seen(9) > 0.99 && seen(400) > 0.98);
+  // Its middle is only somewhere you can be while it has a top over your head.
+  ok('flying straight over the top of one does not put it out', seen(0, 200000) > 0.9);
+  // Everything that wears a beam comes through here, or it would have the fault still.
+  const src = readFileSync(new URL('../src/world/beacons.js', import.meta.url), 'utf8');
+  ok('bases, landers, waypoints and your party all fade by the one line',
+    (src.match(/uFade\.value = /g) ?? []).length === 1);
+}
+
+console.log('\nBest graphics: a switch, and what it switches');
+{
+  const { DEFAULT_SETTINGS, GRAPHICS_PRESETS, SettingsStore, settings } = await import('../src/core/settings.js');
+  const { readJSON, writeJSON, removeKey } = await import('../src/core/storage.js');
+  const panel = readFileSync(new URL('../src/ui/settingsPanel.js', import.meta.url), 'utf8');
+
+  ok('it goes on with High and Ultra, and off with Low and Medium',
+    ['low', 'medium', 'high', 'ultra'].map((t) => GRAPHICS_PRESETS[t].applies.bestGraphics).join() === 'false,false,true,true');
+  ok('a fresh install starts on High, so it starts on',
+    DEFAULT_SETTINGS.bestGraphics === true && DEFAULT_SETTINGS.autoTier === 'high');
+  ok('there is a switch for it, under that name', /key: 'bestGraphics', label: 'Best graphics', type: 'toggle'/.test(panel));
+  const was = { graphics: settings.get('graphics'), tier: settings.get('autoTier') };
+  settings.set('graphics', 'low');
+  const low = settings.get('bestGraphics');
+  settings.set('bestGraphics', true);
+  const byHand = settings.get('bestGraphics') && settings.get('graphics') === 'low';
+  settings.set('graphics', 'ultra');
+  const ultra = settings.get('bestGraphics');
+  settings.set('bestGraphics', false);
+  const offByHand = settings.get('bestGraphics') === false && settings.get('graphics') === 'ultra';
+  settings.set('graphics', 'auto');
+  settings.set('autoTier', 'medium');
+  const medium = settings.get('bestGraphics');
+  settings.set('autoTier', 'high');
+  const high = settings.get('bestGraphics');
+  settings.set('graphics', was.graphics);
+  settings.set('autoTier', was.tier);
+  ok('choosing a level sets it', low === false && ultra === true);
+  ok('and it is yours to change at any of them', byHand && offByHand);
+  ok('Auto takes it along from level to level', medium === false && high === true);
+
+  // A save from before there was such a thing has it as its own level would.
+  const from = (saved) => {
+    const kept = readJSON('settings', null);
+    writeJSON('settings', saved);
+    const loaded = new SettingsStore().get('bestGraphics');
+    if (kept === null) removeKey('settings');
+    else writeJSON('settings', kept);
+    return loaded;
+  };
+  ok('a save on Low comes in with it off, and one on Ultra with it on',
+    from({ graphics: 'low', autoTier: 'high', defaultsVersion: 2 }) === false
+    && from({ graphics: 'ultra', autoTier: 'low', defaultsVersion: 2 }) === true
+    && from({ graphics: 'auto', autoTier: 'medium', defaultsVersion: 2 }) === false);
+  ok('and one that already says keeps what it says',
+    from({ graphics: 'low', bestGraphics: true, defaultsVersion: 3 }) === true);
+}
+
+console.log('\nwith Best graphics off the picture is the old one');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { LOOK, setLook, wearLook } = await import('../src/world/bestGraphics.js');
+  const { createSharedUniforms, createSkyMaterial, createTerrainMaterial } = await import('../src/world/shaders.js');
+  const { SeaFloor } = await import('../src/world/seaFloor.js');
+  const { EdgeWall } = await import('../src/world/edgeWall.js');
+  const { Clouds } = await import('../src/world/clouds.js');
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const shared = createSharedUniforms();
+  const scene = new THREE.Scene();
+  const clouds = new Clouds(scene, shared);
+  const drawn = {
+    ground: createTerrainMaterial(shared),
+    sky: createSkyMaterial(shared),
+    'sea floor': new SeaFloor(scene, shared).material,
+    'edge wall': new EdgeWall(scene, shared).material,
+    clouds: clouds.mesh.material,
+  };
+
+  setLook({ best: false, water: true, clouds: true });
+  ok('off, nothing in a shader knows it is there',
+    Object.values(drawn).every((m) => !Object.keys(m.defines ?? {}).some((d) => /^BEST_/.test(d))));
+  ok('water and clouds are parts of it, and nothing without it', !LOOK.water && !LOOK.clouds);
+  const version = drawn.ground.version;
+  ok('switching it on says so, once', setLook({ best: true, water: true, clouds: true }) === true
+    && setLook({ best: true, water: true, clouds: true }) === false);
+  ok('and every shader in play is built again with it in',
+    drawn.ground.version > version && 'BEST_GRAPHICS' in drawn.ground.defines
+    && 'BEST_WATER' in drawn.ground.defines && 'BEST_CLOUDS' in drawn['sea floor'].defines);
+  setLook({ best: true, water: false, clouds: false });
+  ok('the water setting still means what it says', 'BEST_GRAPHICS' in drawn.ground.defines && !('BEST_WATER' in drawn.ground.defines));
+  const gone = wearLook(new THREE.ShaderMaterial());
+  gone.dispose();
+  setLook({ best: false });
+  ok('and a square of ground thrown away is not kept for it', 'BEST_GRAPHICS' in gone.defines);
+
+  // A uniform a shader names and the material does not carry is not an error
+  // anywhere: it reads as nought, and what it was for is black.
+  const missing = [];
+  for (const [name, material] of Object.entries(drawn)) {
+    const text = `${material.vertexShader}\n${material.fragmentShader}`;
+    for (const [, uniform] of text.matchAll(/uniform\s+(?:(?:low|medium|high)p\s+)?\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;/g)) {
+      if (!(uniform in material.uniforms)) missing.push(`${name}: ${uniform}`);
+    }
+  }
+  ok(`every number the shaders read is one they are given  (${missing.join(', ') || 'none missing'})`, missing.length === 0);
+
+  // Everything new is inside its own #ifdef. Said here for the lines that would
+  // show the most if one got out: a stray one changes the old look for the
+  // machines that were spared the new one.
+  const plain = (text) => {
+    const out = [];
+    const stack = [];
+    for (const line of text.split('\n')) {
+      const best = /^\s*#if(n?)def\s+BEST_\w+/.exec(line);
+      if (best) stack.push({ best: true, on: Boolean(best[1]) });
+      else if (/^\s*#if/.test(line)) stack.push({ best: false, on: true });
+      else if (/^\s*#else/.test(line) && stack.at(-1)?.best) { stack.at(-1).on = !stack.at(-1).on; continue; }
+      if (stack.every((s) => s.on) && !best) out.push(line);
+      if (/^\s*#endif/.test(line)) stack.pop();
+    }
+    return out.join('\n');
+  };
+  const leaks = Object.entries(drawn).filter(([name]) => name !== 'clouds').filter(([, m]) =>
+    /airLight|throughAir|waterLight|seaSlopes|hillSun|inThisLight|cloudHere|dither\(/.test(plain(m.fragmentShader)));
+  ok(`none of it is outside its switch  (${leaks.map(([n]) => n).join(', ') || 'none'})`, leaks.length === 0);
+
+  // Off, the modelled clouds are put away as well as not drawn anew. They once
+  // stayed hanging where they were.
+  clouds.mesh.visible = true;
+  clouds.update(null, new THREE.PerspectiveCamera(), { cover: 0.5, rain: 0, time: 1, pinned: { x: 0, z: 0 } });
+  ok('turning it off puts the clouds away', clouds.mesh.visible === false && shared.uCloudLayer.value.w === 0);
+  ok('rain with streaks to it falls only with it on', /LOOK\.best[\s\S]{0,200}rain|rain[\s\S]{0,200}LOOK\.best/i.test(src('world/weather.js')));
+  setLook({ best: false });
+}
+
+console.log('\nthe sky is worked out, not painted');
+{
+  const { Atmosphere, groundLight, horizonSine, dustPhase } = await import('../src/world/atmosphere.js');
+  const at = (alt, metres = 2) => {
+    const air = new Atmosphere();
+    air.update(Math.sin((alt * Math.PI) / 180), metres);
+    return air;
+  };
+  const say = (c) => c.map((v) => Math.round(v * 255)).join(' ');
+  const noon = at(60);
+  const up = noon.colour(1, 0);
+  const low = noon.colour(0.03, -1);
+  ok(`a high sun's sky is deep blue overhead and pale at the horizon  (${say(up)}, ${say(low)})`,
+    up[2] > up[1] && up[1] > up[0] && up[2] > up[0] * 1.6 && low[0] > up[0] && low[2] - low[0] < up[2] - up[0]);
+  const dusk = at(2);
+  const beside = dusk.colour(0.12, 1);
+  const behind = dusk.colour(0.25, -1);
+  ok(`a sunset is gold over the sun and blue behind you  (${say(beside)}, ${say(behind)})`,
+    beside[0] > beside[2] * 1.2 && behind[2] > behind[0] * 1.2);
+  const [r, g, b] = dusk.sunlight;
+  ok(`and so is the light it throws  (${[r, g, b].map((v) => v.toFixed(2)).join(', ')})`, r > g && g > b);
+  ok('a high sun is white', noon.sunlight.every((v) => Math.abs(v / noon.sunlight[1] - 1) < 0.12));
+  ok('and gone at night', at(-8).sunlight.every((v) => v < 1e-3));
+  const high = at(60, 30000).colour(1, 0);
+  ok(`the sky darkens as you climb out of the air  (${say(up)} on the ground, ${say(high)} at 30 km)`, high[2] < up[2] * 0.5);
+  const night = at(-30).colour(0.6, 0);
+  ok(`it is dark at night and not black  (${say(night)})`, Math.max(...night) < 0.12 && Math.max(...night) > 0.01);
+  ok('the horizon drops below you as you climb', horizonSine(0) === 0 && horizonSine(10) < -0.05 && horizonSine(40) < horizonSine(10));
+  ok('dust throws light forwards', dustPhase(1) > dustPhase(0) * 10);
+
+  const air = new Atmosphere();
+  air.update(0.8, 10);
+  const first = air.version;
+  ok('nothing is worked out again until something has moved', air.update(0.8, 10) === false && air.version === first);
+  air.update(0.8 + 0.002, 10);
+  ok('a small move is spread over frames', air.version === first);
+  for (let i = 0; i < 20; i++) air.update(0.802, 10);
+  ok('and arrives', air.version > first);
+  air.update(0.1, 10);
+  ok('a jump in the time of day is done at once', near(air.current.sun, 0.1, 1e-9));
+
+  // The photograph was taken under a high sun and is right as it is.
+  const day = groundLight(60, noon.sunlight, noon.colour(0.5, 0));
+  ok('under a high sun the land is the photograph, untouched',
+    day.low === 0 && day.sun.every((v) => v === 0) && day.shade.every((v) => v === 1));
+  const evening = groundLight(6, at(6).sunlight, at(6).colour(0.5, 0));
+  ok('under a low one what faces it is gold and the shade is blue',
+    evening.sun[0] > evening.sun[2] * 1.3 && evening.shade[2] > evening.shade[0]);
+  const total = (l) => l.sun.reduce((a, v) => a + v, 0) + l.shade.reduce((a, v) => a + v, 0);
+  const steps = [50, 40, 30, 20, 10, 5, 1].map((alt) => total(groundLight(alt, at(alt).sunlight, at(alt).colour(0.5, 0))) / 3);
+  ok(`and it goes down gently, not a hundredfold  (${steps.map((v) => v.toFixed(2)).join(' ')})`,
+    steps.every((v) => v > 0.55 && v < 1.1));
+}
+
+console.log('\nmountains stand in the light');
+{
+  const { sweepLight } = await import('../src/world/hillShadows.js');
+  const cells = 96;
+  const cell = 40;
+  const heights = new Float32Array(cells * cells);
+  // A ridge a thousand metres high, north to south, and the sun low in the west.
+  for (let j = 0; j < cells; j++) heights[j * cells + 20] = 1000;
+  const alt = (20 * Math.PI) / 180;
+  const sun = { x: -Math.cos(alt), y: Math.sin(alt), z: 0 };
+  const light = new Float32Array(cells * cells);
+  const reach = new Float32Array(cells * cells);
+  sweepLight(heights, cells, cell, sun, light, reach);
+  const shaded = (i) => light[32 * cells + i] > heights[32 * cells + i];
+  const end = Array.from({ length: cells }, (_, i) => i).filter((i) => i > 20 && shaded(i)).at(-1);
+  // A thousand metres over the tangent of twenty degrees: two thousand seven hundred and forty-seven.
+  ok(`a ridge's shadow is as long as the sun makes it  (${(end - 20) * cell} m of 2747)`,
+    Math.abs((end - 20) * cell - 1000 / Math.tan(alt)) < cell * 1.5 && shaded(21));
+  ok('and falls away from the sun, not towards it', !shaded(10) && !shaded(19));
+  const overhead = { x: 0, y: 1, z: 0 };
+  sweepLight(heights, cells, cell, overhead, light, reach);
+  ok('a sun overhead throws none', !shaded(21));
+}
+
+console.log('\nwater that moves the way water does');
+{
+  const { WATER_LIGHT_GLSL, WAVE_LAYERS, seaSlope, waveSet, waveShares } = await import('../src/world/waves.js');
+  const waves = waveSet({ metres: 130, fan: 1 });
+  ok('the waves join up at the edge of the tile', waves.every(({ kx, kz }) => Number.isInteger(kx) && Number.isInteger(kz)));
+  const slope = waves.reduce((sum, { height }) => sum + (height * height) / 2, 0);
+  ok(`and all together have one unit of slope  (${slope.toFixed(3)})`, near(slope, 1, 1e-6));
+  // Over deep water a wave four times as long goes twice as fast.
+  const pace = ({ kx, kz, speed }) => speed / Math.hypot(kx, kz);
+  const byLength = [...waves].sort((a, b) => Math.hypot(a.kx, a.kz) - Math.hypot(b.kx, b.kz));
+  ok('long waves overtake short ones', pace(byLength[0]) > pace(byLength.at(-1)) * 2);
+  ok(`the wind steepens it, by Cox and Munk's measure  (${seaSlope(0)}, ${seaSlope(10).toFixed(4)})`,
+    near(seaSlope(0), 0.003, 1e-9) && near(seaSlope(10), 0.0542, 1e-4));
+  const calm = waveShares(1);
+  const gale = waveShares(20);
+  ok('a breeze raises no long waves and a gale does', calm[1] < 0.01 && gale[1] > 0.15);
+  ok('and there is always something left for ripples too small to draw',
+    [0.5, 3, 8, 15, 25].every((w) => waveShares(w).reduce((a, v) => a + v, 0) < 0.98));
+
+  // Read only where there is something of it to see: this is most of what the
+  // sea costs, and what is not read has to go somewhere or the far sea is glass.
+  ok('a size of wave too small to see is not read, and becomes roughness',
+    (WATER_LIGHT_GLSL.match(/if \(down < 5\.7/g) ?? []).length === WAVE_LAYERS.length
+    && (WATER_LIGHT_GLSL.match(/\} else sea\.z \+= uWaveShare\./g) ?? []).length === WAVE_LAYERS.length);
+  // The sun's path was one white sheet. It has a most it comes to, reached
+  // slowly, so there is always light and dark in it.
+  ok('and the sun on it never runs out into a blank', /glitter \* most \/ \(glitter \+ most\)/.test(WATER_LIGHT_GLSL));
+
+  // Where it goes is the photograph's say first, or there are waves on fields.
+  const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
+  ok('only what the photograph shows as water has waves on it',
+    /waterSeen/.test(shaders) && shaders.indexOf('waterSeen') < shaders.indexOf('seaSlopes('));
+  ok('and from a boat they do not climb the foot of a cliff',
+    /low \*= max\(1\.0 - smoothstep\(0\.0, 2\.0, vHeight\), smoothstep\([^)]*\(cameraPosition\.y - vWorld\.y\)/.test(shaders));
+  // The sheet under the sea is lit as its surface, so that a crack in the one
+  // is the colour of the other. A diver is under both, and saw a bright sky
+  // with clouds in it lying at the bottom of the sea.
+  const sheet = readFileSync(new URL('../src/world/seaFloor.js', import.meta.url), 'utf8');
+  ok('and from under it the deep is dark', /if \(cameraPosition\.y > 0\.0\) \{\s*colour = waterLight\(/.test(sheet));
+}
+
+console.log('\nclouds with a shape, from the weather that is there');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Clouds, cloudLayer, cloudShade, CLOUD_DRIFT } = await import('../src/world/clouds.js');
+  const { Rain } = await import('../src/world/rain.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  ok('as much of the map is cloud as the report says is covered',
+    near(cloudLayer(0.3).edge, 0.7, 1e-9) && near(cloudLayer(0.6).edge, 0.4, 1e-9));
+  ok('a sky covered from side to side has no gap left in it', cloudLayer(1).edge < 0);
+  ok('more of it is taller, until it is a blanket', cloudLayer(0.6).tall > cloudLayer(0.1).tall && cloudLayer(1).tall < cloudLayer(0.6).tall);
+  ok('and rain comes out of deep cloud', cloudLayer(0.8, 1).tall > cloudLayer(0.8, 0).tall + 500);
+  ok(`their shadows are deep in a broken sky and faint under a grey one  (${cloudShade(0.3).toFixed(2)}, ${cloudShade(1).toFixed(2)})`,
+    cloudShade(0.3) > 0.4 && near(cloudShade(1), 0.18, 1e-9));
+  ok('they go by at the speed they always have', near(Math.hypot(CLOUD_DRIFT.x, CLOUD_DRIFT.z), 9.4, 0.2));
+
+  const clouds = new Clouds(new THREE.Scene(), createSharedUniforms());
+  const over = (height) => ({ heightAt: () => height });
+  clouds.settleBase({ x: 0, z: 0 }, over(0), 0.1, true);
+  ok(`over the sea they sit where the deck always has  (${clouds.base} m)`, clouds.base === 2100);
+  clouds.settleBase({ x: 0, z: 0 }, over(3600), 0.1, true);
+  ok(`over a high plateau they are above it and not in it  (${clouds.base} m)`, clouds.base === 4900);
+  clouds.arrived = -Infinity;
+  clouds.looked = -Infinity;
+  clouds.settleBase({ x: 0, z: 0 }, over(0), 1, false);
+  ok('and flying from one to the other they sink, not jump', clouds.base < 4900 && clouds.base > 4890);
+
+  const rain = new Rain(new THREE.Scene());
+  const camera = new THREE.PerspectiveCamera();
+  const sky = new THREE.Color(0.6, 0.65, 0.7);
+  rain.update(camera, 0.016, 1, { precipitation: 0.5, kind: 'rain', windKph: 10 }, sky);
+  const streak = rain.material.uniforms.uPast.value.clone();
+  camera.position.set(0, 0, -5000);
+  rain.update(camera, 0.016, 1.016, { precipitation: 0.5, kind: 'rain', windKph: 10 }, sky);
+  ok('a teleport in the rain does not smear it across the screen',
+    rain.material.uniforms.uPast.value.distanceTo(streak) < 0.01);
+}
+
+console.log('\nthe interface on a phone, and on nothing bigger');
+{
+  const { PHONE, minimapRoom } = await import('../src/ui/minimap.js');
+  const css = readFileSync(new URL('../styles/main.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const hud = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+
+  /** Whether a media query is met by a window this size, with a mouse. */
+  const met = (query, w, h) => query.split(',').some((all) => all.split(' and ').every((one) => {
+    const [, end, side, px] = /\((min|max)-(width|height): (\d+)px\)/.exec(one) ?? [];
+    if (!end) return false;
+    const size = side === 'width' ? w : h;
+    return end === 'min' ? size >= Number(px) : size <= Number(px);
+  }));
+  const blocks = [];
+  for (const { 0: head, 1: query, index } of css.matchAll(/@media ([^{]+)\{/g)) {
+    let depth = 1;
+    let i = index + head.length;
+    const from = i;
+    for (; depth; i++) depth += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0;
+    blocks.push({ query: query.trim(), text: css.slice(from, i - 1) });
+  }
+  // A tablet under your thumbs is laid out for thumbs, and that is another matter.
+  const shrunk = (w, h) => blocks.filter(({ query }) => met(query, w, h))
+    .filter(({ text }) => /font-size:|--bar-h:|--slot:|--map-in:|\.slot \{[^}]*width:/
+      .test(text.replace(/body\.touch-active[^{}]*\{[^}]*\}/g, ''))).map(({ query }) => query);
+
+  // "Don't make normal or larger screens have tiny UI." 1280 by 585 is what is
+  // left for the page on an ordinary laptop, with the browser's own bars there.
+  const normal = [[1024, 600], [1093, 545], [1280, 585], [1280, 552], [1366, 640], [1440, 900], [1920, 950], [2560, 1300]];
+  const small = normal.map(([w, h]) => shrunk(w, h)).flat();
+  ok(`no window of ordinary size has anything made smaller  (${small.join('; ') || 'none'})`, small.length === 0);
+  ok('a phone does, whichever way up', shrunk(390, 664).includes(PHONE) && shrunk(844, 390).includes(PHONE));
+  ok('and the map and the stylesheet mean the same thing by a phone', css.includes(`@media ${PHONE} {`));
+
+  // The map is a third of the shorter side, as it was, on everything else.
+  ok('the map is the size it was on a computer or a tablet',
+    [...normal, [768, 1024], [820, 1180]].every(([w, h]) => minimapRoom(w, h, false) === Math.max(100, Math.round(Math.min(w, h) * 0.34))));
+  const phones = [[320, 568], [360, 640], [390, 844], [430, 932], [844, 390]].map(([w, h]) => minimapRoom(w, h, true));
+  ok(`and about a quarter across on a phone, never too small to read  (${phones.join(', ')})`,
+    phones.every((px) => px >= 84 && px <= 110));
+
+  // What is left beside the hotbar is what the two corners may have, so what
+  // the stylesheet thinks a slot is has to be what a slot is.
+  const slot = Number(/--slot: (\d+)px/.exec(css)?.[1]);
+  ok('the corners know how wide the hotbar is', slot === Number(/\.hud-hotbar \.slot \{[^}]*?[^-]width: (\d+)px/.exec(css)?.[1]));
+  const { HUD } = await import('../src/ui/hud.js');
+  const rows = (shown) => {
+    const it = { cache: new Map(['hearts', 'oxygen', 'locator'].map((id) => [`${id}:hidden`, !shown.includes(id)])), element: { dataset: {} } };
+    HUD.prototype.countRows.call(it);
+    return it.element.dataset.rows;
+  };
+  ok('and how many rows are standing on it',
+    rows([]) === '0' && rows(['oxygen']) === '1' && rows(['hearts', 'oxygen']) === '1' && rows(['hearts', 'locator']) === '2');
+  // Upright on a phone the place line stands on the hearts, the locator and the
+  // hotbar, and the chat stands on that. With both rows there it stood in it.
+  const [bar, row2, chat] = [/--bar-h: (36)px/, /data-rows='2'\] \{\s*--vitals: (\d+)px/, /body\.touch-active \.chat \{\s*bottom: calc\(var\(--controls\) \+ (\d+)px/]
+    .map((what) => Number(what.exec(css)?.[1]));
+  ok(`and the chat stands clear of the place line above them  (${chat} px)`, chat >= 10 + bar + row2 + 40);
+
+  ok('a phone has a menu button with the rest behind it',
+    /class="toolbar-menu" data-menu aria-expanded="false"/.test(hud) && /setAttribute\('aria-expanded', String\(open\)\)/.test(hud)
+    && /\.toolbar\.open \.toolbar-list/.test(css));
+  // The game is a page, and a page zooms under two fingers unless it is told not to.
+  const page = /<meta name="viewport" content="([^"]+)"/.exec(readFileSync(new URL('../index.html', import.meta.url), 'utf8'))?.[1];
+  const single = /<meta name="viewport" content="([^"]+)"/.exec(readFileSync(new URL('./bundle.mjs', import.meta.url), 'utf8'))?.[1];
+  ok('the page does not zoom under a pinch, in either edition', page === single && /maximum-scale=1/.test(page) && /viewport-fit=cover/.test(page));
+
+  // The big map by hand: the place under a finger stays under it.
+  const { WorldMap } = await import('../src/ui/worldmap.js');
+  const map = Object.create(WorldMap.prototype);
+  Object.assign(map, { open: true, zoom: 6, centre: { lat: 40, lon: 14 }, fingers: new Map(), hold: null,
+    canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 600 }) }, setZoom(z) { this.zoom = z; } });
+  map.fingers.set(1, { x: 100, y: 200 });
+  map.takeHold();
+  const held = map.hold?.at;
+  map.fingers.set(1, { x: 180, y: 260 });
+  map.dragByHand();
+  const now = map.pointToLatLon({ clientX: 180, clientY: 260 });
+  ok('one finger moves the big map', held && near(now.lat, held.lat, 1e-6) && near(now.lon, held.lon, 1e-6));
+  map.fingers.clear();
+  map.fingers.set(1, { x: 150, y: 300 });
+  map.fingers.set(2, { x: 200, y: 300 });
+  map.takeHold();
+  const between = map.hold.at;
+  map.fingers.set(1, { x: 75, y: 300 });
+  map.fingers.set(2, { x: 275, y: 300 });
+  map.dragByHand();
+  const after = map.pointToLatLon({ clientX: 175, clientY: 300 });
+  ok(`and two, four times as far apart, bring it two levels nearer  (z${map.zoom})`,
+    near(map.zoom, 8, 1e-9) && near(after.lat, between.lat, 1e-6) && near(after.lon, between.lon, 1e-6));
+  const { TOUCH_ROWS } = await import('../src/ui/help.js');
+  ok('and the help card says what the thumbs do', TOUCH_ROWS.length >= 8 && TOUCH_ROWS.every(([name, what]) => name && what));
 }
 
 console.log('\nevery module still parses');

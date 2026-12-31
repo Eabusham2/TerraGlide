@@ -1,6 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { ROCKET_COLOURS } from './player.js';
-import { CLOUD_SHADOW_CHUNK } from '../world/shaders.js';
+import { CLOUD_SHADOW_CHUNK, inTheSameAir } from '../world/shaders.js';
+import { wearLook } from '../world/bestGraphics.js';
 
 /**
  * The trail behind the fireworks.
@@ -252,7 +253,11 @@ export function litLikeTheWorld(material, shared) {
           '#include <opaque_fragment>',
           'outgoingLight *= cloudShadow(vCloudWorld);\n#include <opaque_fragment>',
         );
+      // With Best graphics on, a hill between you and a low sun as well, and
+      // the haze the ground is seen through.
+      inTheSameAir(shader, shared);
     };
+    wearLook(one);
     one.needsUpdate = true;
   }
   return material;

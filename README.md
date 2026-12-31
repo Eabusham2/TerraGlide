@@ -75,6 +75,10 @@ files, and `npm run check` builds and runs the quick checks.
 on-screen stick and buttons appear by themselves: left thumb moves, drag the
 right side to look, buttons for wings, boost, jump, dive, 2x, teleport and the
 map. Dive is held: it drops the nose in the air and takes you under in water.
+On the world map one finger moves it and two zoom. A phone's screen is mostly
+for the view: the toolbar is one button in the corner with the rest behind it,
+the minimap is a quarter of the way across, and everything is drawn smaller. A
+tablet, a laptop or anything bigger has it all at full size.
 
 **Game controllers** — an Xbox, PlayStation, Switch Pro or any other controller
 the browser knows works as it is: plug it in or pair it and press a button.
@@ -604,13 +608,25 @@ One rule, applied in one order, everywhere:
 4. **Generated**, and only then. This list is nearly empty now, and that is
    the point of keeping it: building interiors were on it and were removed —
    an invented staircase inside a real address is exactly what this list exists
-   to prevent — and so was the whole-world generator. Two things are left, and
-   neither moves ground or places an object:
+   to prevent — and so was the whole-world generator. Three things are left, and
+   none of them moves ground or places an object:
 
    - **The daylight.** Sun position, sky colour, haze and cloud shadow are
      computed from where you are and what time it is. The photograph was taken
      in whatever light it was taken in; this is the light you are looking at
-     it in.
+     it in. With **Best graphics** on it is worked out rather than chosen: the
+     sky is sunlight scattered by the standard atmosphere, for the height of
+     the sun and your own, and far ground fades into that same sky. While the
+     sun is low the ground takes its colour, and mountains throw the shadows
+     their measured heights throw. Under a high sun the photograph is drawn
+     exactly as it is.
+   - **The outline of each cloud, and of each wave.** How much of the sky is
+     covered, the rain and the wind are the weather's. Nobody publishes the
+     shape of a cloud or a picture of the sea this second, so those are made
+     up: clouds you can fly round with Best graphics on, a flat sheet with it
+     off, and waves as steep as that wind has been measured to raise. Waves go
+     only where the photograph shows water, and the water's own colour is the
+     photograph's.
    - **Snow above the seasonal snow line**, as a tint of at most 45% on ground
      that is not too steep, fading in over a kilometre of height. The snow
      line itself is computed from the place's climate rather than picked.
@@ -716,8 +732,18 @@ how much world there is, then how good all of it looks. The render scale never
 goes below three quarters, because a world drawn small and stretched back up is
 a different, worse-looking game; past that floor the horizon comes in, and only
 when there is no horizon left to give does the preset move a step — quickly
-downwards, slowly back up. It says so when it does, and picking one by hand
-takes it from there.
+downwards, slowly back up, and slower again each time a step up has not held.
+It says so when it does, and picking one by hand takes it from there.
+
+**Best graphics**, in **Settings → Graphics**, is the most realistic picture of
+Earth the game can draw: a sky and haze worked out from the air itself, golden
+light and mountain shadows while the sun is low, clouds with a shape to them
+that you can fly between and over, water that moves, mirrors the sky and
+glitters, and people and cities lit by the same light as the ground. High and
+Ultra switch it on and Low and Medium switch it off, and you can change it at
+any of them. Off, everything is drawn as it was before there was such a thing,
+for what it cost then. The other worlds have their own skies and are not
+touched by it.
 
 **Escape pauses.** Any menu stops the world — movement, timers and the burn on
 a firework all freeze — while the frame is still drawn and tiles keep arriving,
@@ -776,7 +802,8 @@ src/
                     the worlds, their orbits and their place names
   tiles/            provider registry, worker, imagery streamer, elevation field
   world/            terrain quadtree, shaders, sky, weather, scenery, buildings,
-                    panorama, teleport
+                    panorama, teleport; and Best graphics: the air, clouds, waves,
+                    rain and the shadows of mountains
   player/           state, walking and collision, elytra physics, autopilot, avatar
   camera/           camera rig, freecam, input and mouse modes, game controllers, VR
   ui/               HUD, minimap, world map, settings, cheats, help, waypoints,
