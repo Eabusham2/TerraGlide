@@ -1,0 +1,30 @@
+{
+ "alps_day": {
+  "ms": 19,
+  "alt": 63.7,
+  "az": 146.6,
+  "y": 1750,
+  "calls": 592,
+  "opened": 9.595,
+  "state": {
+   "d": 588,
+   "b": 1630,
+   "q": 0,
+   "e": 0,
+   "n": 645,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 21.7,
+    "cpu": 8.8
+   },
+   "x2": {
+    "all": 33.1,
+    "cpu": 9.7
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ }
+}

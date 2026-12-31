@@ -1,0 +1,86 @@
+{
+ "alps_day": {
+  "ms": 23,
+  "alt": 63.7,
+  "az": 146.6,
+  "y": 1750,
+  "calls": 592,
+  "opened": 10.547,
+  "state": {
+   "d": 588,
+   "b": 1659,
+   "q": 0,
+   "e": 0,
+   "n": 705,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 27.1,
+    "cpu": 9.4
+   },
+   "x2": {
+    "all": 47.2,
+    "cpu": 13.3
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "alps_golden": {
+  "ms": 22,
+  "alt": 5.7,
+  "az": -61.6,
+  "y": 1750,
+  "calls": 592,
+  "opened": 10.547,
+  "state": {
+   "d": 588,
+   "b": 1659,
+   "q": 0,
+   "e": 0,
+   "n": 705,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 28.1,
+    "cpu": 9.9
+   },
+   "x2": {
+    "all": 50.1,
+    "cpu": 13.8
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ },
+ "above_clouds": {
+  "ms": 23,
+  "alt": 51.8,
+  "az": 114.2,
+  "y": 5200,
+  "calls": 887,
+  "opened": 8.808,
+  "state": {
+   "d": 883,
+   "b": 2312,
+   "q": 0,
+   "e": 0,
+   "n": 585,
+   "calm": 25
+  },
+  "log": [],
+  "timing": {
+   "x1": {
+    "all": 27.5,
+    "cpu": 10.3
+   },
+   "x2": {
+    "all": 47.2,
+    "cpu": 13
+   },
+   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+  }
+ }
+}
