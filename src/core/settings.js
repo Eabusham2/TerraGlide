@@ -87,19 +87,22 @@ export const DEFAULT_SETTINGS = {
    */
   woodlandRelief: true,
   /**
-   * Snow above the seasonal snow line.
+   * Snow, lying where it is lying today.
    *
    * The one seasonal thing the imagery cannot say for itself: a satellite
    * mosaic is stitched from whatever was cloud-free, which is usually summer,
-   * so a January alp photographs green. It is a tint of at most 45% on ground
-   * that is not too steep, fading in over a kilometre of height, above a line
-   * computed from the place's own climate.
+   * so a January alp photographs green. How deep it lies comes from the weather
+   * service, for where you are and for the heights round about, and from the
+   * season where that cannot be reached. It is a layer and not a colour: you
+   * stand on it, sink into it and leave a trail in it. See world/snow.js.
    *
-   * It is also the only thing left on the generated list that touches the
-   * ground's colour, which is why it has a switch: turn it off and what you
-   * see is the photograph and the daylight, and nothing else.
+   * It took the place of 'seasonalSnow', a white tint of up to 45%. Not the same
+   * key: somebody who had switched the tint off had not said a word about this.
+   *
+   * It has a switch because it touches the ground's colour: turn it off and what
+   * you see is the photograph and the daylight, and nothing else.
    */
-  seasonalSnow: true,
+  realSnow: true,
   /**
    * Water shaded as water, wherever the picture gets it wrong.
    *

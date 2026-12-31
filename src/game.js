@@ -52,6 +52,7 @@ import { Woodland } from './world/woodland.js';
 import { Landers } from './world/lander.js';
 import { Sky } from './world/sky.js';
 import { Terrain } from './world/terrain.js';
+import { Snow } from './world/snow.js';
 import { Weather } from './world/weather.js';
 import { CheatPanel } from './ui/cheatPanel.js';
 import { exploration } from './ui/exploration.js';
@@ -297,6 +298,11 @@ export class Game {
       terrain: this.terrain,
       buildings: this.buildings,
     });
+    // What is lying on the ground, and what has been trodden into it.
+    this.snow = new Snow(this.shared, {
+      size: () => (settings.tier === 'low' ? 512 : settings.tier === 'medium' || matchMedia('(pointer: coarse)').matches ? 1024 : 2048),
+    });
+    this.controller.snow = this.snow;
     this.avatar = new Avatar(this.scene, this.shared);
     // A shadow to stand on and a trail behind the fireworks. Both are drawn
     // rather than shadow-mapped; see player/effects.js for why.
@@ -357,6 +363,8 @@ export class Game {
     // Playing on a server, when that is what this page is. See core/boot.js:
     // the choice was made before anything loaded and holds until a reload.
     this.session = ONLINE ? new OnlineSession(this) : null;
+    // Everybody else walks in the snow as well, and leaves a trail in it.
+    if (this.session) this.session.remote.footing = (...who) => this.footingOf(...who);
     // The friend choices in Settings → Online can be changed playing alone,
     // and the account's own would replace them at the next sign-in: marked
     // to be sent instead, as a change made while disconnected is.
@@ -1057,7 +1065,77 @@ export class Game {
       water: settings.get('waterShading'),
       // Not in a headset: they are made for one eye, and it keeps the flat deck.
       clouds: settings.get('weather') && this.clouds && !this.vr?.presenting,
+      snow: settings.get('realSnow'),
     });
+  }
+
+  /**
+   * How much snow is lying, before anybody moves: what you are about to walk on.
+   *
+   * The weather service says, and while its first answer is on the way nothing is
+   * changed; where it cannot be reached the season does. See geo/snowCover.js.
+   */
+  laySnow(dt) {
+    if (this.frame.anchorSerial !== this.snowLaidOut) this.snow.moved(null);
+    this.snowLaidOut = this.frame.anchorSerial;
+    const { lat, lon } = this.player;
+    const seen = ON_EARTH && observedWeather.fresh(lat, lon) ? observedWeather.current : null;
+    const climateLineM = this.sky.climate?.snowFromM;
+    const waiting = climateLineM === undefined || (!seen && !observedWeather.failed);
+    if (seen) observedWeather.lookAround(climateLineM);
+    this.snow.lay(dt, {
+      on: LOOK.snow, climateLineM, seen, waiting, groundM: this.controller.bareGround,
+    });
+    this.player.snowLaid = this.controller.onScan ? 0 : this.snow.depthAt(this.controller.bareGround);
+  }
+
+  /**
+   * How far above the ground to draw somebody else: as far up in the snow as
+   * their own steps leave them. What they send is where they would be with none,
+   * because how much there is and whether it is drawn at all is this page's
+   * affair and not theirs. See OnlineSession.sendState.
+   */
+  footingOf(p, pose, dt, alt) {
+    if (!pose) {
+      this.snow.gone(p.id);
+      return 0;
+    }
+    if (!LOOK.snow || !(p.distance < 400)) return 0;
+    const { x, z } = pose.position;
+    const ground = this.terrain.heightAt(x, z);
+    return this.snow.walkOther(p.id, dt, {
+      x,
+      y: alt,
+      z,
+      vx: pose.velocity.x,
+      vy: pose.velocity.y,
+      vz: pose.velocity.z,
+      yaw: pose.yaw,
+      height: pose.height,
+      onGround: pose.onGround,
+      // On a roof, or on a street of the scan's that is nowhere near the map's ground.
+      clear: pose.swimming || (pose.onGround && Math.abs(alt - ground) > 3)
+        || Boolean(this.terrain.covered3d?.(x, z)),
+    }, p.avatar, ground, (nx, nz) => this.terrain.normalAt(nx, nz));
+  }
+
+  /** Your own feet in it, once you have been posed for this frame. */
+  walkInSnow(dt) {
+    const { player, controller, snow } = this;
+    const normalAt = (x, z) => this.terrain.normalAt(x, z);
+    snow.walk(dt, {
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+      vx: player.velocity.x,
+      vy: player.velocity.y,
+      vz: player.velocity.z,
+      yaw: player.yaw,
+      height: player.height,
+      onGround: player.onGround,
+      // Out of it for one reason or another: in the sea, or up on a roof.
+      clear: player.swimming || player.dead || !controller.onSnow,
+    }, this.avatar, controller.bareGround, normalAt);
   }
 
   /**
@@ -1382,10 +1460,11 @@ export class Game {
   }
 
   /**
-   * What has to be drawn before the frame that reads it. Nothing at all with
-   * Best graphics off.
+   * What has to be drawn before the frame that reads it: the prints in the snow,
+   * where there are any, and with Best graphics on the waves and the clouds.
    */
   drawAhead() {
+    this.snow.draw(this.renderer);
     if (!LOOK.best) {
       // Switched off with a sky full of them, they would hang there for good.
       if (this.clouds) this.clouds.mesh.visible = false;
@@ -1485,6 +1564,7 @@ export class Game {
 
     this.watchGround();
     let movement = this.input.movement();
+    this.laySnow(dt);
     // In a headset the head looks, before anything moves. See camera/vr.js.
     this.vr.readHead(player, this.rig.isFreecam ? this.rig.freecam : null);
     // Auto-travel flies the wings itself, level; Do a Barrel Roll steps aside
@@ -1500,7 +1580,7 @@ export class Game {
       player.snapRender();
     } else if (this.rig.isFreecam) {
       const ground = this.terrain.heightAt(this.rig.freecam.position.x, this.rig.freecam.position.z);
-      this.rig.updateFreecam(dt, movement, ground);
+      this.rig.updateFreecam(dt, movement, ground + this.snow.depthAt(ground));
       player.tickTimers(dt);
       player.snapRender();
     } else if (this.settling && !this.wantsControl(movement)) {
@@ -1546,6 +1626,8 @@ export class Game {
       // behind by the rebase in a visible streak.
       rebasedX = player.position.x - wasX;
       rebasedZ = player.position.z - wasZ;
+      this.snow.moved({ x: rebasedX, z: rebasedZ });
+      this.snowLaidOut = this.frame.anchorSerial;
     }
     player.syncGeo();
 
@@ -1641,7 +1723,7 @@ export class Game {
     // Nowhere else has a weather service, or weather this could draw: no
     // cloud, no rain, and the deck stays put away.
     if (ON_EARTH) {
-      observedWeather.fetch(player.lat, player.lon);
+      observedWeather.fetch(player.lat, player.lon, this.controller.bareGround);
       this.weatherState = observedWeather.fresh(player.lat, player.lon)
         ? observedWeather.current
         : weatherAt({
@@ -1774,6 +1856,7 @@ export class Game {
     // under them — the relief, the sea, a scanned street. After both the body
     // and the other players have been posed for this frame. See playerShadows.js.
     this.shadows.update(this.camera, { avatar: this.avatar, dead: player.dead }, this.session?.remote.players.values());
+    this.walkInSnow(dt);
 
     const fresh = exploration.visit(player.lat, player.lon, player.altitudeAboveGround, this.seenRadius());
     // Onto everybody's map at once as well, so its count on the world map moves

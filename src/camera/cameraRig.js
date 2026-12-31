@@ -492,7 +492,8 @@ export class CameraRig {
       // in anything else does: it comes closer, it does not climb the scenery.
       let reach = 1;
       // On a scanned street below the height field, that field is not ground.
-      const under = player.floorDrop ?? 0;
+      // And where snow lies on it, the snow is.
+      const under = (player.floorDrop ?? 0) - (player.snowLaid ?? 0);
       if (terrain) {
         const clearance = player.height * 0.35;
         for (let step = 1; step <= CHASE_PROBES; step += 1) {

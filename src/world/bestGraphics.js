@@ -20,10 +20,10 @@ import { MIE_FORWARD, RAYLEIGH, SKY_COLUMNS, SKY_ROWS } from './atmosphere.js';
  */
 
 /** What is switched on, for the code that is not a shader. Set by setLook and nothing else. */
-export const LOOK = { best: false, water: false, clouds: false };
+export const LOOK = { best: false, water: false, clouds: false, snow: false };
 
 /** The same, as the names the shaders know them by. */
-const DEFINES = { best: 'BEST_GRAPHICS', water: 'BEST_WATER', clouds: 'BEST_CLOUDS' };
+const DEFINES = { best: 'BEST_GRAPHICS', water: 'BEST_WATER', clouds: 'BEST_CLOUDS', snow: 'REAL_SNOW' };
 
 /** Every live material drawn in one look or the other. */
 const wearing = new Set();
@@ -44,14 +44,20 @@ export function wearLook(material) {
 }
 
 /**
- * Change the look. `want` is what the settings ask for: { best, water, clouds }.
- * Water and clouds are parts of it, and mean nothing without the whole.
+ * Change the look. `want` is what the settings ask for: { best, water, clouds, snow }.
+ * Water and clouds are parts of it, and mean nothing without the whole. Snow has
+ * a switch of its own and lies on the ground whichever way the rest is drawn.
  *
  * @returns {boolean} whether anything changed
  */
 export function setLook(want) {
   const best = Boolean(ON_EARTH && want.best);
-  const next = { best, water: Boolean(best && want.water), clouds: Boolean(best && want.clouds) };
+  const next = {
+    best,
+    water: Boolean(best && want.water),
+    clouds: Boolean(best && want.clouds),
+    snow: Boolean(ON_EARTH && want.snow),
+  };
   if (Object.keys(next).every((part) => LOOK[part] === next[part])) return false;
   Object.assign(LOOK, next);
   for (const material of wearing) {

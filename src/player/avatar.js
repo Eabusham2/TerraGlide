@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three/three.module.js';
-import { clamp, damp, dampAngle, wrapAngle } from '../core/math.js';
+import { clamp, damp, dampAngle, smoothstep, wrapAngle } from '../core/math.js';
 import { ASSET_BASE } from '../core/paths.js';
 import { SWORD_SLOT } from '../net/protocol.js';
 
@@ -375,6 +375,15 @@ const VIEW_AIM = new THREE.Vector3(-0.3, 0.55, -0.78).normalize();
 const CLOTH_TILES_PER_HEIGHT = 16.5;
 
 const HIP_Y = 0.51;
+/**
+ * A jump, as the legs and arms do it: how fast it is going up at the start,
+ * metres a second for a grown person, and how long somebody has to be falling
+ * before it is a fall and not a step down off something.
+ */
+const LEAP_MPS = 8.4;
+const FALL_AFTER_S = 0.2;
+/** How far the hips drop as the legs take a landing, as a share of your height. */
+const LANDING_DIP = 0.03;
 const LEG_LENGTH = 0.46;
 const BOOT_HEIGHT = 0.05;
 
@@ -4579,6 +4588,8 @@ export class Avatar {
     this.armL.pivot.rotation.x = -fore * 0.8;
     this.armR.pivot.rotation.x = fore * 0.8;
 
+    this.poseLeap(player, dt);
+
     // Arms reach out in front in the air — which is what you see of yourself.
     //
     // Not as far in front from inside your own head. The pose turns about your
@@ -4814,6 +4825,79 @@ export class Avatar {
     // Last, because it measures against where the camera actually is.
     this.hideWhatIsInYourEye(camera);
     this.holdSword(player, dt);
+  }
+
+  /**
+   * A jump: up off one leg with the arms thrown up after it, opening out over the
+   * top, legs together and reaching for the ground on the way down, and the hips
+   * dropping as they take the landing.
+   *
+   * It used to be the walk, stopped: whatever the legs were doing when you left
+   * the ground they went on slowly doing, and you slid up and down like a chess
+   * piece. Read off how fast you are rising rather than off a clock, so it fits a
+   * jump of any height, a fall off a roof, and the Moon.
+   */
+  poseLeap(player, dt) {
+    const off = player.mode === 'fall' && !player.onGround && !player.swimming && !player.dead;
+    const rising = (player.velocity?.y ?? 0) / (LEAP_MPS * Math.sqrt(player.scale ?? 1));
+    if (off) {
+      if (!this.aloft) {
+        // Up off whichever leg is behind, and further apart the faster you were going.
+        this.leapLead = Math.sin(this.walkPhase) >= 0 ? 1 : -1;
+        this.leapRun = clamp(player.horizontalSpeed / 3.2, 0, 1);
+      }
+      this.aloft = (this.aloft ?? 0) + Math.max(dt, 1e-4);
+      this.fellAt = Math.min(this.fellAt ?? 0, rising);
+    } else {
+      if (this.aloft > FALL_AFTER_S && player.onGround) {
+        this.landing = clamp(-(this.fellAt ?? 0), 0.4, 1.4);
+      }
+      this.aloft = 0;
+      this.fellAt = 0;
+    }
+    // A step down off a kerb is not a jump.
+    const leaping = off && (rising > 0.15 || this.aloft > FALL_AFTER_S || (this.leap ?? 0) > 0.3);
+    this.leap = damp(this.leap ?? 0, leaping ? 1 : 0, leaping ? 18 : 14, dt);
+    this.landing = damp(this.landing ?? 0, 0, 7, dt);
+    this.leapRise = damp(this.leapRise ?? 0, off ? clamp(rising, -1, 1) : 0, 16, dt);
+    if (this.leap < 0.002 && this.landing < 0.002) return;
+
+    const on = this.leap * (1 - this.glideBlend);
+    const up = smoothstep(-0.25, 0.7, this.leapRise);
+    const down = smoothstep(0.1, -0.8, this.leapRise);
+    const run = this.leapRun ?? 0;
+    const lead = this.leapLead ?? 1;
+    // The leg in front comes up, the one behind has just pushed off. Coming
+    // down they meet, a little in front of you, where the ground is about to be.
+    const front = up * (0.35 + 0.45 * run) + down * (0.16 + 0.16 * run);
+    const back = -up * (0.12 + 0.55 * run) + down * (0.10 - 0.16 * run);
+    const mix = (limb, x, z) => {
+      const r = limb.pivot.rotation;
+      r.x += (x - r.x) * on;
+      r.z += (z - r.z) * on;
+    };
+    mix(this.legL, lead > 0 ? front : back, -0.05);
+    mix(this.legR, lead > 0 ? back : front, 0.05);
+    // From inside, hands thrown up are hands in front of your eyes: half as far.
+    const reach = this.firstPerson ? 0.45 : 1;
+    // A long way to fall, and the arms start looking for something to hold.
+    const flail = smoothstep(0.7, 1.6, this.aloft ?? 0) * Math.sin((this.aloft ?? 0) * 9) * 0.35;
+    const fling = (0.75 - 0.35 * run) * up;
+    const out = (0.22 * up + 0.95 * down) * reach;
+    mix(this.armL, (fling + (lead > 0 ? -0.45 : 1.0) * run * up + 0.25 * down + flail) * reach, -out);
+    mix(this.armR, (fling + (lead > 0 ? 1.0 : -0.45) * run * up + 0.25 * down - flail) * reach, out);
+
+    // And down on both feet, one a little in front of the other, the hips
+    // dropping by what that takes off the length of the legs.
+    const dip = this.landing * (1 - this.leap) * (1 - this.glideBlend);
+    if (dip > 0.002) {
+      const open = Math.sqrt((2 * LANDING_DIP * dip) / LEG_LENGTH);
+      this.legL.pivot.rotation.x += open * lead;
+      this.legR.pivot.rotation.x -= open * lead;
+      this.armL.pivot.rotation.z -= 0.35 * dip * reach;
+      this.armR.pivot.rotation.z += 0.35 * dip * reach;
+      this.root.position.y -= LANDING_DIP * dip * player.height;
+    }
   }
 
   /**

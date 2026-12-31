@@ -15,6 +15,8 @@ mesh.frustumCulled = false;
 const scene = new THREE.Scene();
 scene.add(mesh);
 const camera = new THREE.Camera();
+const alone = new THREE.Scene();
+const clear = new THREE.Color();
 
 /** The vertex half of any such picture: `vAt` runs from nought to one across it. */
 export const WHOLE_VERT = /* glsl */ `
@@ -36,6 +38,26 @@ export function drawInto(renderer, target, material, layer = 0) {
   renderer.setRenderTarget(target, layer);
   renderer.render(scene, camera);
   renderer.setRenderTarget(was);
+  renderer.autoClear = autoClear;
+  renderer.xr.enabled = enabled;
+}
+
+/** Any one mesh in place of the triangle, on a target wiped clean first. Its shader does its own placing. */
+export function drawMesh(renderer, target, what) {
+  const was = renderer.getRenderTarget();
+  const { enabled } = renderer.xr;
+  const { autoClear } = renderer;
+  renderer.getClearColor(clear);
+  const alpha = renderer.getClearAlpha();
+  renderer.xr.enabled = false;
+  renderer.autoClear = false;
+  renderer.setClearColor(0x000000, 0);
+  if (what.parent !== alone) alone.clear().add(what);
+  renderer.setRenderTarget(target);
+  renderer.clear(true, false, false);
+  renderer.render(alone, camera);
+  renderer.setRenderTarget(was);
+  renderer.setClearColor(clear, alpha);
   renderer.autoClear = autoClear;
   renderer.xr.enabled = enabled;
 }

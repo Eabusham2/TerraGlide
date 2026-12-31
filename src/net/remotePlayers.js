@@ -161,6 +161,8 @@ export class RemotePlayers {
     this.tags.className = 'nametags';
     ui.appendChild(this.tags);
     this._v = new THREE.Vector3();
+    /** How far up in the snow somebody stands, where there is any: see Game.footingOf. */
+    this.footing = null;
     /** How many figures have the scan loaded, against MAX_SCANNED. */
     this.scanned = 0;
     // Switching the body or the firework over switches everybody's, as it
@@ -328,6 +330,7 @@ export class RemotePlayers {
     const p = this.players.get(id);
     if (!p) return;
     this.players.delete(id);
+    this.footing?.(p, null);
     this.dropAvatar(p);
     p.trail?.dispose();
     p.tag?.remove();
@@ -458,7 +461,7 @@ export class RemotePlayers {
       // kilometres off floats above the hill they are standing on.
       const drop = curvature * (d * d) / (2 * WORLD_RADIUS);
       const pose = p.pose;
-      pose.position.set(at.x, s.alt - drop, at.z);
+      pose.position.set(at.x, s.alt - drop + (p.footing ?? 0), at.z);
       // East, up, north, into the frame: +X east, +Y up, -Z north.
       pose.velocity.set(s.vel[0], s.vel[1], -s.vel[2]);
       pose.yaw = s.yaw;
@@ -484,6 +487,7 @@ export class RemotePlayers {
       } else {
         this.show(p);
         p.avatar.update(pose, dt, camera);
+        p.footing = this.footing?.(p, pose, dt, s.alt) ?? 0;
         this.tint(p);
         p.trail.update(pose, dt, rebaseX, rebaseZ);
       }

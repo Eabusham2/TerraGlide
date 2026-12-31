@@ -112,3 +112,18 @@ function climateBand(lat, meanC) {
 export function snowLineM(seaLevelAvgC) {
   return clamp((seaLevelAvgC + 2) * 155, -400, 5200);
 }
+
+/**
+ * How high snow *lies* from in an ordinary year at this season, for ground the
+ * weather service has not answered for.
+ *
+ * Higher than snowLineM. That is where the air averages freezing, and a day at
+ * freezing melts what the last one left: it takes some four degrees colder than
+ * that for snow to stay and pile up. Set against what was really lying on 31
+ * December, it puts it from 820 m in the Bernese Alps, where it was from 700,
+ * and none on the ground in Chicago, Minneapolis, New York or London, where
+ * there was none.
+ */
+export function snowLiesFromM(seaLevelAvgC) {
+  return clamp((seaLevelAvgC + 2) * 155 + 700, -1000, 5900);
+}

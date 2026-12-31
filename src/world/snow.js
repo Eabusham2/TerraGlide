@@ -1,0 +1,706 @@
+import * as THREE from '../../vendor/three/three.module.js';
+import { clamp, damp, smoothstep } from '../core/math.js';
+import { NO_SNOW_M, SNOW_DEEPEST_M, SNOW_PER_M, snowDepthAt, snowStartsAt } from '../geo/snowCover.js';
+import { drawMesh, drawsHalfFloats } from './offscreen.js';
+
+/**
+ * Real snow: a layer lying on the ground that you can walk into.
+ *
+ * It used to be paint. Ground above a line was tinted up to 45% white, and what
+ * that looks like is a photograph left in the sun. Now there is something there:
+ * the ground is lifted by as much snow as is lying on it (snowCover.js says how
+ * much that is), you stand on top of the lift, and your feet press it down.
+ *
+ * Three parts. The layer itself is the ground's own mesh, moved up in the vertex
+ * shader, so there is no second surface to fight it and no edge where one would
+ * stop. What has been trodden into it is a small picture of the ground round
+ * you, seen from above, holding how far down the snow is pressed at each spot.
+ * And the ground's fragment shader looks down through the layer along your line
+ * of sight until it meets the snow that is left, which is what makes a footprint
+ * a hole with walls, and lets your own boots be seen standing in it.
+ *
+ * A print is not a drawing that fades. It is kept as what it is — where, how
+ * wide, how deep, when — and drawn again at its age: the walls slump, the floor
+ * comes up and it closes from the sides in, faster while more is falling.
+ */
+
+/** How long a print takes to close, seconds. */
+export const CLOSES_S = 100;
+/** And how much faster while it is snowing. */
+const SNOWING_CLOSES = 2.5;
+/** How many prints and pieces of furrow are kept. The oldest goes first. */
+const MARKS = 720;
+/** Sizes a grown person's boots and legs would have, as shares of their height. */
+const BOOT = { heel: 0.052, ball: 0.055, wide: 0.029, aside: 0.052, out: 0.12 };
+const LEG = { wide: 0.041, aside: 0.066 };
+/** How far a boot goes in before you have sunk at all, as a share of what there is. */
+const CRUST = 0.22;
+/** How much further in each step takes you, and each second of standing still. */
+const SINKS_A_STEP = 0.06;
+const SINKS_A_SECOND = 0.012;
+/**
+ * How deep you have to be before a leg no longer comes clear of the snow between
+ * steps, as a share of your height: fourteen centimetres. Under that you leave
+ * footprints and over it you plough, and each leg leaves a furrow.
+ */
+const PLOUGHS_AT = 0.076;
+/** How much of the way out one jump gets you, once you are ploughing. */
+export const JUMP_CLIMBS = 0.4;
+/** Nobody goes in further than this share of their height. */
+const TO_THE_KNEE = 0.3;
+/** A landing faster than this drives you in, metres a second. An ordinary jump lands slower. */
+const HARD_LANDING = 12;
+/** Straight sides on a furrow for this far before it is taken as the next piece, metres. */
+const PIECE_M = 0.4;
+
+/** How far round the middle of the picture is drawn at its finest, metres: see trodden() below. */
+const FINE_M = 6;
+/** How far the middle may be from you before the picture is laid out again round you. */
+const RELAY_M = 1.2;
+
+/* ---------------------------------------------------------------- the ground */
+
+/** How deep it lies at a height: snowDepthAt, to the letter. For both halves of the ground's shader. */
+export const SNOW_DEPTH_GLSL = /* glsl */ `
+  uniform float uSnowLine;
+  float snowDepth(float height) {
+    return clamp((height - uSnowLine) * ${SNOW_PER_M.toFixed(6)}, 0.0, ${SNOW_DEEPEST_M.toFixed(3)}) * smoothstep(0.5, 2.5, height);
+  }
+`;
+
+/** Lumps the size of one, between nought and one, and which way they slope. The same ones every time. */
+const LUMPS_GLSL = /* glsl */ `
+  float lumpHere(ivec2 c) {
+    uvec2 q = uvec2(c) * uvec2(1597334673u, 3812015801u);
+    return float(((q.x ^ q.y) * 1597334673u) >> 8) / 16777216.0;
+  }
+  vec3 lumps(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    ivec2 c = ivec2(i);
+    float a = lumpHere(c);
+    float b = lumpHere(c + ivec2(1, 0)) - a;
+    float d = lumpHere(c + ivec2(0, 1)) - a;
+    float e = lumpHere(c + ivec2(1, 1)) - a - b - d;
+    return vec3(a + b * u.x + d * u.y + e * u.x * u.y, du * (vec2(b, d) + e * u.yx));
+  }
+`;
+
+/**
+ * What has been trodden into it, and what is left to see.
+ *
+ * The picture is not laid out evenly. A print is a few centimetres of detail at
+ * your feet and nothing much at thirty metres, so the ground is squeezed towards
+ * the rim the further out it is: a texel is a centimetre across in the middle,
+ * and the whole of the trail behind you is in the one picture however long it is.
+ */
+export const SNOW_TRAIL_GLSL = /* glsl */ `
+  uniform sampler2D uTrail;
+  // Where its middle is, how far round that is at its finest, and whether there is anything in it.
+  uniform vec4 uTrailAt;
+  // How far the world's origin has moved, so that what is fixed to the snow stays fixed to it.
+  uniform vec2 uSnowPin;
+${LUMPS_GLSL}
+  vec2 trailSpot(vec2 xz) {
+    vec2 p = xz - uTrailAt.xy;
+    return 0.5 + 0.5 * p / (length(p) + uTrailAt.z);
+  }
+  /** x: how far down the snow is pressed here, metres. y: how far up it has been pushed. */
+  vec2 trodden(vec2 xz) {
+    return textureLod(uTrail, trailSpot(xz), 0.0).xy;
+  }
+  /**
+   * The same, without the corners a picture has between its texels: a cubic
+   * through the sixteen round about, in four taps. A straight wall across a
+   * square grid is a staircase otherwise, and by a low sun every stair shows.
+   */
+  vec2 troddenSmooth(vec2 xz) {
+    vec2 size = vec2(textureSize(uTrail, 0));
+    vec2 st = trailSpot(xz) * size - 0.5;
+    vec2 i = floor(st);
+    vec2 f = st - i;
+    vec2 g = 1.0 - f;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 g0 = g * g * g / 6.0 + w1;
+    vec2 g1 = 1.0 - g0;
+    vec4 at = vec4(i - 0.5 + w1 / g0, i + 1.5 + w3 / g1) / size.xyxy;
+    return g0.y * (g0.x * textureLod(uTrail, at.xy, 0.0).xy + g1.x * textureLod(uTrail, at.zy, 0.0).xy)
+      + g1.y * (g0.x * textureLod(uTrail, at.xw, 0.0).xy + g1.x * textureLod(uTrail, at.zw, 0.0).xy);
+  }
+  /** How far across a texel is here, metres. */
+  float trailTexel(vec2 xz) {
+    float r = length(xz - uTrailAt.xy) + uTrailAt.z;
+    return 2.0 * r * r / (uTrailAt.z * float(textureSize(uTrail, 0).x));
+  }
+  /** The snow's own top, against where it would be if nobody had come by. */
+  float snowTop(vec2 t) {
+    return t.y * (1.0 - smoothstep(0.0, 0.03, t.x)) - t.x;
+  }
+  /** Whether anybody has been within about this many metres. */
+  bool troddenNear(vec2 xz, float wide) {
+    float r = length(xz - uTrailAt.xy);
+    float texel = 2.0 * (r + uTrailAt.z) / float(textureSize(uTrail, 0).x);
+    vec2 t = textureLod(uTrail, trailSpot(xz), clamp(log2(wide / texel), 1.0, 8.0)).xy;
+    return t.x + t.y > 5e-5;
+  }
+`;
+
+/** The uniforms the ground's shader reads. */
+export function snowUniforms(shared) {
+  return { uSnowLine: shared.uSnowLine, uTrail: shared.uTrail, uTrailAt: shared.uTrailAt, uSnowPin: shared.uSnowPin };
+}
+
+/* ----------------------------------------------------------------- the trail */
+
+const MARK_VERT = /* glsl */ `
+  attribute vec4 ends;
+  attribute vec4 mark;
+  attribute vec2 slide;
+  uniform vec4 uAt;
+  uniform float uNow;
+  flat varying vec4 vEnds;
+  flat varying vec4 vMark;
+
+  void main() {
+    float old = (uNow - mark.z) / ${CLOSES_S.toFixed(1)};
+    vMark = vec4(mark.xy, old, mark.w);
+    vEnds = ends;
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+    if (mark.x > 0.0 && old < 1.0) {
+      // Snow on a slope goes down it as it settles.
+      vEnds = ends - uAt.xyxy + slide.xyxy * old;
+      vec2 along = vEnds.zw - vEnds.xy;
+      float far = length(along);
+      along = far > 1e-4 ? along / far : vec2(0.0, 1.0);
+      vec2 mid = 0.5 * (vEnds.xy + vEnds.zw);
+      // Room for the walls, the rim and a texel or two, whatever a texel is out here.
+      float room = mark.y + 0.20 + 4.0 * (length(mid) + uAt.z) * (length(mid) + uAt.z) / (uAt.z * uAt.w);
+      vec2 p = mid + along * position.x * (0.5 * far + room) + vec2(-along.y, along.x) * position.y * room;
+      gl_Position = vec4(p / (length(p) + uAt.z), 0.0, 1.0);
+    }
+  }
+`;
+
+const MARK_FRAG = /* glsl */ `
+  precision highp float;
+  precision highp int;
+  uniform vec4 uAt;
+  uniform vec2 uPin;
+  flat varying vec4 vEnds;
+  flat varying vec4 vMark;
+${LUMPS_GLSL}
+  void main() {
+    // Where on the ground this texel is: trailSpot, the other way round.
+    vec2 q = gl_FragCoord.xy / uAt.w * 2.0 - 1.0;
+    float r = length(q);
+    if (r > 0.995) discard;
+    vec2 p = q * uAt.z / (1.0 - r);
+    float texel = 2.0 * (length(p) + uAt.z) * (length(p) + uAt.z) / (uAt.z * uAt.w);
+
+    vec2 a = vEnds.xy;
+    vec2 ab = vEnds.zw - a;
+    float h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    float old = clamp(vMark.z, 0.0, 1.0);
+    bool boot = vMark.w < 0.5;
+    // Snow does not tear in a straight line. Crumbs, where the picture is fine enough to hold them.
+    vec2 on = p + uAt.xy - uPin;
+    float fine = 1.0 - smoothstep(0.018, 0.045, texel);
+    float crumbs = fine > 0.0 ? mix(0.5, 0.7 * lumps(on * 9.0).x + 0.3 * lumps(on * 26.0).x, fine) : 0.5;
+    // A boot is narrower at the heel and at the waist. A leg is as wide as a leg.
+    float waist = 1.0 - smoothstep(0.0, 0.26, abs(h - 0.36));
+    float wide = vMark.y * (boot ? mix(0.86, 1.0, h) - 0.16 * waist * (1.0 - old) : 1.0) * (1.0 - 0.35 * old);
+    float d = length(p - a - ab * h) - wide + (crumbs - 0.5) * (boot ? 0.008 : 0.022) * (1.0 + old);
+    // Fresh, a boot leaves an edge and a leg leaves a slope. Both slump.
+    float soft = max((boot ? 0.009 : 0.042) + 0.075 * old, 1.4 * texel);
+    float deep = vMark.x * (1.0 - smoothstep(0.04, 1.0, old));
+    // The floor of a print is the sole that made it, and the floor of a furrow is what fell in.
+    deep *= boot
+      ? 1.0 - (1.0 - old) * (0.16 * waist + fine * min(0.10, 0.004 / max(vMark.x, 1e-3)) * (1.0 + sin((dot(p - a, ab) / max(length(ab), 1e-3)) * 230.0)))
+      : 1.0 - 0.22 * crumbs;
+    float down = deep * (1.0 - smoothstep(-soft, soft * 0.6, d));
+    // What was in the way has gone somewhere: up, on either side, in lumps.
+    float off = (d - 0.020 - soft) / (0.034 + soft);
+    float up = min(0.16 * vMark.x, 0.022) * (0.35 + 1.3 * crumbs) * exp(-off * off) * (1.0 - old) * (1.0 - old);
+    gl_FragColor = vec4(down, up, 0.0, 1.0);
+  }
+`;
+
+/** Every print there is, as what it is and not as a picture of it. */
+export class Trail {
+  constructor(size = MARKS) {
+    this.size = size;
+    /** Heel to ball for a boot, one end to the other for a furrow: x, z, x, z. */
+    this.ends = new Float32Array(size * 4);
+    /** How deep, how wide from the middle to the side, when, and which: 0 a boot, 1 a furrow. */
+    this.marks = new Float32Array(size * 4);
+    /** How far downhill it will have gone by the time it has closed: x, z. */
+    this.slides = new Float32Array(size * 2);
+    this.next = 0;
+    this.newest = -Infinity;
+    /** Set by any change, for whoever draws it to clear. */
+    this.changed = false;
+  }
+
+  /** Press something into the snow. Returns its number, for stretching it. */
+  press(ax, az, bx, bz, depth, wide, now, furrow = false, slide = null) {
+    const i = this.next;
+    this.next = (this.next + 1) % this.size;
+    this.ends.set([ax, az, bx, bz], i * 4);
+    this.marks.set([depth, wide, now, furrow ? 1 : 0], i * 4);
+    this.slides[i * 2] = slide?.x ?? 0;
+    this.slides[i * 2 + 1] = slide?.z ?? 0;
+    this.newest = Math.max(this.newest, now);
+    this.changed = true;
+    return i;
+  }
+
+  /** The same mark, further on or further down. */
+  stretch(i, bx, bz, depth, now) {
+    this.ends[i * 4 + 2] = bx;
+    this.ends[i * 4 + 3] = bz;
+    this.marks[i * 4] = Math.max(this.marks[i * 4], depth);
+    this.marks[i * 4 + 2] = now;
+    this.newest = Math.max(this.newest, now);
+    this.changed = true;
+  }
+
+  /** How far down a spot is still pressed: what the shader draws, for the tests and for nobody else. */
+  depthAt(x, z, now) {
+    let most = 0;
+    for (let i = 0; i < this.size; i++) {
+      const [depth, wide, born] = this.marks.subarray(i * 4, i * 4 + 3);
+      const old = (now - born) / CLOSES_S;
+      if (!(depth > 0) || old >= 1) continue;
+      const [ax, az, bx, bz] = this.ends.subarray(i * 4, i * 4 + 4);
+      const dx = bx - ax;
+      const dz = bz - az;
+      const h = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz), 0, 1);
+      if (Math.hypot(x - ax - dx * h, z - az - dz * h) > wide * (1 - 0.35 * old)) continue;
+      most = Math.max(most, depth * (1 - smoothstep(0.04, 1, old)));
+    }
+    return most;
+  }
+
+  /** Whether any of it is still open. */
+  open(now) {
+    return now - this.newest < CLOSES_S;
+  }
+
+  /** The world's origin has moved, and the prints stay where they are. */
+  shift(dx, dz) {
+    for (let i = 0; i < this.size * 2; i++) {
+      this.ends[i * 2] += dx;
+      this.ends[i * 2 + 1] += dz;
+    }
+    this.changed = true;
+  }
+
+  forget() {
+    this.marks.fill(0);
+    this.next = 0;
+    this.newest = -Infinity;
+    this.changed = true;
+  }
+}
+
+/* ------------------------------------------------------------- whoever walks */
+
+/** One pair of legs in the snow, and how far in they are. */
+class Walker {
+  constructor() {
+    /** 0 on top of it, 1 as far in as it goes. */
+    this.sink = 0;
+    /** How far down the feet are pressed, and how far above the bare ground that leaves them, metres. */
+    this.pressed = 0;
+    this.lift = 0;
+    this.ploughing = false;
+    this.x = NaN;
+    this.z = NaN;
+    this.steps = null;
+    this.airborne = 0;
+    this.fell = 0;
+    this.sprung = true;
+    this.still = 0;
+    /** The marks being made at this moment: under each foot, and behind each leg. */
+    this.standing = null;
+    this.furrows = null;
+  }
+
+  /** Whatever is being made is finished: the next one starts somewhere else. */
+  letGo() {
+    this.standing = null;
+    this.furrows = null;
+  }
+}
+
+export class Snow {
+  /** @param {{size?: () => number}} [how] how many texels across the picture of the trail is, asked when there is first one to draw */
+  constructor(shared, { size = () => 1024 } = {}) {
+    this.shared = shared;
+    this.pickSize = size;
+    this.size = 0;
+    this.on = false;
+    this.line = NO_SNOW_M;
+    /** Counts on faster while it is snowing, so everything closes faster with it. */
+    this.clock = 0;
+    this.trail = new Trail();
+    this.you = new Walker();
+    this.others = new Map();
+    /** How much of the layer holds here: less on a slope, none on a cliff. */
+    this.holds = 1;
+    this.serial = null;
+    this.drawnAt = -Infinity;
+  }
+
+  /**
+   * Where it lies, once a frame and before anybody moves.
+   *
+   * @param {number} dt
+   * @param {object} what
+   * @param {boolean} what.on the setting, on a world that has any
+   * @param {number} what.climateLineM
+   * @param {object|null} what.seen the observed weather, or null if there is none
+   * @param {boolean} what.waiting whether the answer is still on its way
+   * @param {number} what.groundM how high the ground is where you are
+   */
+  lay(dt, { on, climateLineM, seen, waiting, groundM }) {
+    if (!on) {
+      if (this.on) this.trail.forget();
+      this.on = false;
+      this.line = NO_SNOW_M;
+    } else if (!waiting) {
+      const line = snowStartsAt({ climateLineM, here: seen?.snow ?? null, around: seen?.snowAround });
+      // Ten centimetres a second at most where you are, so that an answer from
+      // the weather service is snow settling and not the ground jumping. The
+      // first one of all, and one from too far off to be a change in what lies
+      // here, is just how it is.
+      const most = this.on ? (0.1 * dt) / SNOW_PER_M : Infinity;
+      const near = Math.max(snowDepthAt(groundM, line), snowDepthAt(groundM, this.line)) > 0;
+      this.line = near && Math.abs(line - this.line) < 5000 ? this.line + clamp(line - this.line, -most, most) : line;
+      this.on = true;
+    }
+    this.shared.uSnowLine.value = this.line;
+    this.clock += dt * (seen?.kind === 'snow' ? SNOWING_CLOSES : 1);
+  }
+
+  /** How deep it lies on ground this high, metres. */
+  depthAt(heightM) {
+    return snowDepthAt(heightM, this.line);
+  }
+
+  /** How far above bare ground this high your feet are. The controller adds it to every floor. */
+  footing(groundM) {
+    const laid = this.depthAt(groundM);
+    return laid - Math.min(this.you.pressed, laid);
+  }
+
+  /** The world has been laid out again: `dx`, `dz` is how far that moved everything, or null if you are somewhere else. */
+  moved(shift) {
+    if (shift) {
+      this.trail.shift(shift.x, shift.z);
+      for (const w of [this.you, ...this.others.values()]) {
+        w.x += shift.x;
+        w.z += shift.z;
+      }
+      this.shared.uTrailAt.value.x += shift.x;
+      this.shared.uTrailAt.value.y += shift.z;
+      this.shared.uSnowPin.value.x += shift.x;
+      this.shared.uSnowPin.value.y += shift.z;
+    } else {
+      this.trail.forget();
+      this.you = new Walker();
+      this.others.clear();
+    }
+  }
+
+  /**
+   * Everybody's feet, once a frame and after they have been posed.
+   *
+   * @param {number} dt
+   * @param {{x,y,z,height,onGround,clear,vx,vy,vz}} you `clear` where there is no snow to be in: at sea, on a roof
+   * @param {object} avatar
+   * @param {number} groundM the bare ground under you
+   * @param {(x:number, z:number) => {x:number, y:number, z:number}} normalAt
+   */
+  walk(dt, you, avatar, groundM, normalAt) {
+    if (!this.on) {
+      this.you.pressed = 0;
+      this.you.lift = 0;
+      return;
+    }
+    this.tread(this.you, you, avatar, groundM, normalAt, dt);
+  }
+
+  /** The same for somebody else. Returns how far above the bare ground to draw them. */
+  walkOther(id, dt, who, avatar, groundM, normalAt) {
+    if (!this.on) return 0;
+    let w = this.others.get(id);
+    if (!w) this.others.set(id, (w = new Walker()));
+    this.tread(w, who, avatar, groundM, normalAt, dt);
+    return w.lift;
+  }
+
+  /** Nobody by that name any more. */
+  gone(id) {
+    this.others.delete(id);
+  }
+
+  tread(w, who, avatar, groundM, normalAt, dt) {
+    const laid = who.clear ? 0 : this.depthAt(groundM);
+    const away = Math.hypot(who.x - w.x, who.z - w.z);
+    // A first frame, or a teleport: nothing joins the two.
+    if (!(away < 6)) {
+      w.letGo();
+      w.steps = null;
+    }
+    const walked = away < 6 ? away : 0;
+    w.x = who.x;
+    w.z = who.z;
+
+    // Off it: on a road through a roof, in the sea, below the line.
+    if (laid < 0.002) {
+      w.letGo();
+      w.sink = damp(w.sink, 0, 1.5, dt);
+      w.pressed = 0;
+      w.lift = 0;
+      w.ploughing = false;
+      w.airborne = who.onGround ? 0 : w.airborne + dt;
+      return;
+    }
+
+    if (!who.onGround) {
+      if (w.airborne === 0) w.sprung = false;
+      w.airborne += dt;
+      w.fell = Math.max(w.fell, -(who.vy ?? 0));
+      w.letGo();
+      // Out of it, in the air. On top of the snow a jump puts you back on top of
+      // it; up to the shins in it, a jump gets you part of the way out.
+      if (!w.sprung && (who.y > groundM + laid + 0.02 || w.airborne > 0.25)) {
+        w.sprung = true;
+        w.sink = w.ploughing ? Math.max(0, w.sink - JUMP_CLIMBS) : 0;
+      }
+      if (w.airborne > 1.2) w.sink = 0;
+      this.settle(w, laid, who.height);
+      return;
+    }
+
+    const landed = w.airborne > 0;
+    if (landed) {
+      if (w.fell > HARD_LANDING) w.sink = Math.max(w.sink, clamp((w.fell - HARD_LANDING) / 30, 0, 0.8));
+      w.airborne = 0;
+      w.fell = 0;
+    }
+
+    const speed = Math.hypot(who.vx, who.vz);
+    w.still = speed < 0.35 ? w.still + dt : 0;
+    const step = 0.41 * who.height;
+    w.sink = clamp(w.sink + (w.still > 0 ? SINKS_A_SECOND * dt : (SINKS_A_STEP * walked) / step), 0, 1);
+
+    // How much holds here, worked out as you go and not at every frame's price.
+    if (landed || walked > 0 || w.normal === undefined) w.normal = normalAt(who.x, who.z);
+    w.holds = holdsOn(w.normal.y);
+    const deep = this.settle(w, laid, who.height);
+    if (deep < 0.003) {
+      w.letGo();
+      return;
+    }
+
+    const yaw = avatar.bodyYaw ?? who.yaw ?? 0;
+    const slide = downhill(w.normal);
+    if (w.still > 0.12 || landed) {
+      this.stand(w, who, yaw, deep, slide);
+      if (!landed) w.furrows = null;
+      w.steps = null;
+      return;
+    }
+    w.standing = null;
+    if (w.ploughing) this.plough(w, who, avatar, yaw, deep, slide);
+    else this.stride(w, who, avatar, yaw, deep, slide);
+  }
+
+  /** How far in that leaves the feet. Returns how deep the prints are. */
+  settle(w, laid, height) {
+    const most = Math.min(laid * (w.holds ?? 1), TO_THE_KNEE * height);
+    w.pressed = most * (CRUST + (1 - CRUST) * w.sink);
+    // Once you plough you go on ploughing until you are clearly out of it.
+    w.ploughing = w.pressed > PLOUGHS_AT * height * (w.ploughing ? 0.8 : 1);
+    w.lift = laid - w.pressed;
+    return w.pressed;
+  }
+
+  /** Both feet, where you stand, going down as you do. */
+  stand(w, who, yaw, deep, slide) {
+    const now = this.clock;
+    if (!w.standing) {
+      w.standing = [-1, 1].map((side) => {
+        const foot = this.boot(who, yaw, side, 0, 0);
+        return { ...foot, i: this.trail.press(...foot.ends, deep, BOOT.wide * who.height, now, false, slide), at: now, deep };
+      });
+      return;
+    }
+    for (const foot of w.standing) {
+      // It cannot close while there is a foot in it.
+      if (deep < foot.deep + 0.002 && now - foot.at < 0.5) continue;
+      this.trail.stretch(foot.i, foot.ends[2], foot.ends[3], deep, now);
+      foot.at = now;
+      foot.deep = Math.max(foot.deep, deep);
+    }
+  }
+
+  /** On top of it: a print each time a foot comes down, where the foot comes down. */
+  stride(w, who, avatar, yaw, deep, slide) {
+    w.furrows = null;
+    const phase = avatar.walkPhase ?? 0;
+    const steps = Math.floor((phase - Math.PI / 2) / Math.PI);
+    const before = w.steps;
+    w.steps = steps;
+    if (before === null || steps === before) return;
+    // The left foot comes down on the even ones and the right on the odd, and
+    // the other way about when you are walking backwards.
+    const ahead = who.vx * Math.sin(yaw) - who.vz * Math.cos(yaw);
+    const side = (((steps % 2) + 2) % 2 === 0) === (ahead >= 0) ? -1 : 1;
+    const leg = side < 0 ? avatar.legL : avatar.legR;
+    const foot = this.boot(who, yaw, side, reachOf(leg, 'x', who.height), reachOf(leg, 'z', who.height));
+    this.trail.press(...foot.ends, deep, BOOT.wide * who.height, this.clock, false, slide);
+  }
+
+  /** In it: each leg drags a furrow behind it, and the furrow is one line however many steps it took. */
+  plough(w, who, avatar, yaw, deep, slide) {
+    const now = this.clock;
+    const rx = Math.cos(yaw);
+    const rz = Math.sin(yaw);
+    const legs = [-1, 1].map((side) => {
+      // As far ahead as that leg has got: it pushes the snow in front of it.
+      const ahead = reachOf(side < 0 ? avatar.legL : avatar.legR, 'x', who.height);
+      return {
+        x: who.x + rx * side * LEG.aside * who.height + rz * ahead,
+        z: who.z + rz * side * LEG.aside * who.height - rx * ahead,
+      };
+    });
+    if (!w.furrows) {
+      w.furrows = legs.map((leg) => ({
+        ax: leg.x, az: leg.z, i: this.trail.press(leg.x, leg.z, leg.x, leg.z, deep, LEG.wide * who.height, now, true, slide),
+      }));
+      return;
+    }
+    w.furrows.forEach((f, k) => {
+      const leg = legs[k];
+      this.trail.stretch(f.i, leg.x, leg.z, deep, now);
+      if (Math.hypot(leg.x - f.ax, leg.z - f.az) < PIECE_M) return;
+      f.ax = leg.x;
+      f.az = leg.z;
+      f.i = this.trail.press(leg.x, leg.z, leg.x, leg.z, deep, LEG.wide * who.height, now, true, slide);
+    });
+  }
+
+  /** One boot on the ground: its heel and its ball, this far ahead of the hips and this far out. */
+  boot(who, yaw, side, ahead, out) {
+    const fx = Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const x = who.x + fx * ahead - fz * (side * BOOT.aside * who.height + out);
+    const z = who.z + fz * ahead + fx * (side * BOOT.aside * who.height + out);
+    // Toes a little out, as they are.
+    const tx = Math.sin(yaw + side * BOOT.out);
+    const tz = -Math.cos(yaw + side * BOOT.out);
+    const h = who.height;
+    return { ends: [x - tx * BOOT.heel * h, z - tz * BOOT.heel * h, x + tx * BOOT.ball * h, z + tz * BOOT.ball * h] };
+  }
+
+  /* ------------------------------------------------------------- drawing it */
+
+  /** The picture of the trail, before the frame that reads it. Nothing to do where nobody has walked. */
+  draw(renderer) {
+    const at = this.shared.uTrailAt.value;
+    if (!this.on || !this.trail.open(this.clock)) {
+      at.w = 0;
+      return;
+    }
+    const target = (this.target ??= this.makeTarget(renderer));
+    const far = Math.hypot(this.you.x - at.x, this.you.z - at.y);
+    if (at.w > 0 && !(far > RELAY_M) && !this.trail.changed && Math.abs(this.clock - this.drawnAt) < 0.12) return;
+    if (!(far <= RELAY_M)) {
+      at.x = this.you.x;
+      at.y = this.you.z;
+    }
+    at.z = FINE_M;
+    at.w = 1;
+    if (this.trail.changed) {
+      for (const name of ['ends', 'mark', 'slide']) this.mesh.geometry.attributes[name].needsUpdate = true;
+      this.trail.changed = false;
+    }
+    this.drawnAt = this.clock;
+    const u = this.mesh.material.uniforms;
+    u.uAt.value.set(at.x, at.y, FINE_M, this.size);
+    u.uNow.value = this.clock;
+    drawMesh(renderer, target, this.mesh);
+  }
+
+  makeTarget(renderer) {
+    this.size = this.pickSize();
+    const target = new THREE.WebGLRenderTarget(this.size, this.size, {
+      type: drawsHalfFloats(renderer) ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      format: THREE.RGFormat,
+      magFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapNearestFilter,
+      generateMipmaps: true,
+      depthBuffer: false,
+    });
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    geometry.instanceCount = this.trail.size;
+    const attribute = (array, n) => new THREE.InstancedBufferAttribute(array, n).setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('ends', attribute(this.trail.ends, 4));
+    geometry.setAttribute('mark', attribute(this.trail.marks, 4));
+    geometry.setAttribute('slide', attribute(this.trail.slides, 2));
+    this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      vertexShader: MARK_VERT,
+      fragmentShader: MARK_FRAG,
+      uniforms: { uAt: { value: new THREE.Vector4() }, uNow: { value: 0 }, uPin: this.shared.uSnowPin },
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      // Two prints in one place are as deep as the deeper one.
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+    }));
+    this.mesh.frustumCulled = false;
+    this.shared.uTrail.value = target.texture;
+    return target;
+  }
+}
+
+/** How far from under the hips a leg has its foot, forwards ('x') or to the right ('z'), metres. */
+function reachOf(leg, way, height) {
+  return Math.sin(leg?.pivot.rotation[way] ?? 0) * 0.46 * height;
+}
+
+/** How much of the layer stays on ground this steep: `up` is how far its normal points up. As the shader has it. */
+export function holdsOn(up) {
+  return smoothstep(0.35, 0.8, smoothstep(0.3, 0.92, up));
+}
+
+/** How far a print slides down a slope while it closes, and which way: a hand's breadth on a steep one. */
+function downhill(normal) {
+  const lean = Math.hypot(normal.x, normal.z);
+  if (lean < 0.05) return null;
+  const far = 0.28 * smoothstep(0.05, 0.6, lean);
+  return { x: (normal.x / lean) * far, z: (normal.z / lean) * far };
+}
+
+/** What the ground's shader reads before anybody has walked anywhere. */
+export function createSnowUniforms() {
+  const none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  none.needsUpdate = true;
+  return {
+    uTrail: { value: none },
+    uTrailAt: { value: new THREE.Vector4(0, 0, FINE_M, 0) },
+    uSnowPin: { value: new THREE.Vector2() },
+  };
+}

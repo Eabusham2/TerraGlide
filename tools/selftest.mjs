@@ -7488,7 +7488,7 @@ console.log('\nThe snow line is a property of the place, not of your altitude');
 
   const sky = readFileSync(new URL('../src/world/sky.js', import.meta.url), 'utf8');
   ok('the sky feeds it the sea-level average',
-    /snowLineM\(this\.climate\.seaLevelAvgC\)/.test(sky));
+    /snowLiesFromM\(this\.climate\.seaLevelAvgC\)/.test(sky));
 }
 
 // ---------------------------------------------------------------------------
