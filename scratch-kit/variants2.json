@@ -1,0 +1,87 @@
+{
+ "asIs": [],
+ "noTrail": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (false) {"
+  ]
+ ],
+ "trailLeftOut": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0 && troddenNear(at, 0.15)) discard;\n      if (false) {"
+  ]
+ ],
+ "trailLeftOut_noWater": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0 && troddenNear(at, 0.15)) discard;\n      if (false) {"
+  ],
+  [
+   "#ifdef BEST_WATER",
+   "#ifdef NO_SUCH_WATER"
+  ]
+ ],
+ "trailLeftOut_noWater_noLumps": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0 && troddenNear(at, 0.15)) discard;\n      if (false) {"
+  ],
+  [
+   "#ifdef BEST_WATER",
+   "#ifdef NO_SUCH_WATER"
+  ],
+  [
+   "if (away < 45.0) {\n        vec2 on",
+   "if (false) {\n        vec2 on"
+  ]
+ ],
+ "trailLeftOut_noWater_noClouds": [
+  [
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0) {",
+   "if (uTrailAt.w > 0.5 && away < 60.0 && uDepthPush == 0.0 && troddenNear(at, 0.15)) discard;\n      if (false) {"
+  ],
+  [
+   "#ifdef BEST_WATER",
+   "#ifdef NO_SUCH_WATER"
+  ],
+  [
+   "#ifdef BEST_CLOUDS",
+   "#ifdef NO_SUCH_CLOUDS"
+  ]
+ ],
+ "noSnow": [
+  [
+   "#ifdef REAL_SNOW",
+   "#ifdef NO_SUCH_THING"
+  ]
+ ],
+ "noSnow_noWater": [
+  [
+   "#ifdef REAL_SNOW",
+   "#ifdef NO_SUCH_THING"
+  ],
+  [
+   "#ifdef BEST_WATER",
+   "#ifdef NO_SUCH_WATER"
+  ]
+ ],
+ "noSnow_noBest": [
+  [
+   "#ifdef REAL_SNOW",
+   "#ifdef NO_SUCH_THING"
+  ],
+  [
+   "#ifdef BEST_GRAPHICS",
+   "#ifdef NO_SUCH_BEST"
+  ],
+  [
+   "#ifdef BEST_WATER",
+   "#ifdef NO_SUCH_WATER"
+  ],
+  [
+   "#ifdef BEST_CLOUDS",
+   "#ifdef NO_SUCH_CLOUDS"
+  ]
+ ]
+}
