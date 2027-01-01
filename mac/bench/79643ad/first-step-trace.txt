@@ -1,0 +1,85 @@
+## mine: first frame 1.4 s after the page opened, first ground drawn 2 s; samples 69219
+console: error: Failed to load resource: the server responded with a status of 404 (Not Found)
+         error: Failed to load resource: the server responded with a status of 406 (Not Acceptable)
+         error: Failed to load resource: the server responded with a status of 403 (Forbidden) | page errors: none
+
+ten longest tasks, page open to 21.4 s
+   198 ms at 1.47 s: 48 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 20 bouncedTable src/world/atmosphere.js:199 | 19 (garbage collector) | 9 (program) | 8 tables src/world/atmosphere.js:280 | 7 getExtension vendor/three/three.module.js:4165 | 7 formatAltitude src/core/units.js:111
+    92 ms at 2.16 s: 76 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 4 copy vendor/three/three.core.js:10020 | 3 ready src/world/groundPass.js:468 | 1 show src/world/terrain.js:1465 | 1 update src/game.js:1550 | 1 (program) | 1 atFinest src/tiles/streamer.js:331
+    77 ms at 2.46 s: 70 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 1 intersectsBox vendor/three/three.core.js:25684 | 1 get vendor/three/three.module.js:8069 | 1 send src/world/groundPass.js:610 | 1 readGpu | 1 generateUUID vendor/three/three.core.js:2295 | 0 G.<computed> < one src/world/groundPass.js:620
+    73 ms at 9.77 s: 47 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 10 postMessage src/tiles/workerHost.js:142 | 1 fillSquare src/tiles/elevation.js:863 | 1 visit src/world/terrain.js:861 | 1 (program) | 1 build src/world/terrain.js:1592 | 1 entryAt src/tiles/elevation.js:348
+    70 ms at 5.45 s: 57 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 2 replaceLightNums vendor/three/three.module.js:6448 | 1 (program) | 1 squircle src/world/terrain.js:197 | 1 m < loop src/game.js:1394 | 0 shaderSource src/world/depthBound.js:64 | 0 wire src/world/groundPass.js:571
+    67 ms at 3.44 s: 57 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 3 (program) | 3 push vendor/three/three.module.js:8233 | 1 follow src/world/printedGround.js:40 | 1 one src/world/groundPass.js:620 | 1 ready src/world/groundPass.js:468 | 1 shaded src/world/groundPass.js:443
+    63 ms at 3.74 s: 58 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 2 request src/tiles/elevation.js:523 | 1 (program) | 1 one src/world/groundPass.js:620 | 0 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 0 draw src/world/groundPass.js:594 | 0 G.<computed> < WebGLUniforms vendor/three/three.module.js:6139
+    61 ms at 1.41 s: 9 WebGLRenderer.setSize vendor/three/three.module.js:16653 | 4 checkSupport src/main.js:47 | 4 Game src/game.js:163 | 2 getContext vendor/three/three.module.js:16358 | 2 (garbage collector) | 2 getExtension vendor/three/three.module.js:4165 | 2 defaultUnits src/core/units.js:13
+    52 ms at 6.15 s: 48 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 1 dot vendor/three/three.core.js:5525 | 0 bindTexture vendor/three/three.module.js:10560 | 0 visit src/world/terrain.js:861 | 0 wire src/world/groundPass.js:571 | 0 (program) | 0 updateBuffer vendor/three/three.module.js:141
+    44 ms at 13.77 s: 41 (anon) | 1 (program) | 1 innerSerialize | 0 serialize
+
+EVERY task over 50 ms: 9, together 754 ms
+    61 ms at 1.41 s arrive: 9 WebGLRenderer.setSize vendor/three/three.module.js:16653 | 4 checkSupport src/main.js:47 | 4 Game src/game.js:163 | 2 getContext vendor/three/three.module.js:16358
+   198 ms at 1.47 s arrive: 48 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 20 bouncedTable src/world/atmosphere.js:199 | 19 (garbage collector) | 9 (program)
+    92 ms at 2.16 s arrive: 76 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 4 copy vendor/three/three.core.js:10020 | 3 ready src/world/groundPass.js:468 | 1 show src/world/terrain.js:1465
+    77 ms at 2.46 s arrive: 70 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 1 intersectsBox vendor/three/three.core.js:25684 | 1 get vendor/three/three.module.js:8069 | 1 send src/world/groundPass.js:610
+    67 ms at 3.44 s arrive: 57 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 3 (program) | 3 push vendor/three/three.module.js:8233 | 1 follow src/world/printedGround.js:40
+    63 ms at 3.74 s arrive: 58 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 2 request src/tiles/elevation.js:523 | 1 (program) | 1 one src/world/groundPass.js:620
+    70 ms at 5.45 s arrive: 57 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 2 replaceLightNums vendor/three/three.module.js:6448 | 1 (program) | 1 squircle src/world/terrain.js:197
+    52 ms at 6.15 s arrive: 48 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 1 dot vendor/three/three.core.js:5525 | 0 bindTexture vendor/three/three.module.js:10560 | 0 visit src/world/terrain.js:861
+    73 ms at 9.77 s walk: 47 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 10 postMessage src/tiles/workerHost.js:142 | 1 fillSquare src/tiles/elevation.js:863 | 1 visit src/world/terrain.js:861
+helper on the page: [{"onPage":false,"proven":true},{"onPage":false,"proven":true}]
+shaders          5 ms: 1 useProgram vendor/three/three.module.js:10208 | 1 WebGLUniforms vendor/three/three.module.js:6139 | 1 getProgram vendor/three/three.module.js:18149 | 1 WebGLProgram vendor/three/three.module.js:6646 | 0 onFirstUse vendor/three/three.module.js:7094 | 0 WebGLProgram.getUniforms vendor/three/three.module.js:7193
+texture uploads  5 ms: 5 texStorage2D vendor/three/three.module.js:10702 | 0 texSubImage2D vendor/three/three.module.js:10646
+draw calls       0 ms: 
+buffer uploads   0 ms: 
+garbage          67 ms: 67 (garbage collector)
+reading back     0 ms: 
+arrival, heaviest of all: 7596 isArrayBuffer
+    1726 (program)
+    446 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+    192 postMessage src/tiles/workerHost.js:142
+    143 visit src/world/terrain.js:861
+    126 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+    112 one src/world/groundPass.js:620
+    93 G.<computed> < one src/world/groundPass.js:620
+    78 needs src/world/groundPass.js:396
+    71 resolve src/tiles/streamer.js:730
+    67 (garbage collector)
+    62 setValueM4 vendor/three/three.module.js:5359
+    61 childrenBarren src/tiles/streamer.js:662
+    60 nodeAt src/world/terrain.js:1861
+    56 ready src/world/groundPass.js:468
+    52 draw src/world/groundPass.js:594
+    50 send src/world/groundPass.js:610
+    46 bindTexture vendor/three/three.module.js:10560
+    44 (anon)
+    44 draw src/world/terrain.js:1191
+    44 trodden src/world/printedGround.js:87
+    43 entryAt src/tiles/elevation.js:348
+    42 GroundPass.mesh.onBeforeRender src/world/groundPass.js:221
+    42 invalidateStale src/world/terrain.js:1984
+    40 update src/game.js:1550
+
+single calls over 4 ms (when s, ms, call, what):
+  1.61  5  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 9419
+  1.63  17  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH BEST_GRAPHICS BEST_WATER REAL_SNOW BEST_CLOUDS OPAQUE 72145
+  1.89  8  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 74310
+  2.18  57  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH WHOLE SNOW_TRAIL BEST_GRAPHICS BEST_WATER BEST_CLOUDS REAL_SNOW OPAQUE 72180
+  2.23  20  getShaderInfoLog  
+  2.46  56  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH WITHOUT_SEA WITHOUT_WOODS FAR_OFF WHOLE BEST_GRAPHICS BEST_WATER BEST_CLOUDS REAL_SNOW OPAQUE 72221
+  2.52  13  getShaderInfoLog  
+  3.44  41  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME DOUBLE_SIDED 5600
+  3.48  14  getShaderInfoLog  
+  3.74  46  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH WITHOUT_SEA WHOLE BEST_GRAPHICS BEST_WATER BEST_CLOUDS REAL_SNOW OPAQUE 72181
+  3.79  12  getShaderInfoLog  
+  5.46  46  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH REAL_SNOW OPAQUE 72081
+  5.52  19  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME DOUBLE_SIDED OPAQUE 19135
+  6.15  33  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH WITHOUT_SEA FAR_OFF WHOLE REAL_SNOW OPAQUE 72134
+  6.19  15  getShaderInfoLog  
+  9.80  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  9.81  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  9.83  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  9.91  14  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  9.95  14  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  in all until then: {"getProgramInfoLog":328,"getShaderInfoLog":74,"texSubImage2D":41}
+
+after that: 0 frames, 0 over 50 ms, in 0 of them the page itself took over 50 ms
+garbage collections over 10 ms: 1 longest 14 ms

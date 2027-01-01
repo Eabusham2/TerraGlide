@@ -38,7 +38,7 @@ const flag = (n, f) => { const i = args.indexOf(`--${n}`); return i >= 0 && args
 const ROOT = resolve(flag('root', '.')); const OUT = resolve(flag('out', 'bench-out'));
 const CACHE = resolve(flag('cache', join(OUT, 'cache')));
 const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE] && { ...MACHINES[MACHINE] };
-const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi', 'probe'];
+const ALL = ['arrive', 'look', 'walk', 'walkback', 'costs', 'sprint', 'back', 'glide', 'amalfi', 'probe'];
 const SCENES = flag('scene', 'all') === 'all' ? ALL : flag('scene', 'all').split(',');
 const PROFILE = flag('profile', '');
 // --trace: what the page thread does, task by task (trace.mjs beside this reads it). --unbuilt: modules, so that files have names.
@@ -185,7 +185,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     const frame = (now) => {
       if (B.hook) B.hook(g, now);
       const f = [now, 0, -1, g.terrain.stats.built]; let q = null;
-      if (ext) { readGpu(); if (asked.length < 6) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); } }
+      if (ext) { readGpu(); if (asked.length < 6 && !B.noQ) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); } }
       const t = performance.now(); g.runFrame(now); f[1] = performance.now() - t;
       if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); asked.push({ q, f }); }
       else if (!ext && !M.noTimer) { const a = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); f[2] = performance.now() - a; B.gpu = f[2]; }
@@ -265,6 +265,21 @@ const HOOKS = {
   // Low and fast: held near 150 m over the ground by the nose, a firework every 3 s.
   glide: '(g, now) => { const B = window.__bench; const p = g.player; const D = Math.PI / 180; const t = (now - B.t0) / 1000; p.yaw = (60 + 35 * Math.sin(t / 6)) * D; p.pitch = Math.max(-0.35, Math.min(0.6, (150 - p.altitudeAboveGround) / 250)); if (t > 2 && now - (B.shot ?? -1e9) > 3000) { B.shot = now; g.fireRocket(); } }',
   amalfi: '() => {}',
+  walk: '(g) => { g.player.yaw = 185 * Math.PI / 180; g.player.pitch = -0.05; g.input.keys.add("KeyW"); }',
+  // Standing, turned round to what was trodden: the steps at your feet, or the lines of a sprint.
+  walkback: '(g) => { g.player.yaw = 5 * Math.PI / 180; g.player.pitch = -0.75; }',
+  back: '(g) => { g.player.yaw = 5 * Math.PI / 180; g.player.pitch = -0.3; }',
+  // What is left of the cost of snow: in blocks of 30 frames, 32 s of sprint and then looking back at it:
+  // 0 as it is, 1 no cell drawn by the shader for prints, 2 the trail's picture drawn four times more, 3 that picture timed alone.
+  costs: `(g, now) => { const B = window.__bench; const pass = g.terrain.pass; const back = now - B.t0 > 32000;
+    if (!B.cost) { const C = B.cost = { n: 0, mode: 0, log: [], alone: [] }; const gl = g.renderer.getContext(); const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const asked = [];
+      const ready = pass.ready; pass.ready = function (...a) { if (C.mode !== 1 || !this.prints) return ready.apply(this, a); const keep = this.prints; this.prints = null; try { return ready.apply(this, a); } finally { this.prints = keep; } };
+      const draw = g.snow.draw; g.snow.draw = function (r) { const again = () => { this.trail.changed = true; this.drawnAt = -1e9; draw.call(this, r); };
+        while (asked.length && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) { const q = asked.shift(); C.alone.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q); }
+        if (C.mode === 3) { const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); draw.call(this, r); gl.endQuery(ext.TIME_ELAPSED_EXT); asked.push(q); return; }
+        draw.call(this, r); if (C.mode === 2) for (let i = 0; i < 4; i++) again(); }; }
+    const C = B.cost; const k = C.n++; const modes = back ? [0, 1] : [0, 1, 2, 3]; C.mode = modes[Math.floor(k / 30) % modes.length]; B.noQ = C.mode === 3; C.log.push([now, C.mode, k % 30, back ? 1 : 0, pass.split?.length ?? -1]);
+    if (back) { g.input.keys.clear(); g.player.yaw = 5 * Math.PI / 180; g.player.pitch = -0.3; } else { g.player.yaw = 185 * Math.PI / 180; g.player.pitch = -0.05; g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft'); } }`,
   // What a sprint costs the chip: 7 s each of these, level held by --fix.
   probe: `(g, now) => { const B = window.__bench; const k = Math.floor((now - B.t0) / 7000); const S = g.settings; const p = g.player; if (k !== B.step) { B.step = k; g.input.keys.clear(); if (k === 3) S.set('realSnow', false); if (k === 4) S.set('realSnow', true); if (k === 5) S.set('graphics', 'medium'); if (k === 6) S.set('graphics', 'low'); }
     if (k >= 1) { p.yaw = 185 * Math.PI / 180; p.pitch = -0.05; } if (k >= 2 && k !== 4) { g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft'); } }`,
@@ -281,6 +296,7 @@ const profStart = async () => { await cdp.send('Profiler.start'); profileOn = tr
 if (PROFILE === 'arrive') await profStart();
 await page.waitForFunction(() => window.terraglide && window.__bench.frames.length > 0, null, { timeout: 180000 });
 if (FIX) await page.evaluate((f) => { const S = window.terraglide.settings; const [tier, best] = f.split('+'); S.set('graphics', tier); S.set('bestGraphics', best === 'best'); }, FIX);
+if (args.includes('--nosnow')) await page.evaluate(() => window.terraglide.settings.set('realSnow', false));
 report.bootMs = Math.round(performance.now() - nav);
 // --load N: only how the view fills in, every 100 ms, until all of it is there and has been for 4 s, or N seconds.
 if (LOAD) {
@@ -307,14 +323,17 @@ for (const scene of ALL) {
     if (scene === 'amalfi') await g.teleportTo(AMALFI.lat, AMALFI.lon, { reason: 'server', quiet: true, flying: false, yaw: 0 });
     B.t0 = scene === 'arrive' ? 0 : performance.now(); B.hook = (0, eval)(hook);
     return { from: B.t0, built: g.terrain.stats.built, frames: B.frames.length };
-  }, { scene, hook: HOOKS[scene], AMALFI, SNOW });
+  }, { scene, hook: HOOKS[scene === 'arrive' && args.includes('--walkoff') ? 'walk' : scene], AMALFI, SNOW });
   if (PROFILE === scene && !profileOn) await profStart();
   await sleep((TIMES[scene] ?? SECONDS) * 1000);
+  if (scene === 'arrive' && args.includes('--tried')) { const t = performance.now(); report.tried = await page.waitForFunction(() => window.terraglide.terrain.pass?.prints?.tried, null, { timeout: 30000, polling: 50 }).then(() => Math.round(performance.now() - t), () => null); }
+  // --shots: what it looks like at the end of a scene, without the panels.
+  if (args.includes('--shots') && scene !== 'arrive') { await page.addStyleTag({ content: 'body > *:not(canvas):not(:has(canvas)) { visibility: hidden !important }' }); await page.screenshot({ path: join(OUT, `${MACHINE}-${scene}.png`) }); }
   const d = await page.evaluate(({ from }) => {
     performance.mark('bench-sync');
     const B = window.__bench; const g = window.terraglide; B.hook = null; g.input.keys.clear();
     const keep = (l) => l.filter((x) => x[0] >= from);
-    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), autoLog: B.auto, over: 0, helper: [g.worker, g.streamer?.worker, g.tileWorker].filter(Boolean).map((w) => ({ onPage: w.inline, proven: w.proven, when: w.__fellBack }))[0] ?? null, first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
+    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), autoLog: B.auto, over: 0, helper: [g.worker, g.streamer?.worker, g.tileWorker].filter(Boolean).map((w) => ({ onPage: w.inline, proven: w.proven, when: w.__fellBack }))[0] ?? null, first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, cost: B.cost ? { log: B.cost.log, alone: B.cost.alone } : null, glError: g.renderer.getContext().getError(), calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
   }, mark);
   if (profileOn && PROFILE === scene) {
     const { profile } = await cdp.send('Profiler.stop'); profileOn = false; await cdp.detach().catch(() => {});
@@ -333,12 +352,18 @@ for (const scene of ALL) {
   if (scene === 'arrive' || scene === 'amalfi') for (let i = upto.length - 1; i >= 0; i--) { if (upto[i][1] === end[1] && upto[i][2] === end[2] && upto[i][3] === end[3]) under = upto[i][0]; else break; }
   const gpu = d.frames.map((f) => f[2]).filter((x) => x >= 0);
   const auto = []; for (const s of d.secs) { const l = `${s.tier}${s.best ? '+best' : ''} x${s.scale}`; if (!auto.length || auto[auto.length - 1][1] !== l) auto.push([Math.round((s.t - mark.from) / 1000), l]); }
-  report.autoLog = d.autoLog;
+  report.autoLog = d.autoLog; (report.glErrors ??= []).push([scene, d.glError]);
+  if (d.cost && scene === 'costs') {
+    const at = new Map(d.frames.map((f) => [f[0], f[2]])); const C = report.costs = {};
+    for (const back of [0, 1]) for (const mode of [0, 1, 2]) { const v = d.cost.log.filter((l) => l[1] === mode && l[3] === back && l[2] > 5).map((l) => at.get(l[0])).filter((x) => x > 0); if (v.length) C[`${back ? 'looking back' : 'sprint'}, ${['as it is', 'no cells by the prints shader', 'trail picture 4 times more'][mode]}`] = { frames: v.length, median: r1(pct(v, 0.5)), p90: r1(pct(v, 0.9)) }; }
+    C['trail picture timed alone'] = { frames: d.cost.alone.length, median: +pct(d.cost.alone, 0.5).toFixed(2), p90: +pct(d.cost.alone, 0.9).toFixed(2) }; C.splitSquares = [...new Set(d.cost.log.map((l) => l[4]))];
+    console.log('costs', JSON.stringify(C));
+  }
   const out = report.scenes[scene] = {
     fps: r1((gaps.length * 1000) / total), low1: r1(1000 / (slowest.reduce((a, b) => a + b, 0) / slowest.length)),
     medianMs: r1(med), p95Ms: r1(pct(gaps, 0.95)), worstMs: r1(Math.max(...gaps)), frames: gaps.length,
     overTwiceMedian: over.length, over50: over50.length, lostS: r1(gaps.filter((x) => x > 2 * med + 1 || (x > 50 && med < 50)).reduce((a, b) => a + b - med, 0) / 1000),
-    cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(M.gpu ? Math.max(pct(gpu, 0.5) / 3, (pct(gpu, 0.5) - READS.more) / READS.times) * M.gpu : pct(gpu, 0.5)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuTimer: d.timer,
+    cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(M.gpu ? Math.max(pct(gpu, 0.5) / 3, (pct(gpu, 0.5) - READS.more) / READS.times) * M.gpu : pct(gpu, 0.5)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuP90: r1(pct(gpu, 0.9)), gpuTimer: d.timer,
     longTasks: d.long.length, longMs: Math.round(d.long.reduce((a, b) => a + b[1], 0)),
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
     firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
