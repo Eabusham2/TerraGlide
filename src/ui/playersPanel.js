@@ -226,8 +226,8 @@ export class PlayersPanel {
             <button type="button" class="mini${session.isMuted(p) ? ' on' : ''}" data-action="mute" data-id="${p.id}" title="Stop seeing what ${escapeHtml(p.shown)} says, and hearing them">${session.isMuted(p) ? 'Unmute' : 'Mute'}</button>
             ${session.net.has('report') ? `<button type="button" class="mini" data-action="report" data-id="${p.id}" title="Tell whoever runs the server about ${escapeHtml(p.shown)}">Report</button>` : ''}
           </span>
-          ${here || mapped.has(p.key) ? `<label class="players-tick"><input type="checkbox" data-watch="trail" data-key="${escapeHtml(p.key)}" ${overlay?.showTrail ? 'checked' : ''}/> trail</label>
-          <label class="players-tick"><input type="checkbox" data-watch="explored" data-key="${escapeHtml(p.key)}" ${overlay?.showExplored ? 'checked' : ''}/> discovered</label>` : ''}
+          ${here || mapped.has(p.key) ? `<span class="players-ticks"><label class="players-tick"><input type="checkbox" data-watch="trail" data-key="${escapeHtml(p.key)}" ${overlay?.showTrail ? 'checked' : ''}/> trail</label>
+          <label class="players-tick"><input type="checkbox" data-watch="explored" data-key="${escapeHtml(p.key)}" ${overlay?.showExplored ? 'checked' : ''}/> discovered</label></span>` : ''}
         </li>`;
     }).join('');
     const online = new Set(list.map((p) => p.key));

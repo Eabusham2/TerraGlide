@@ -2613,6 +2613,13 @@ body.touch-active:not(.sword-out) .hud-crosshair {
   color: var(--text-dim);
 }
 
+.players-ticks {
+  display: flex;
+  flex-basis: 100%;
+  gap: 14px;
+  padding-left: 16px;
+}
+
 .players-help,
 .players-empty,
 .players-you {
