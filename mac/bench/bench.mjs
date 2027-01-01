@@ -28,11 +28,9 @@ const SNOW = { lat: 46.6235, lon: 8.0365 };
 const AMALFI = { lat: 40.63, lon: 14.60 };
 const DATE = '2026-12-31T11:00:00Z';
 const HZ = 60;
-// Between the frames of a slowed run this Mac's graphics chip has time to idle and clocks down, so
-// its timer reads high: 1.16 to 1.25 times the wall-clock cost of the same frames back to back
-// (three sizes, Low). A chip that is really this slow never idles, so that is taken out.
-const IDLE = 1.2;
-
+// Between the frames of a slowed run this Mac's graphics chip would idle and clock down, and its timer
+// then reads high. So it is kept busy: while the slowed chip would still be working, something heavy
+// is drawn into a small target, in the same context. --idle leaves that out.
 const args = process.argv.slice(2);
 const flag = (n, f) => { const i = args.indexOf(`--${n}`); return i >= 0 && args[i + 1] ? args[i + 1] : f; };
 const ROOT = resolve(flag('root', '.')); const OUT = resolve(flag('out', 'bench-out'));
@@ -41,9 +39,8 @@ const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE] && { ...MAC
 const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi'];
 const SCENES = flag('scene', 'all') === 'all' ? ALL : flag('scene', 'all').split(',');
 const PROFILE = flag('profile', '');
-const SECONDS = args.includes('--short') ? 12 : 40;
+const SECONDS = Number(flag('seconds', args.includes('--short') ? 12 : 40));
 if (!M || SCENES.some((s) => !ALL.includes(s))) { console.error('unknown machine or scene'); process.exit(2); }
-if (M.gpu) M.gpu /= IDLE;
 mkdirSync(OUT, { recursive: true }); mkdirSync(CACHE, { recursive: true });
 
 /* ---- The game's own files ---- */
@@ -159,7 +156,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
       const busy = s.active + s.queue.length + e.active + e.queue.length;
       if (!B.first && st.drawn > 0 && (s.stats.exact + s.stats.stretched) > 0) B.first = performance.now();
       const p = g.player.position; const node = g.terrain.nodeAt(p.x, p.z);
-      B.under.push([now, node ? node.key : '', node ? node.material.uniforms.uUvScale.value * node.material.uniforms.uHasTexture.value : 0, node ? node.builtElevZoom : -1, busy, st.drawn]);
+      B.under.push([now, node ? node.key : '', node ? (g.streamer.entries.get(node.key)?.state === 2 ? 1 : 0.5) : 0, node ? node.builtElevZoom : -1, busy, st.drawn]);
       const sec = Math.floor(now / 1000);
       if (sec !== lastSec) {
         const S = g.settings; const share = st.drawn ? s.stats.exact / Math.max(1, s.stats.exact + s.stats.stretched + s.stats.bare) : 0;
@@ -176,7 +173,27 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     // short timer: a browser makes a nested setTimeout wait 4 ms at least, which made every
     // 16.7 ms frame 20.5 ms and had Auto turning levels down for nothing.
     const t0 = performance.now(); const post = new MessageChannel();
-    const wake = () => { const left = due - performance.now(); if (left > 6) setTimeout(step, left - 5); else post.port2.postMessage(0); };
+    const wake = () => {
+      const left = due - performance.now();
+      if (left <= 6) { post.port2.postMessage(0); return; }
+      const ms = burn(Math.min(left - 5, 10)); setTimeout(ms ? wake : step, ms ? Math.max(0, ms - 1) : left - 5);
+    };
+    // The heavy thing: asked for so many ms, answers how many it gave. Its own speed is measured as it goes.
+    let fire = null; const burns = []; let perMs = 0;
+    if (ext && M.busy) import('/vendor/three/three.module.js').then((T) => {
+      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+      const mat = new T.ShaderMaterial({ uniforms: { uN: { value: 100 } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.5, 1.0); }', fragmentShader: 'uniform float uN; void main() { vec2 p = gl_FragCoord.xy; for (float i = 0.0; i < 20000.0; i++) { if (i >= uN) break; p = fract(sin(p.yx * 12.9898 + i) * 43758.5453); } gl_FragColor = vec4(p, 0.0, 1.0); }', depthTest: false, depthWrite: false });
+      const mesh = new T.Mesh(geo, mat); mesh.frustumCulled = false; const scene = new T.Scene(); scene.add(mesh); fire = { scene, mat, small: new T.WebGLRenderTarget(256, 256), eye: new T.Camera() };
+    });
+    const burn = (ms) => {
+      if (!fire || g.renderer.getRenderTarget()) return 0;
+      while (burns.length && gl.getQueryParameter(burns[0].q, gl.QUERY_RESULT_AVAILABLE)) { const { q, n } = burns.shift(); const took = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q); if (took > 0.05) { const now = n / took; perMs = perMs ? perMs * 0.8 + now * 0.2 : now; } }
+      const n = perMs ? Math.max(20, Math.min(19000, Math.round(perMs * ms))) : 100; fire.mat.uniforms.uN.value = n;
+      const q = burns.length < 6 ? gl.createQuery() : null; if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      const auto = g.renderer.info.autoReset; g.renderer.info.autoReset = false; g.renderer.setRenderTarget(fire.small); g.renderer.render(fire.scene, fire.eye); g.renderer.setRenderTarget(null); g.renderer.info.autoReset = auto;
+      if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); burns.push({ q, n }); } gl.flush(); B.burnt = (B.burnt ?? 0) + 1;
+      return ms;
+    };
     const step = () => {
       const now = performance.now();
       if (now < due) { wake(); return; }
@@ -193,7 +210,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
   };
   let game;
   Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; drive(g); } }; } });
-}, { M: { ...M, noTimer: args.includes('--no-timer') }, DATE, SNOW, HZ });
+}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: !args.includes('--idle') }, DATE, SNOW, HZ });
 
 const cdp = await context.newCDPSession(page);
 if (M.cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: M.cpu });
@@ -226,7 +243,7 @@ for (const scene of ALL) {
     const B = window.__bench; const g = window.terraglide;
     g.input.keys.clear(); B.hook = null; B.scene = scene; delete B.yaw0; B.shot = undefined;
     if (scene === 'glide') await g.teleportTo(SNOW.lat, SNOW.lon, { reason: 'server', quiet: true, flying: true, altitude: 1300, yaw: 1 });
-    if (scene === 'amalfi') await g.teleportTo(AMALFI.lat, AMALFI.lon, { reason: 'server', quiet: true, flying: true, altitude: 420, yaw: 0 });
+    if (scene === 'amalfi') await g.teleportTo(AMALFI.lat, AMALFI.lon, { reason: 'server', quiet: true, flying: false, yaw: 0 });
     B.t0 = scene === 'arrive' ? 0 : performance.now(); B.hook = (0, eval)(hook);
     return { from: B.t0, built: g.terrain.stats.built, frames: B.frames.length };
   }, { scene, hook: HOOKS[scene], AMALFI, SNOW });
@@ -235,7 +252,7 @@ for (const scene of ALL) {
   const d = await page.evaluate(({ from }) => {
     const B = window.__bench; const g = window.terraglide; B.hook = null; g.input.keys.clear();
     const keep = (l) => l.filter((x) => x[0] >= from);
-    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), first: B.first, timer: B.timer, gl: g.renderer.info.memory, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
+    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
   }, mark);
   if (profileOn && PROFILE === scene) {
     const { profile } = await cdp.send('Profiler.stop'); profileOn = false; await cdp.detach().catch(() => {});
