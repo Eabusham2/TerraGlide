@@ -1002,6 +1002,41 @@ console.log('\nthe quality dial can climb back, not only fall');
     ok('but a frame too long every third time is', late.lastChange?.best === false && late.lastChange.fps === 45, JSON.stringify(late.lastChange));
   }
 
+  // Nothing says before a climb that it will hold, so one that does not is over soon.
+  {
+    /** From a level that runs at sixty up into one that does not: how long that lasts, and what was tried. */
+    const climb = (above, seconds = 60) => {
+      settings.set('autoTier', 'medium');
+      const auto = new AutoQuality();
+      const changes = [];
+      for (let clock = 0; clock < seconds;) {
+        const dt = 1 / (settings.get('autoTier') === 'medium' ? 60 : typeof above === 'function' ? above(clock) : above);
+        clock += dt;
+        const change = auto.update(dt);
+        if (change) changes.push({ at: clock, to: change.to, best: change.best });
+      }
+      return changes;
+    };
+    const [up, down] = climb(30);
+    ok(`a climb to half the rate is over in four seconds, not in ten  (${(down.at - up.at).toFixed(1)} s)`,
+      up.to === 'high' && down.to === 'medium' && down.at - up.at > 3.9 && down.at - up.at < 4.3);
+    // Forty-eight is too slow to stay, but not so slow that it could be nothing but the ground coming in.
+    const [rise, fall] = climb(48);
+    ok(`one that only just fails has the whole of its time  (${(fall.at - rise.at).toFixed(1)} s)`,
+      fall.to === 'medium' && fall.at - rise.at > 9.9 && fall.at - rise.at < 10.3);
+    // The ground of the new level comes in for a second and a half, and then it runs.
+    let begun = 0;
+    const held = climb((clock) => { begun ||= clock; return clock - begun < 1.5 ? 25 : 60; }, 22);
+    ok('and a slow moment right after the climb is not held against it',
+      held.length === 1 && held[0].to === 'high', JSON.stringify(held));
+    // Falling is not a try: the whole of the cooldown as ever, or one bad stretch would take two levels.
+    settings.set('autoTier', 'ultra');
+    const falling = new AutoQuality();
+    const falls = [];
+    for (let clock = 0; clock < 15; clock += 1 / 20) if (falling.update(1 / 20)) falls.push(clock);
+    ok('what it fell to has its ten seconds', falls.length === 2 && falls[1] - falls[0] > 9.9, falls.join(', '));
+  }
+
   settings.set('graphics', 'auto');
   settings.set('autoTier', 'high');
 }

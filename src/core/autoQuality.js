@@ -42,6 +42,17 @@ const COOLDOWN_S = 6;
 /** Below this share of the target, drop a tier. */
 const DROP_BELOW = 0.85;
 /**
+ * A climb is a try, and nothing can say beforehand that it will hold: sixty frames a second
+ * is all the screen shows, with a third of the time to spare or with none. So it is looked at
+ * sooner than anything else. Waiting the whole of the cooldown and a window after it had a
+ * machine that could not hold the level go on for ten seconds at half the rate to find out.
+ * Two seconds for the ground to begin to come in finer, and then two at a time; and it has to
+ * be a good deal too slow, as some of that is only the ground.
+ */
+const TRY_AFTER_S = 2;
+const TRY_WINDOW_S = 2;
+const TRY_BELOW = 0.7;
+/**
  * At or above this share of the target, the machine is keeping up.
  *
  * It used to want 1.35 — thirty-five per cent *more* than the target — before
@@ -96,6 +107,8 @@ export class AutoQuality {
     this.window = 0;
     this.frames = [];
     this.cooldown = 0;
+    /** Whether that is the cooldown of a climb, which may yet turn out not to hold. */
+    this.trying = false;
     this.lastChange = null;
     /** Consecutive windows that met the target. See RAISE_WINDOWS. */
     this.good = 0;
@@ -138,7 +151,14 @@ export class AutoQuality {
   update(dt, arriving = false) {
     if (!this.engaged || !Number.isFinite(dt) || dt <= 0) return null;
     if (this.cooldown > 0) this.cooldown -= dt;
-    if (this.cooldown > 0 || arriving) {
+    const early = this.cooldown > 0;
+    if (!early && this.trying) {
+      // Held so far. What is judged from here on has its whole window.
+      this.trying = false;
+      this.window = 0;
+      this.frames.length = 0;
+    }
+    if (arriving || (early && !(this.trying && this.cooldown <= COOLDOWN_S - TRY_AFTER_S))) {
       // Frames during the cooldown are not evidence about the new tier yet.
       this.window = 0;
       this.frames.length = 0;
@@ -146,13 +166,14 @@ export class AutoQuality {
     }
     this.window += dt;
     this.frames.push(dt);
-    if (this.window < WINDOW_S) return null;
+    if (this.window < (early ? TRY_WINDOW_S : WINDOW_S)) return null;
 
     const fps = this.rate();
     this.window = 0;
     this.frames.length = 0;
 
     const target = Math.max(20, Number(settings.get('fpsTarget')) || 60);
+    if (early && fps >= target * TRY_BELOW) return null;
     const current = settings.get('autoTier');
     const index = TIERS.indexOf(current);
     if (index < 0) return null;
@@ -209,6 +230,7 @@ export class AutoQuality {
       if (next > index && TIERS[next] === 'high') settings.autoBest(false);
     }
     this.cooldown = COOLDOWN_S;
+    this.trying = next > index || (next === index && nextBest);
     this.good = 0;
     this.held = 0;
     return this.lastChange;
