@@ -2396,6 +2396,15 @@ console.log('\nthe elevation queue fills the slots it frees');
   const waiting = field.queue.length;
   ok(`the cap is filled and the rest wait  (${field.active} in flight of ${field.maxActive}, ${waiting} queued)`,
     field.active === field.maxActive && waiting > 0);
+  // A square the ground keeps knows every other one there is, and posting copies what it is given.
+  const { Square } = await import('../src/geo/square.js');
+  const kept = [];
+  const other = new ElevationField({ postMessage(m) { kept.push(m); }, addEventListener() {} });
+  other.source = field.source;
+  other.request(new Square(0, 0, 0).find(12, 2200, 1450), 1);
+  other.pump();
+  ok('a job takes three numbers along to the worker, not the whole map they are part of',
+    JSON.stringify(kept[0]?.tile) === '{"z":12,"x":2200,"y":1450}', Object.keys(kept[0]?.tile ?? {}).join(' '));
   const job = [...field.jobs.keys()][0];
   const before = sent.length;
   field.onMessage({ channel: 'elevation', id: job, ok: true, heights: new Float32Array(4) });
@@ -5709,6 +5718,64 @@ console.log('\nDetail goes where you can see it, not straight down');
 }
 
 // ---------------------------------------------------------------------------
+console.log('\nphotographs go on the graphics card as they come, a few in a frame');
+{
+  const { ImageryStreamer } = await import('../src/tiles/streamer.js');
+  const onCard = [];
+  const thrown = [];
+  const s = new ImageryStreamer(
+    { addEventListener() {}, postMessage() {} },
+    { capabilities: { getMaxAnisotropy: () => 1 }, initTexture: (texture) => onCard.push(texture) },
+  );
+  const COUNT = 60;
+  s.setSource({ descriptor: { id: 'esri', maxZoom: 19 }, maxZoom: 19, ready: true, prepare() {}, urlFor: () => 'x' });
+  const tileOf = (x) => ({ z: 15, x, y: 9 });
+  const ask = (upTo = COUNT) => {
+    s.beginFrame(0.5, 0.35);
+    for (let x = 0; x < upTo; x++) s.request(tileOf(x), x, true);
+    s.pump();
+  };
+  const answer = () => {
+    // The last asked for comes first: what comes when is not ours to say.
+    for (const id of [...s.jobs.keys()].reverse()) {
+      s.onWorkerMessage({ channel: 'imagery', id, ok: true, bitmap: { width: 256, height: 256, close: () => thrown.push(id) } });
+    }
+  };
+  ask();
+  while (s.jobs.size > 0) answer();
+  ok('sixty come between two frames, and none goes up outside one', s.landed.length === COUNT && onCard.length === 0);
+  ok('one that is not on the card yet is not there to be drawn with', s.resolve(tileOf(0)) === null
+    && s.wanting === COUNT);
+  // The ten nearest are looked at, the rest was only flown past.
+  ask(10);
+  const first = onCard.length;
+  ok('a handful goes up in a frame', first >= 6 && first <= 15, `${first}`);
+  const seen = Array.from({ length: 10 }, (_, x) => s.resolve(tileOf(x))?.exact === true);
+  ok('what is looked at first, the nearest before the rest', seen.every(Boolean), seen.map(Number).join(''));
+  let frames = 1;
+  let most = first;
+  while (s.landed.length > 0 && frames < 100) {
+    const before = onCard.length;
+    ask(10);
+    most = Math.max(most, onCard.length - before);
+    frames++;
+  }
+  ok('the rest follows, looked at or not, and is never caught up with in one go', onCard.length === COUNT
+    && frames > 4 && frames <= 12 && most === first, `${frames} frames`);
+  ok('each once', new Set(onCard).size === COUNT);
+  ask();
+  const pass = s.entries.get('15/40/9');
+  ok('so turning round finds them there', pass.texture && onCard.includes(pass.texture) && s.wanting === 0);
+
+  // Somewhere else: what had come and was not up yet is let go of.
+  for (let x = 100; x < 110; x++) s.request(tileOf(x), x, true);
+  s.pump();
+  answer();
+  s.clear();
+  ok('leaving lets go of what had come and was not up yet', s.landed.length === 0 && thrown.length === 10, `${thrown.length}`);
+}
+
+// ---------------------------------------------------------------------------
 console.log('\nChanging provider does not blank the world');
 {
   const { ImageryStreamer, STATE_READY } = await import('../src/tiles/streamer.js');
@@ -5757,6 +5824,48 @@ console.log('\nChanging provider does not blank the world');
   streamer.queue.length = 0;
   streamer.request({ z: 14, x: 1, y: 1 }, 1);
   ok('and does not ask twice', streamer.queue.length === 0);
+
+  // And it has to come: asking again was all that ever happened. What was ready was passed over
+  // when it was its turn to be sent for, and what was in the air kept its place there for good,
+  // so after a change in the middle of loading nothing was ever sent for again.
+  {
+    const sent = [];
+    const onCard = [];
+    const thrown = [];
+    const s = new ImageryStreamer(
+      { addEventListener() {}, postMessage: (m) => sent.push(m) },
+      { capabilities: { getMaxAnisotropy: () => 1 }, initTexture: (texture) => onCard.push(texture) },
+    );
+    const named = (id) => ({ ...source(id), ready: true, prepare() {}, urlFor: (t) => `${id} ${t.x}` });
+    const ask = () => {
+      s.beginFrame(0.5, 0.35);
+      for (let x = 0; x < 20; x++) s.request({ z: 15, x, y: 9 }, x, true);
+      s.pump();
+    };
+    const answer = (most = Infinity) => {
+      for (const id of [...s.jobs.keys()].slice(0, most)) {
+        s.onWorkerMessage({ channel: 'imagery', id, ok: true, bitmap: { width: 256, height: 256, close: () => thrown.push(id) } });
+      }
+    };
+    s.setSource(named('esri'));
+    ask();
+    answer(8);
+    ask();
+    const inAir = s.active;
+    const old = s.resolve({ z: 15, x: 0, y: 9 }).texture;
+    s.setSource(named('mapbox'));
+    ok('a change in the middle of loading gives every place in the air back', inAir > 0 && s.active === 0);
+    sent.length = 0;
+    ask();
+    ok('what was in the air, and what is up, is sent for again from the new one',
+      sent.filter((m) => m.url.startsWith('mapbox')).length === 20, `${sent.length} sent`);
+    ok('the old picture is worn until then', old && s.resolve({ z: 15, x: 0, y: 9 }).texture === old);
+    answer();
+    for (let i = 0; i < 5; i++) ask();
+    const now = s.resolve({ z: 15, x: 0, y: 9 });
+    ok('and then the new one', now.exact && now.texture !== old && onCard.includes(now.texture));
+    ok('and nothing is sent for twice', sent.length === 20, `${sent.length} sent`);
+  }
 
   // Picking the same provider again is not a change and costs nothing.
   streamer.sharpness.set('14/1/1', 6.2);
