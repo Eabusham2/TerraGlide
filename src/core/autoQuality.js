@@ -42,6 +42,13 @@ const COOLDOWN_S = 6;
 /** Below this share of the target, drop a tier. */
 const DROP_BELOW = 0.85;
 /**
+ * And for the two steps at the top, Best graphics and Ultra: fifty-five frames a second of
+ * sixty. Without them it is the same world, drawn less finely, so they are for a machine that
+ * has the time. At fifty-one, one frame in six came late, for as long as you went on walking,
+ * on a machine that kept every one of them without.
+ */
+const DROP_FINERY_BELOW = 0.92;
+/**
  * A climb is a try, and nothing can say beforehand that it will hold: sixty frames a second
  * is all the screen shows, with a third of the time to spare or with none. So it is looked at
  * sooner than anything else. Waiting the whole of the cooldown and a window after it had a
@@ -186,7 +193,7 @@ export class AutoQuality {
     let next = index;
     let nextBest = best;
     this.held++;
-    if (fps < target * DROP_BELOW) {
+    if (fps < target * (step === BEST || step === 'ultra' ? DROP_FINERY_BELOW : DROP_BELOW)) {
       if (step === BEST) nextBest = false;
       else next = Math.max(0, index - 1);
       if (next !== index || nextBest !== best) {

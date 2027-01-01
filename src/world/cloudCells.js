@@ -76,6 +76,8 @@ export class CloudCells {
     geometry.setAttribute('aCoats', this.each);
     geometry.setIndex(this.index);
     if (coats) geometry.instanceCount = coats;
+    // three.js would work one out to sort by, from three numbers a corner. There are two.
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
     return geometry;
   }
 

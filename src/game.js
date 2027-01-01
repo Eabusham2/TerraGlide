@@ -148,7 +148,7 @@ const START_PATIENCE_MS = 9000;
 /** How many times as much of the ground is built in a frame while the loading screen is still up. */
 const HIDDEN_BUDGET = 3;
 /** How long what you carry waits for the ground, seconds: see fetchCarried(). */
-const CARRIED_BY_S = 20;
+const CARRIED_BY_S = 8;
 /** For how long after an arrival how slow it is may be put down to the ground coming in, seconds. */
 const ARRIVING_S = 12;
 /** Random teleports drop you here, high enough to open the wings. */

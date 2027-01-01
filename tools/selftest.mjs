@@ -916,8 +916,24 @@ console.log('\nthe quality dial can climb back, not only fall');
   // The middle band holds still: fast enough not to drop, not fast enough to
   // count towards a climb. This is the flapping the old headroom guarded
   // against, and it still has to be guarded against.
-  ok(`fifty-five fps against sixty stays put  (${run(55, 120, 'high')})`,
-    run(55, 120, 'high') === 'high');
+  ok(`fifty-six fps against sixty stays put  (${run(56, 120, 'high')})`,
+    run(56, 120, 'high') === 'high');
+
+  // Best graphics and Ultra are the same world drawn finer: they take more holding than a level
+  // that has more of the world in it. A Mac went on at fifty-one with them, every sixth frame late.
+  {
+    const after = (fps, tier, best) => {
+      settings.set('autoTier', tier);
+      settings.autoBest(best);
+      const auto = new AutoQuality();
+      for (let i = 0; i < fps * 5; i++) auto.update(1 / fps);
+      return `${settings.get('autoTier')}${settings.get('bestGraphics') ? ' with Best' : ''}`;
+    };
+    const four = [after(53, 'high', true), after(53, 'ultra', true), after(53, 'high', false), after(53, 'medium', false)];
+    ok(`fifty-three is too slow for Best graphics and for Ultra, and not for a level  (${four.join(', ')})`,
+      four.join() === 'high,high with Best,high,medium');
+    settings.autoBest(true);
+  }
 
   // An unbroken run is required: meeting the target every other window is not
   // evidence of headroom.
@@ -980,9 +996,9 @@ console.log('\nthe quality dial can climb back, not only fall');
     settings.set('autoTier', 'high');
     const steady = new AutoQuality();
     steady.falls.high = 3;
-    for (let i = 0; i < 55 * 100; i++) steady.update(1 / 55);
+    for (let i = 0; i < 56 * 100; i++) steady.update(1 / 56);
     const kept = steady.falls.high;
-    for (let i = 0; i < 55 * 35; i++) steady.update(1 / 55);
+    for (let i = 0; i < 56 * 35; i++) steady.update(1 / 56);
     ok('and holding it for two minutes clears the count', kept === 3 && steady.falls.high === 0);
   }
 
@@ -16394,6 +16410,8 @@ console.log('\nthe clouds are drawn where they can be seen, and nowhere else');
   const four = cells.geometry(4);
   ok('each corner of a cell says what the cell does', four.getAttribute('aCoats').count === COLUMNS * ROWS * 4 && four.instanceCount === 4
     && cells.geometry().getAttribute('position') === four.getAttribute('position'));
+  ok('and both say where they are, as three.js cannot work that out from two numbers a corner',
+    [four, cells.geometry()].every((g) => g.boundingSphere?.center.length() === 0 && Number.isFinite(g.boundingSphere.radius)));
 
   // Together the cells are the screen: the same corners to the last bit, or there would be lines of sky between them.
   const at = cells.corners.array;

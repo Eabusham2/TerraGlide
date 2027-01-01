@@ -667,6 +667,8 @@ try {
     ok('and its PvP switch turns PvP off on the server', pvpOff);
     // Signing in again somewhere else lets the first page go, for good.
     const again = await visit();
+    // It opens on playing as a guest, which asks for no password.
+    await again.page.click('[data-action="tab-login"]', { timeout: 60000 });
     await again.page.fill('.online-form input[name="name"]', 'Boss');
     await again.page.fill('.online-form input[name="password"]', 'correct horse');
     await again.page.click('.online-form button[type="submit"]', { timeout: 60000 });
