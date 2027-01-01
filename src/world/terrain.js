@@ -1614,6 +1614,8 @@ export class Terrain {
       inView: false,
       edition: 0,
       card: null,
+      /** Which of it has been walked on in the snow. See printedGround.js. */
+      parts: null,
     };
     // Nothing stood here with as many points as this, so there are no heights to walk from.
     const fresh = !node.geometry || node.grid !== grid;
@@ -2223,11 +2225,7 @@ export class Terrain {
   }
 
   disposeNode(node) {
-    if (node.mesh) {
-      // Only there if it was drawn in two parts. See printedGround.js.
-      this.group.remove(node.mesh);
-      node.mesh.visible = false;
-    }
+    if (node.mesh) node.mesh.visible = false;
     this.walking.delete(node);
     this.pass?.release(node);
     strip(node);

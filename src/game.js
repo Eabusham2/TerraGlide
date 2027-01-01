@@ -288,7 +288,7 @@ export class Game {
       size: () => (settings.tier === 'low' ? 512 : settings.tier === 'medium' || byTouch() ? 1024 : 2048),
     });
     this.controller.snow = this.snow;
-    this.printed = new PrintedGround(this.shared);
+    this.printed = new PrintedGround();
     this.avatar = new Avatar(this.scene, this.shared);
     // A shadow to stand on and a trail behind the fireworks. Both are drawn
     // rather than shadow-mapped; see player/effects.js for why.

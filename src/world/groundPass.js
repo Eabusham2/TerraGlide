@@ -22,10 +22,7 @@ import { CLOSE_BY_M, SHADOW_REACH_M, createTerrainMaterial, squareUniforms } fro
  * The same shader, the same numbers and the same triangles in the same order, so
  * it is the same picture.
  *
- * A square somebody has walked on in the snow is drawn in two parts by two shaders
- * and is left to three.js: see printedGround.js. There are never more than a few.
- *
- * And not every square needs all the shader can do. What it could do costs time at
+ * Not every square needs all the shader can do. What it could do costs time at
  * every spot whether it does it there or not, so the same shader is made again with
  * parts of it left out (CUTS_GLSL in shaders.js) and a square is drawn by the least
  * of them that holds all it has on it. Timed on an M1 that is a quarter of a frame
@@ -37,6 +34,11 @@ import { CLOSE_BY_M, SHADOW_REACH_M, createTerrainMaterial, squareUniforms } fro
  * 70 ms on that M1: the graphics driver leaves half the work until then. So there
  * are to be few of them, each for as much of the ground as it can be, and they are
  * used for the first time when nothing on the screen moves and nobody can tell.
+ *
+ * What has been trodden into the snow takes a shader that can do more instead of less,
+ * and it is the dearest of them all. So a square that somebody has walked on is drawn
+ * in two parts: the cells of it with prints in them by that one, and all the others by
+ * whichever they would have been drawn by anyway. See printedGround.js.
  */
 
 /** What a square can have on it, and so what the shader it is drawn with has to be able to do. */
@@ -48,11 +50,18 @@ export const CLOSE = 8;
 /** It stands in for some other square, or is only there in part. */
 export const PARTS = 16;
 export const EVERYTHING = SEA | WOODS | SNOW | CLOSE | PARTS;
+/**
+ * And what ground with footprints in it has on it. Woods whether there are any or not:
+ * it is a few cells of a square, and not worth a shader more.
+ */
+const TRODDEN = WOODS | SNOW | CLOSE;
 /** What the shader is told to do without, for want of each. See CUTS_GLSL. */
 const WITHOUT = [[SEA, 'WITHOUT_SEA'], [WOODS, 'WITHOUT_WOODS'], [SNOW, 'WITHOUT_SNOW'], [CLOSE, 'FAR_OFF'], [PARTS, 'WHOLE']];
 /** And how dear each is, roughly, as timed on an M1, where what is left when all are left out comes to about 4. */
 const DEAR = [[SEA, 2], [WOODS, 2], [SNOW, 4], [CLOSE, 3], [PARTS, 1]];
 const dearOf = (parts) => DEAR.reduce((sum, [part, dear]) => sum + (parts & part ? dear : 0), 0);
+/** And the names of what one that can do just this is to leave out. */
+const cutsFor = (parts) => WITHOUT.filter(([part]) => !(parts & part)).map(([, name]) => name);
 
 /** All there is of a square. See standInCells in terrain.js. */
 const ALL_CELLS = 0xffffffff;
@@ -63,6 +72,8 @@ const SNOW_LEANS_M = 60;
 /** The snow lies no deeper than this, and a square no higher than that over its ground. */
 const SNOW_TOP_M = 3;
 
+/** How near there has to be snow for the shader to be made that draws what is trodden into it, metres. */
+const TO_WALK_TO_M = 500;
 /** What another shader has to save to be worth making, in the same measure: a thirtieth of what the ground takes. */
 const WORTH_IT = 0.5;
 /** How often that is looked at, in frames, and how many times running it has to be so: what comes and goes is not worth it. */
@@ -88,8 +99,9 @@ class Kind {
     this.ready = false;
     /** Whether the driver would not have it. */
     this.broken = false;
-    /** Whether anything is drawn with it this frame. */
+    /** Whether anything is drawn with it this frame, and whether anything ever was. */
     this.used = false;
+    this.tried = false;
     this.program = null;
     this.numbers = null;
     this.photo = 0;
@@ -98,6 +110,7 @@ class Kind {
 
   /** Once three.js has it ready: where its numbers go and what pictures it reads, where. */
   hold(gl, properties) {
+    this.tried = true;
     const program = properties.get(this.material).currentProgram;
     if (program !== this.program) {
       const uniforms = program.getUniforms();
@@ -127,7 +140,8 @@ const SPARES = 96;
 
 /** Twice the radius of the world: how far the ground falls away is the distance squared over this. */
 const ROUND_M = 2 * WORLD_RADIUS;
-const reach = { nearest: 0, furthest: 0 };
+/** How far ahead a square is, nearest and furthest, and how far off in any direction, squared: no matter how far if it stands in for another. */
+const reach = { nearest: 0, furthest: 0, off: Infinity };
 
 /**
  * Nearest first, so that what is hidden is not painted first. Not to the metre,
@@ -180,6 +194,14 @@ export class GroundPass {
     this.making = null;
     this.made = false;
     this.madeFor = '';
+    /** The one that trodden snow is drawn with, once there is one, the one being made, and by what they can do, all there have been. */
+    this.prints = null;
+    this.digging = null;
+    this.diggers = [];
+    /** What there is on the snow near enough to walk to, as the last frame was drawn: SNOW and whatever else, or nothing. */
+    this.nearSnow = 0;
+    /** Whether the one for prints is to be drawn with for the first time this frame, with nothing to see of it. */
+    this.trying = false;
     /** How many times running it was worth making one, and how many frames until that is looked at. */
     this.lasted = 0;
     this.lookIn = LOOK_EVERY;
@@ -200,8 +222,9 @@ export class GroundPass {
     this.mesh.onAfterRender = (renderer, scene, camera) => this.draw(renderer, scene, camera);
     /** What is on the ground now: Terrain.drawn. */
     this.squares = [];
-    /** Those of it that are drawn here, in the order they are drawn in. */
+    /** Those of it that are in view, in the order they are drawn in, and which of them are in two parts. */
     this.order = [];
+    this.split = [];
     /** By points across: the triangles, what every such square shares, and spare buffers. */
     this.shapes = new Map();
     /** One more each time the graphics card has lost what was on it. */
@@ -222,8 +245,13 @@ export class GroundPass {
     if (!card || card.life !== this.life) return;
     if (card.shape.spares.length < SPARES) card.shape.spares.push(card);
     else {
-      this.gl.deleteBuffer(card.buffer);
-      this.gl.deleteVertexArray(card.points);
+      const { gl } = this;
+      gl.deleteBuffer(card.buffer);
+      gl.deleteVertexArray(card.points);
+      if (!card.halves) return;
+      gl.deleteBuffer(card.halves.triangles);
+      gl.deleteVertexArray(card.halves.ground.points);
+      gl.deleteVertexArray(card.halves.prints.points);
     }
   }
 
@@ -236,19 +264,18 @@ export class GroundPass {
     const look = `${Object.values(LOOK)} ${Boolean(renderer.xr?.isPresenting)}`;
     if (look !== this.madeFor) {
       this.madeFor = look;
-      this.making = null;
+      this.making = this.prints = this.digging = null;
       for (const kind of this.kinds) if (kind && kind !== this.whole) kind.ready = kind.broken = false;
+      for (const kind of this.diggers) if (kind) kind.tried = kind.broken = false;
       this.fit();
     }
     this.watch(camera);
+    this.forPrints(renderer, scene, camera);
     if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const { making } = this;
     if (making) {
       if (!this.made) {
-        const { currentProgram } = renderer.properties.get(making.material);
-        if (!currentProgram.isReady()) return;
-        const gl = renderer.getContext();
-        making.broken = !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS);
+        if (!this.done(renderer, making)) return;
         this.made = !making.broken;
         if (making.broken) this.making = null;
       } else if (this.unseen(perf)) {
@@ -274,12 +301,45 @@ export class GroundPass {
     this.lasted = best === null ? 0 : this.lasted + 1;
     if (this.lasted < LASTING) return;
     this.lasted = 0;
-    const wanted = (this.kinds[best] ??= new Kind(best, null));
-    wanted.material ??= createTerrainMaterial(this.shared, squareUniforms(),
-      WITHOUT.filter(([part]) => !(best & part)).map(([, name]) => name));
-    renderer.compile(new THREE.Mesh(this.mesh.geometry, wanted.material), camera, scene);
-    this.making = wanted;
+    this.making = (this.kinds[best] ??= new Kind(best, createTerrainMaterial(this.shared, squareUniforms(), cutsFor(best))));
     this.made = false;
+    this.begin(renderer, scene, camera, this.making);
+  }
+
+  /** Have the graphics driver start on one, which it does on the side where it can. */
+  begin(renderer, scene, camera, kind) {
+    renderer.compile(new THREE.Mesh(this.mesh.geometry, kind.material), camera, scene);
+  }
+
+  /** Whether it has finished with it. One it would not have is not to be drawn with. */
+  done(renderer, kind) {
+    const { currentProgram } = renderer.properties.get(kind.material);
+    if (!currentProgram.isReady()) return false;
+    const gl = renderer.getContext();
+    // Where it cannot be asked without waiting for the answer, it is not.
+    kind.broken = renderer.extensions.has('KHR_parallel_shader_compile') && !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS);
+    return true;
+  }
+
+  /**
+   * The shader for trodden snow. As soon as there is snow near enough to walk to, since
+   * the first step into it is no time for the game to stand still, and another if there
+   * turns out to be snow near by with something on it that the one there is cannot do.
+   */
+  forPrints(renderer, scene, camera) {
+    const { digging } = this;
+    if (digging) {
+      if (!this.done(renderer, digging)) return;
+      this.digging = null;
+      if (!digging.broken) this.prints = digging;
+      return;
+    }
+    const wanted = this.nearSnow && (this.nearSnow | TRODDEN);
+    if (!(wanted & ~(this.prints?.parts ?? 0))) return;
+    const kind = (this.diggers[wanted] ??= new Kind(wanted, createTerrainMaterial(this.shared, squareUniforms(), [...cutsFor(wanted), 'SNOW_TRAIL'])));
+    if (kind.broken) return;
+    this.digging = kind;
+    this.begin(renderer, scene, camera, kind);
   }
 
   /**
@@ -335,6 +395,7 @@ export class GroundPass {
    */
   needs(square, eye, nearest) {
     const own = square.material.uniforms;
+    reach.off = Infinity;
     if (own.uDepthPush.value > 0 || own.uCellsLo.value !== ALL_CELLS || own.uCellsHi.value !== ALL_CELLS) return EVERYTHING;
     const { shared } = this;
     const { size } = square;
@@ -353,7 +414,8 @@ export class GroundPass {
     const dx = Math.max(x - eye[12], eye[12] - x - size, 0);
     const dy = Math.max(low - eye[13], eye[13] - top, 0);
     const dz = Math.max(z - eye[14], eye[14] - z - size, 0);
-    if (dx * dx + dy * dy + dz * dz < (CLOSE_BY_M + SURE_M) ** 2
+    reach.off = dx * dx + dy * dy + dz * dz;
+    if (reach.off < (CLOSE_BY_M + SURE_M) ** 2
       || !cornersWillDo(nearest, size / (square.grid - 1))
       || this.shaded(x, low, z, x + size, top, z + size)) needs |= CLOSE;
     return needs;
@@ -405,17 +467,18 @@ export class GroundPass {
   /** Before three.js gets the shader ready: which squares, and everything new about them to the graphics card. */
   ready(renderer, camera) {
     const gl = (this.gl = renderer.getContext());
-    const { order, kinds, share } = this;
+    const { order, split, kinds, share, prints } = this;
     const look = this.lookIn === 0;
     if (look) share.fill(0);
-    order.length = 0;
+    order.length = split.length = 0;
+    this.nearSnow = 0;
     const view = camera ? camera.matrixWorldInverse.elements : null;
     const early = earlyDepth();
     for (const kind of kinds) if (kind) kind.used = false;
     this.throwShadows();
     for (const square of this.squares) {
-      // In two parts, or out of sight and only there to be stood on.
-      if (!square.inView || Array.isArray(square.mesh.material)) continue;
+      // Out of sight, and only there to be stood on.
+      if (!square.inView) continue;
       order.push(square);
       if (square.card?.life !== this.life) this.give(gl, square);
       if (square.card.shown !== square.edition) {
@@ -431,10 +494,14 @@ export class GroundPass {
         this.place(view, eye, square);
         needs = this.needs(square, eye, reach.nearest);
         if (look) share[needs] += seen(square, eye);
+        if (needs & SNOW && reach.off < TO_WALK_TO_M ** 2) this.nearSnow |= needs;
       }
       const kind = this.fits[needs];
       kind.used = true;
       square.kind = kind;
+      // Too far off to look down into any of them, or standing in for another, it is drawn whole.
+      square.split = Boolean(square.parts && prints && (needs & (CLOSE | PARTS)) === CLOSE);
+      if (square.split) split.push(square);
       square.turn = turnOf(square.mesh.renderOrder, kind.parts);
       if (early && view && kind.parts & CLOSE) lineBetween(reach.nearest, reach.furthest, square.material.uniforms.uDepthLine.value);
     }
@@ -443,6 +510,7 @@ export class GroundPass {
       if (all > 0) for (let i = 0; i < share.length; i++) share[i] /= all;
     }
     order.sort(nearestFirst);
+    this.trying = Boolean(prints && !prints.tried && !split.length && order.length && this.still >= STILL_FRAMES);
   }
 
   /** How far ahead a square is, nearest and furthest. */
@@ -462,7 +530,7 @@ export class GroundPass {
     const across = square.grid + 2;
     let shape = this.shapes.get(across);
     if (!shape) {
-      shape = { spares: [], same: gl.createBuffer(), triangles: gl.createBuffer(), of: square.geometry, size: 0, count: 0, type: 0 };
+      shape = { spares: [], same: gl.createBuffer(), triangles: gl.createBuffer(), count: 0, type: 0, wide: 0 };
       this.shapes.set(across, shape);
       const { uv, skirt } = square.geometry.attributes;
       const same = new Float32Array(uv.array.length + skirt.array.length);
@@ -473,6 +541,7 @@ export class GroundPass {
       shape.index = square.whole.array;
       shape.count = shape.index.length;
       shape.type = shape.index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+      shape.wide = shape.index.BYTES_PER_ELEMENT;
       shape.points = across * across;
     }
     square.card = shape.spares.pop();
@@ -483,13 +552,25 @@ export class GroundPass {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, square.block.byteLength, gl.DYNAMIC_DRAW);
-    square.card = { life: this.life, shape, buffer, points: gl.createVertexArray(), program: null, shown: -1 };
+    square.card = { life: this.life, shape, buffer, points: gl.createVertexArray(), program: null, shown: -1, halves: null };
   }
 
-  /** Where in the buffers the shader finds each thing about a point. Leaves the square's points bound. */
-  wire(gl, card, program) {
+  /**
+   * What it takes there for a square in two parts: its triangles in an order of its own,
+   * and where its points are for each of the two shaders. Kept with the rest of it.
+   */
+  halve(gl, card) {
+    const half = () => ({ points: gl.createVertexArray(), program: null });
+    return (card.halves ??= { triangles: gl.createBuffer(), edition: -1, ground: half(), prints: half() });
+  }
+
+  /**
+   * Where in the buffers the shader finds each thing about a point, for a square or one
+   * of its two parts. Leaves the points of it bound.
+   */
+  wire(gl, card, part, program) {
     const at = program.getAttributes();
-    gl.bindVertexArray(card.points);
+    gl.bindVertexArray(part.points);
     for (const [buffer, what] of [[card.buffer, OWN], [card.shape.same, SHARED]]) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       let from = 0;
@@ -502,26 +583,26 @@ export class GroundPass {
         from += count;
       }
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, card.shape.triangles);
-    if (card.shape.index) {
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, card.shape.index, gl.STATIC_DRAW);
-      card.shape.index = null;
-    }
-    card.program = program;
+    part.program = program;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part === card ? card.shape.triangles : card.halves.triangles);
+    if (part !== card || !card.shape.index) return;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, card.shape.index, gl.STATIC_DRAW);
+    card.shape.index = null;
   }
 
   /** Once three.js has the shader ready: the squares. */
   draw(renderer, scene, camera) {
     if (!this.order.length) return;
-    const { gl } = this;
+    const { gl, prints, split } = this;
     const { properties, state, info } = renderer;
     // It has the whole one ready. The others that are wanted it is asked for now,
     // the way it goes about any mesh, and with nothing in it again.
-    for (const kind of this.kinds) {
-      if (!kind?.used) continue;
+    const hold = (kind) => {
       if (kind !== this.whole) renderer.renderBufferDirect(camera, scene, this.mesh.geometry, kind.material, this.mesh, null);
       kind.hold(gl, properties);
-    }
+    };
+    for (const kind of this.kinds) if (kind?.used) hold(kind);
+    if (split.length || this.trying) hold(prints);
     const was = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
     let numbers = null;
     // three.js keeps what it last sent of each number and does not send it twice.
@@ -534,34 +615,58 @@ export class GroundPass {
       number.cache[0] = value;
     };
     let now = null;
-    for (const square of this.order) {
-      const { card, kind } = square;
+    // A square, or one of its two parts: so many of its triangles' numbers, from so far
+    // on, and where it has them in an order of its own, which that is.
+    const one = (square, kind, part, from, count, own = null) => {
+      const { card } = square;
       if (kind !== now) {
         now = kind;
         numbers = kind.numbers;
         state.useProgram(kind.program.program);
         for (const { target, picture, slot } of kind.pictures) state.bindTexture(target, picture, slot);
       }
-      const own = square.material.uniforms;
-      if (card.program === kind.program) gl.bindVertexArray(card.points);
-      else this.wire(gl, card, kind.program);
-      state.bindTexture(gl.TEXTURE_2D, properties.get(own.uMap.value).__webglTexture, kind.photo);
+      if (part.program === kind.program) gl.bindVertexArray(part.points);
+      else this.wire(gl, card, part, kind.program);
+      if (own && card.halves.edition !== own.edition) {
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, own.order, gl.DYNAMIC_DRAW);
+        card.halves.edition = own.edition;
+      }
+      const has = square.material.uniforms;
+      state.bindTexture(gl.TEXTURE_2D, properties.get(has.uMap.value).__webglTexture, kind.photo);
       numbers.modelMatrix.setValue(gl, square.mesh.matrixWorld);
-      numbers.uUvOffset?.setValue(gl, own.uUvOffset.value);
-      send('uUvScale', own.uUvScale.value);
-      send('uHasTexture', own.uHasTexture.value);
-      send('uMeasured', own.uMeasured.value);
-      send('uWalk', own.uWalk.value);
-      send('uSink', own.uSink.value);
-      send('uDepthPush', own.uDepthPush.value);
-      numbers.uDepthLine?.setValue(gl, own.uDepthLine.value);
-      send('uCellsLo', own.uCellsLo.value);
-      send('uCellsHi', own.uCellsHi.value);
-      send('uMorph', own.uMorph.value);
-      send('uCanopy', own.uCanopy.value);
-      send('uTileSpan', own.uTileSpan.value);
-      gl.drawElements(gl.TRIANGLES, card.shape.count, card.shape.type, 0);
-      info.update(card.shape.count, gl.TRIANGLES, 1);
+      numbers.uUvOffset?.setValue(gl, has.uUvOffset.value);
+      send('uUvScale', has.uUvScale.value);
+      send('uHasTexture', has.uHasTexture.value);
+      send('uMeasured', has.uMeasured.value);
+      send('uWalk', has.uWalk.value);
+      send('uSink', has.uSink.value);
+      send('uDepthPush', has.uDepthPush.value);
+      numbers.uDepthLine?.setValue(gl, has.uDepthLine.value);
+      send('uCellsLo', has.uCellsLo.value);
+      send('uCellsHi', has.uCellsHi.value);
+      send('uMorph', has.uMorph.value);
+      send('uCanopy', has.uCanopy.value);
+      send('uTileSpan', has.uTileSpan.value);
+      gl.drawElements(gl.TRIANGLES, count, card.shape.type, from * card.shape.wide);
+      info.update(count, gl.TRIANGLES, 1);
+    };
+    // The prints first: they are at your feet, and in front of the rest.
+    for (const square of split) {
+      const { parts } = square;
+      one(square, prints, this.halve(gl, square.card).prints, parts.ground, parts.prints, parts);
+    }
+    for (const square of this.order) {
+      const { card, kind, parts } = square;
+      if (!square.split) one(square, kind, card, 0, card.shape.count);
+      else if (parts.ground) one(square, kind, card.halves.ground, 0, parts.ground, parts);
+    }
+    if (this.trying) {
+      // One triangle with its three corners in one spot, of which there is nothing to see.
+      // The driver does what it leaves until a shader is first used, and while the view
+      // stands still nobody can tell.
+      const [square] = this.order;
+      const nowhere = { order: square.whole.array.slice(0, 3).fill(0), edition: 0 };
+      one(square, prints, this.halve(gl, square.card).prints, 0, 3, nowhere);
     }
     gl.bindVertexArray(was);
   }
