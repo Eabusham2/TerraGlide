@@ -711,6 +711,15 @@ instead of popping in as a hole. And the render scale adapts between 55% and
 **Settings → Graphics** along with render distance, maximum zoom, mesh detail,
 field of view and the rest.
 
+What costs nothing to leave out is left out. Each square of ground is drawn by
+the smallest shader that holds everything it can show, so a mountain does not
+pay for the sea and the far side of the valley does not pay for your footprints.
+Clouds are drawn in the parts of the screen where a cloud could be seen over the
+hills, falling snow only as far as it is big enough to show, and your trail is
+painted again only where it changed. On arrival what you are looking at is asked
+for first, and your own body, the shaders and the far hills are put together a
+piece at a time between frames. None of it changes the picture.
+
 ---
 
 ## Settings
@@ -747,6 +756,7 @@ goes below three quarters, because a world drawn small and stretched back up is
 a different, worse-looking game; past that floor the horizon comes in, and only
 when there is no horizon left to give does the preset move a step — quickly
 downwards, slowly back up, and slower again each time a step up has not held.
+A step up that is clearly too much is taken back after four seconds.
 The first of those steps down from High is **Best graphics** and the last one
 back is too, unless you have switched it yourself. It says so when it does, and
 picking one by hand takes it from there.
