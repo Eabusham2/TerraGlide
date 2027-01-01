@@ -13741,6 +13741,77 @@ console.log('\nwhat you see is loaded first');
   ok('and fade into what there is once it comes', onto > 599 && onto < 620, `${onto}`);
 }
 
+console.log('\ncleaning a height tile costs next to nothing where there is nothing to clean');
+{
+  const { despike, fillImpossible } = await import('../src/tiles/tileJobs.js');
+  // As it was worked out at first: every ring sorted, every pass over a copy.
+  const plainly = (grid, w, h, limit = 500) => {
+    let rejected = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      const src = grid.slice();
+      let found = 0;
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          const ring = [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1].map((k) => src[k]).sort((a, b) => a - b);
+          const median = (ring[3] + ring[4]) * 0.5;
+          const deviation = Math.abs(src[i] - median);
+          if (deviation <= 60) continue;
+          if (deviation > limit || deviation > 5 * Math.max(ring[6] - ring[1], 1)) { grid[i] = median; found++; }
+        }
+      }
+      rejected += found;
+      if (found === 0) break;
+    }
+    return rejected;
+  };
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const W = 64;
+  let differ = 0; let counts = 0; let all = 0; let kinds = 0;
+  for (let n = 0; n < 48; n++) {
+    const steep = [0.5, 8, 30, 70, 140, 300][n % 6];
+    const grid = new Float32Array(W * W);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) grid[y * W + x] = 900 + Math.sin(x * 0.4 + n) * steep * 3 + Math.cos(y * 0.3) * steep * 2 + rnd() * steep;
+    if (n % 4 === 1) for (let k = 0; k < 30; k++) grid[Math.floor(rnd() * grid.length)] += (rnd() - 0.5) * 2400;
+    if (n % 4 === 2) for (let y = 20; y < 24; y++) for (let x = 30; x < 33; x++) grid[y * W + x] += 400 + rnd() * 500;
+    if (n % 4 === 3) { const y = Math.floor(rnd() * W); for (let x = 0; x < W; x++) grid[y * W + x] = -300; }
+    const a = grid.slice(); const b = grid.slice();
+    const ra = plainly(a, W, W); const rb = despike(b, W, W);
+    if (ra !== rb) counts++;
+    if (ra > 0) kinds++;
+    all += ra;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) differ++;
+  }
+  ok(`the same cells go and the same heights take their place  (${differ} differ, ${counts} counts, ${all} gone from ${kinds} of 48 tiles)`,
+    differ === 0 && counts === 0 && kinds > 20 && kinds < 48);
+  const fine = new Float32Array(W * W).fill(12);
+  const slice = Float32Array.prototype.slice;
+  let copies = 0;
+  Float32Array.prototype.slice = function copied(...args) { copies++; return slice.apply(this, args); };
+  fillImpossible(fine, W, W);
+  despike(fine, W, W);
+  Float32Array.prototype.slice = slice;
+  ok('a tile with nothing wrong with it is not copied', copies === 0, `${copies}`);
+}
+
+console.log('\nwhat you point with is asked of the browser once');
+{
+  const { byTouch, cacheRoom } = await import('../src/core/deviceTier.js');
+  const real = globalThis.matchMedia;
+  let asked = 0;
+  const finger = { matches: false };
+  globalThis.matchMedia = () => { asked++; return finger; };
+  const before = byTouch();
+  for (let i = 0; i < 50; i++) cacheRoom();
+  ok('and not sixty times a second', asked === 1 && before === false, `${asked}`);
+  finger.matches = true;
+  ok('and when that changes, so does the answer', byTouch() === true && cacheRoom() === 1 && asked === 1);
+  delete globalThis.matchMedia;
+  ok('a browser that cannot say is not a phone', byTouch() === false);
+  if (real) globalThis.matchMedia = real;
+}
+
 console.log('\nwhat is hidden is not painted first and thrown away afterwards');
 {
   const THREE = await import('../vendor/three/three.module.js');
@@ -15026,13 +15097,13 @@ console.log('\nonly the ground right at the footprints pays for them');
   const THREE = await import('../vendor/three/three.module.js');
   const { setLook } = await import('../src/world/bestGraphics.js');
   const { PrintedGround } = await import('../src/world/printedGround.js');
-  const { createPrintsMaterial, createSharedUniforms, createTerrainMaterial } = await import('../src/world/shaders.js');
+  const { createSharedUniforms, createTerrainMaterial } = await import('../src/world/shaders.js');
   const { CLOSES_S, Snow, trailReachM } = await import('../src/world/snow.js');
   const { clamp } = await import('../src/core/math.js');
   setLook({ best: false, snow: true });
   const shared = createSharedUniforms();
   const plain = createTerrainMaterial(shared);
-  const prints = createPrintsMaterial(plain);
+  const prints = createTerrainMaterial(shared, undefined, ['SNOW_TRAIL']);
   // What each of the two is built from, as the compiler gets it.
   const built = (m) => {
     const on = [true];
@@ -15045,90 +15116,78 @@ console.log('\nonly the ground right at the footprints pays for them');
     }).join('\n');
   };
   ok('the ground has nothing in its shader that looks into one', !/lookInto|struct Footing/.test(built(plain)));
-  ok('and the other has, once', (built(prints).match(/Footing foot = lookInto\(/g) ?? []).length === 1);
-  ok('off the very same numbers', prints.uniforms === plain.uniforms && prints.vertexShader === plain.vertexShader);
+  ok('and the one for prints has, once', (built(prints).match(/Footing foot = lookInto\(/g) ?? []).length === 1);
+  ok('the two are told the same by the same', prints.uniforms.uTrail === plain.uniforms.uTrail && prints.vertexShader === plain.vertexShader);
 
   // Four squares round a corner, five points across each and a curtain, as the terrain builds them.
   const grid = 5;
   const size = 16;
   const verts = grid + 2;
-  const whole = [];
+  const numbers = [];
   for (let y = 0; y < verts - 1; y++) {
     for (let x = 0; x < verts - 1; x++) {
       const v = y * verts + x;
-      whole.push(v, v + verts, v + 1, v + 1, v + verts, v + verts + 1);
+      numbers.push(v, v + verts, v + 1, v + 1, v + verts, v + verts + 1);
     }
   }
-  const index = new THREE.BufferAttribute(new Uint16Array(whole), 1);
-  const group = new THREE.Group();
+  const whole = new THREE.BufferAttribute(new Uint16Array(numbers), 1);
   const square = (x, z) => {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * verts * 3), 3));
-    geometry.setIndex(index);
-    const material = createTerrainMaterial(shared);
-    const mesh = new THREE.Mesh(geometry, material);
+    const mesh = new THREE.Object3D();
     mesh.position.set(x, 0, z);
-    group.add(mesh);
-    return { mesh, material, size, grid, maxY: 1000 };
+    return { mesh, material: { uniforms: { uDepthPush: { value: 0 } } }, size, grid, whole, parts: null };
   };
-  const terrain = { group, drawn: [square(0, 0), square(size, 0), square(0, size), square(size, size)] };
+  const terrain = { drawn: [square(0, 0), square(size, 0), square(0, size), square(size, size)] };
   const snow = new Snow(shared);
   Object.assign(snow, { on: true, line: 100, size: 2048 });
   shared.uTrailAt.value.set(8, 8, 6, 0);
   const camera = { position: new THREE.Vector3(8, 1002, 8) };
-  let compiled = null;
-  const renderer = { compileAsync: () => new Promise((done) => { compiled = done; }) };
-  const printed = new PrintedGround(shared);
-  const frame = () => printed.follow({ terrain, snow, renderer, scene: null, camera });
-  const parted = () => terrain.drawn.filter(({ mesh }) => Array.isArray(mesh.material));
+  const printed = new PrintedGround();
+  const frame = () => printed.follow({ terrain, snow, camera });
+  const parted = () => terrain.drawn.filter((one) => one.parts);
 
   frame();
-  ok('its shader is made as soon as there is snow in sight', typeof compiled === 'function' && !parted().length);
+  ok('where nobody has walked every square is in one piece', !parted().length);
   // A boot in the middle of the second cell of the first square.
   snow.trail.press(5.9, 6, 6.1, 6, 0.2, 0.05, snow.clock);
   shared.uTrailAt.value.w = 1;
   frame();
-  ok('until it is there nothing waits for it', !parted().length);
-  compiled();
-  await new Promise((r) => setTimeout(r, 0));
-  frame();
   ok('one print, and one square of the four is drawn in two parts', parted().length === 1 && parted()[0] === terrain.drawn[0]);
-  const { geometry } = terrain.drawn[0].mesh;
+  const { parts } = terrain.drawn[0];
   const cells = (from, count) => {
     const out = new Set();
-    for (let i = from; i < from + count; i += 6) out.add([...geometry.index.array.slice(i, i + 6)].join());
+    for (let i = from; i < from + count; i += 6) out.add([...parts.order.slice(i, i + 6)].join());
     return out;
   };
-  const [rest, near] = geometry.groups;
-  const cellAt = (x, z) => whole.slice((z * (verts - 1) + x) * 6, (z * (verts - 1) + x) * 6 + 6).join();
-  ok(`the cell it is in and none that it does not reach  (${near.count / 6} of ${whole.length / 6})`, near.materialIndex === 1
-    && cells(near.start, near.count).has(cellAt(2, 2)) && near.count / 6 === 1 && rest.materialIndex === 0);
+  const cellAt = (x, z) => numbers.slice((z * (verts - 1) + x) * 6, (z * (verts - 1) + x) * 6 + 6).join();
+  ok(`the cell it is in and none that it does not reach  (${parts.prints / 6} of ${numbers.length / 6})`,
+    cells(parts.ground, parts.prints).has(cellAt(2, 2)) && parts.prints / 6 === 1);
   const all = (array) => [...array].reduce((o, v, i) => ((i % 6 ? o[o.length - 1].push(v) : o.push([v])), o), []).map(String).sort().join(' ');
-  ok('every cell is drawn once, by one or the other', rest.start === 0 && rest.count + near.count === whole.length
-    && near.start === rest.count && all(geometry.index.array) === all(whole));
+  ok('every cell is drawn once, by one or the other', parts.ground + parts.prints === numbers.length && all(parts.order) === all(numbers));
+  ok('and the triangles the others share are as they were', String(whole.array) === String(numbers));
+  const first = parts.edition;
+  frame();
+  ok('what it is made of is put in order again only when a cell changes hands', parts.edition === first && first > 0);
   // One at the corner where all four meet, curtains and all.
   snow.trail.press(15.9, 16, 16.1, 16, 0.2, 0.05, snow.clock);
   frame();
-  ok('one where four squares meet is dug out of all four', parted().length === 4);
-  ok('and out of the curtains that hang between them', cells(geometry.groups[1].start, geometry.groups[1].count).has(cellAt(5, 5)));
+  ok('one where four squares meet is dug out of all four', parted().length === 4 && parts.edition > first);
+  ok('and out of the curtains that hang between them', cells(parts.ground, parts.prints).has(cellAt(5, 5)));
+  ok('no two orders are the same one', new Set(parted().map((one) => one.parts.edition)).size === 4);
   terrain.drawn[3].material.uniforms.uDepthPush.value = 0.5;
   frame();
-  ok('a square that only stands in for one still to come is left whole', parted().length === 3
-    && terrain.drawn[3].mesh.material === terrain.drawn[3].material && terrain.drawn[3].mesh.geometry.index === index);
+  ok('a square that only stands in for one still to come is left whole', parted().length === 3 && !terrain.drawn[3].parts);
   // The terrain builds a square again with more points in it.
-  const fresh = square(0, 0);
-  terrain.drawn[0].mesh.geometry = fresh.mesh.geometry;
-  group.remove(fresh.mesh);
+  const finer = new THREE.BufferAttribute(new Uint16Array(whole.array), 1);
+  Object.assign(terrain.drawn[0], { whole: finer });
   frame();
-  ok('a square built again is parted again', terrain.drawn[0].mesh.geometry.groups.length === 2 && geometry.index === index && !geometry.groups.length);
+  ok('a square built again is parted again', terrain.drawn[0].parts !== parts && terrain.drawn[0].parts.whole === finer && printed.parted.size === 3);
   const gone = terrain.drawn.shift();
   frame();
-  ok('one that is taken away is let go of', !Array.isArray(gone.mesh.material) && printed.parted.size === 2);
+  ok('one that is taken away is let go of', !gone.parts && printed.parted.size === 2);
   snow.clock += CLOSES_S;
   shared.uTrailAt.value.w = 0;
   frame();
-  ok('and when the last print has closed they are all whole again', !parted().length && !printed.parted.size
-    && terrain.drawn.every(({ mesh }) => mesh.geometry.index === index && !mesh.geometry.groups.length));
+  ok('and when the last print has closed they are all whole again', !parted().length && !printed.parted.size);
 
   /*
     Nothing outside the cells a print is given may see any of it, or there is a

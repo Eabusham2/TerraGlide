@@ -1283,9 +1283,10 @@ export function squareUniforms() {
 
 /**
  * @param {object} [own] a square's own numbers, where the material is for one. See squareUniforms.
- * @param {string[]} [cuts] what to leave out. See CUTS_GLSL.
+ * @param {string[]} [told] what to leave out (see CUTS_GLSL), and SNOW_TRAIL for one that can look
+ *   down into a footprint, for the patches of a square that somebody has walked on. See printedGround.js.
  */
-export function createTerrainMaterial(shared, own = squareUniforms(), cuts = []) {
+export function createTerrainMaterial(shared, own = squareUniforms(), told = []) {
   return wearLook(new THREE.ShaderMaterial({
     uniforms: {
       ...own,
@@ -1320,21 +1321,7 @@ export function createTerrainMaterial(shared, own = squareUniforms(), cuts = [])
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
-    defines: { ...earlyDefines(), ...Object.fromEntries(cuts.map((cut) => [cut, ''])) },
-  }));
-}
-
-/**
- * The same again, and it can look down into a footprint: for the patches of a
- * square that somebody has walked on, see printedGround.js. It reads the very
- * numbers the square's own material does, so what happens to one happens to both.
- */
-export function createPrintsMaterial(ground) {
-  return wearLook(new THREE.ShaderMaterial({
-    uniforms: ground.uniforms,
-    vertexShader: TERRAIN_VERT,
-    fragmentShader: TERRAIN_FRAG,
-    defines: { SNOW_TRAIL: '', ...earlyDefines() },
+    defines: { ...earlyDefines(), ...Object.fromEntries(told.map((name) => [name, ''])) },
   }));
 }
 

@@ -62,13 +62,31 @@ export function tierFrom({ gpu = '', memoryGB = 0, cores = 0, touch = false } = 
   return 'high';
 }
 
+let asked = null;
+let pointer = null;
+/**
+ * Whether what you point with is a finger.
+ *
+ * Asked of the browser once and read from what it gave after that, which it
+ * keeps up to date. Asking anew is a little work and one more thing for it to
+ * look after, and the ground and the photographs both want to know every frame.
+ */
+export function byTouch() {
+  if (typeof matchMedia !== 'function') return false;
+  if (asked !== matchMedia) {
+    asked = matchMedia;
+    pointer = matchMedia('(pointer: coarse)');
+  }
+  return pointer.matches;
+}
+
 /** Read the probe from this browser. `gl` may be null; the rest still counts. */
 export function detectTier(gl) {
   return tierFrom({
     gpu: gl ? gpuName(gl) : '',
     memoryGB: Number(navigator?.deviceMemory ?? 0),
     cores: Number(navigator?.hardwareConcurrency ?? 0),
-    touch: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    touch: byTouch(),
   });
 }
 
@@ -87,6 +105,6 @@ export function detectTier(gl) {
  */
 export function cacheRoom() {
   const memoryGB = Number(globalThis.navigator?.deviceMemory ?? 0);
-  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const coarse = byTouch();
   return coarse || (memoryGB > 0 && memoryGB <= 4) ? 1 : 2;
 }

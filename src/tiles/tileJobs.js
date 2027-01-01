@@ -424,10 +424,15 @@ const EARTH_MAX_M = 9000;
  * valid on either axis is left alone — there would be nothing real to use.
  */
 function fillImpossible(grid, w, h) {
-  // Validity is judged against the original, so a filled cell never becomes the
-  // source for the next one. NaN fails this comparison too, which is intended.
-  const src = grid.slice();
+  // NaN fails this comparison too, which is intended.
   const ok = (v) => v >= EARTH_MIN_M && v <= EARTH_MAX_M;
+  // Nearly every tile has nothing wrong with it, and is done here.
+  let bad = 0;
+  while (bad < grid.length && ok(grid[bad])) bad++;
+  if (bad === grid.length) return 0;
+  // Validity is judged against the original, so a filled cell never becomes the
+  // source for the next one.
+  const src = grid.slice();
   let filled = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -487,30 +492,59 @@ function fillImpossible(grid, w, h) {
 function despike(grid, w, h, limit = SPIKE_LIMIT_M) {
   let rejected = 0;
   const ring = new Float64Array(8);
+  // The lowest and the highest of the three cells of each column that a row's
+  // rings reach.
+  const lows = new Float32Array(w);
+  const highs = new Float32Array(w);
   for (let pass = 0; pass < 4; pass++) {
-    let thisPass = 0;
-    // Read from a copy, so a rejected cell cannot become the evidence that
-    // convicts its neighbour.
-    const src = grid.slice();
+    // What is rejected is replaced after the pass, so a rejected cell cannot
+    // become the evidence that convicts its neighbour.
+    const cells = [];
+    const medians = [];
     for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const up = grid[row - w + x];
+        const mid = grid[row + x];
+        const down = grid[row + w + x];
+        let lo = up;
+        let hi = up;
+        if (mid < lo) lo = mid;
+        if (mid > hi) hi = mid;
+        if (down < lo) lo = down;
+        if (down > hi) hi = down;
+        lows[x] = lo;
+        highs[x] = hi;
+      }
       for (let x = 1; x < w - 1; x++) {
-        const i = y * w + x;
-        ring[0] = src[i - w - 1]; ring[1] = src[i - w]; ring[2] = src[i - w + 1];
-        ring[3] = src[i - 1];                           ring[4] = src[i + 1];
-        ring[5] = src[i + w - 1]; ring[6] = src[i + w]; ring[7] = src[i + w + 1];
-        // Most of the world is gentle at fourteen metres a cell, and sorting
-        // eight numbers to discover that is the bulk of the cost. If the whole
-        // ring spans less than the floor and the cell sits inside that span,
-        // the median is in there too, so the deviation cannot reach the floor
-        // and nothing below can fire. Skipping is exact, not approximate.
-        let lo = ring[0];
-        let hi = ring[0];
-        for (let a = 1; a < 8; a++) {
-          const r = ring[a];
-          if (r < lo) lo = r; else if (r > hi) hi = r;
+        // Nearly every cell there is: nothing round it is further from it than
+        // the floor, so the median is not either and nothing below can fire.
+        // Skipping is exact, not approximate. The three by three cells are in
+        // three columns that the neighbours along the row share, which makes it
+        // a third of the work of going round the ring.
+        const i = row + x;
+        const here = grid[i];
+        let lo = lows[x - 1];
+        let hi = highs[x - 1];
+        if (lows[x] < lo) lo = lows[x];
+        if (highs[x] > hi) hi = highs[x];
+        if (lows[x + 1] < lo) lo = lows[x + 1];
+        if (highs[x + 1] > hi) hi = highs[x + 1];
+        if (here - lo <= SPIKE_FLOOR_M && hi - here <= SPIKE_FLOOR_M) continue;
+        ring[0] = grid[i - w - 1]; ring[1] = grid[i - w]; ring[2] = grid[i - w + 1];
+        ring[3] = grid[i - 1];                            ring[4] = grid[i + 1];
+        ring[5] = grid[i + w - 1]; ring[6] = grid[i + w]; ring[7] = grid[i + w + 1];
+        // And nearly every one left is on a steep hillside, as far under some of
+        // its neighbours as over others. The median is halfway between the fourth
+        // and the fifth of the eight: with no more than three beyond the floor on
+        // either side, both of those are within it. Exact again, with no sorting.
+        let over = 0;
+        let under = 0;
+        for (let a = 0; a < 8; a++) {
+          if (ring[a] > here + SPIKE_FLOOR_M) over++;
+          else if (ring[a] < here - SPIKE_FLOOR_M) under++;
         }
-        const here = src[i];
-        if (hi - lo <= SPIKE_FLOOR_M && here >= lo && here <= hi) continue;
+        if (over < 4 && under < 4) continue;
         // Insertion sort: eight items, no allocation, faster here than sort().
         for (let a = 1; a < 8; a++) {
           const v = ring[a];
@@ -525,13 +559,14 @@ function despike(grid, w, h, limit = SPIKE_LIMIT_M) {
         // ground here is allowed to be.
         const spread = ring[6] - ring[1];
         if (deviation > limit || deviation > SPIKE_RATIO * Math.max(spread, 1)) {
-          grid[i] = median;
-          thisPass++;
+          cells.push(i);
+          medians.push(median);
         }
       }
     }
-    rejected += thisPass;
-    if (thisPass === 0) break;
+    if (cells.length === 0) break;
+    for (let k = 0; k < cells.length; k++) grid[cells[k]] = medians[k];
+    rejected += cells.length;
   }
   return rejected;
 }
@@ -550,11 +585,12 @@ function decodeHeights(bitmap, decode, size) {
   // source cells apart and a limit calibrated on adjacent cells would mean
   // something different there.
   const full = new Float32Array(w * h);
+  const terrarium = decode === 'terrarium';
   for (let i = 0, k = 0; i < full.length; i++, k += 4) {
     const r = src[k];
     const g = src[k + 1];
     const b = src[k + 2];
-    full[i] = decode === 'terrarium'
+    full[i] = terrarium
       ? r * 256 + g + b / 256 - 32768
       : -10000 + (r * 65536 + g * 256 + b) * 0.1;
   }

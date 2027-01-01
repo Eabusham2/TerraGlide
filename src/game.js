@@ -4,7 +4,7 @@ import { clamp, damp } from './core/math.js';
 import { MAX_FRAME_S, PerfGovernor } from './core/perf.js';
 import { Benchmark } from './core/benchmark.js';
 import { settings } from './core/settings.js';
-import { detectTier, gpuName } from './core/deviceTier.js';
+import { byTouch, detectTier, gpuName } from './core/deviceTier.js';
 import { AutoQuality } from './core/autoQuality.js';
 import { readJSON, writeJSON } from './core/storage.js';
 import { formatDistance, formatHeight, formatLatLon, formatSpeed } from './core/units.js';
@@ -285,10 +285,10 @@ export class Game {
     });
     // What is lying on the ground, and what has been trodden into it.
     this.snow = new Snow(this.shared, {
-      size: () => (settings.tier === 'low' ? 512 : settings.tier === 'medium' || matchMedia('(pointer: coarse)').matches ? 1024 : 2048),
+      size: () => (settings.tier === 'low' ? 512 : settings.tier === 'medium' || byTouch() ? 1024 : 2048),
     });
     this.controller.snow = this.snow;
-    this.printed = new PrintedGround(this.shared);
+    this.printed = new PrintedGround();
     this.avatar = new Avatar(this.scene, this.shared);
     // A shadow to stand on and a trail behind the fireworks. Both are drawn
     // rather than shadow-mapped; see player/effects.js for why.
@@ -2998,7 +2998,7 @@ export class Game {
       `gpu           ${this.gpuName || 'unknown'}`,
       `memory        ${nav.deviceMemory ? `${nav.deviceMemory} GB (browser cap is 8)` : 'not reported'}`,
       `cores         ${nav.hardwareConcurrency ?? 'not reported'}`,
-      `pointer       ${typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'coarse (touch)' : 'fine'}`,
+      `pointer       ${byTouch() ? 'coarse (touch)' : 'fine'}`,
       `screen        ${globalThis.innerWidth}x${globalThis.innerHeight} @ ${globalThis.devicePixelRatio ?? 1}x`,
       `agent         ${String(nav.userAgent ?? '').slice(0, 160)}`,
       '',
