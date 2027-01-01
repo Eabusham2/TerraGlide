@@ -1,0 +1,40 @@
+auto arrive old 1 | fps 57.4 low1 18.9 over17 3.3% over34 0.7% page 2.6 gpu 10 p90 13.5 worst 83.4 long 7 563 sharp 0.91 | [[1, 'high+best x1'], [5, 'high x1']] 
+auto arrive old 2 | fps 57.9 low1 19.5 over17 2.6% over34 0.7% page 2.8 gpu 9.9 p90 13.2 worst 83.3 long 8 589 sharp 0.91 | [[1, 'high+best x1'], [5, 'high x1']] 
+auto arrive new 1 | fps 57.7 low1 27.6 over17 3.9% over34 0.2% page 3.2 gpu 9.7 p90 12.3 worst 50.1 long 0 0 sharp 0.92 | [[1, 'high+best x1'], [5, 'high x1']] 
+auto arrive new 2 | fps 57.9 low1 25.7 over17 3.3% over34 0.2% page 2.3 gpu 9.5 p90 12.3 worst 66.8 long 1 62 sharp 0.93 | [[1, 'high+best x1'], [5, 'high x1']] 
+auto sprint old 1 | fps 50.6 low1 26.4 over17 18.3% over34 0.2% page 3.7 gpu 13.7 p90 14.4 worst 66.6 long 2 127 sharp 0.93 | [[1, 'high x1'], [15, 'medium x1']] 
+auto sprint old 2 | fps 50.9 low1 25.4 over17 17.4% over34 0.2% page 3.8 gpu 13.4 p90 13.9 worst 83.3 long 2 140 sharp 0.93 | [[1, 'high x1'], [11, 'medium x1']] 
+auto sprint new 1 | fps 58.7 low1 29.9 over17 2.2% over34 0% page 3.6 gpu 11.7 p90 22.1 worst 33.4 long 0 0 sharp 0.93 | [[0, 'high x1']] 
+auto sprint new 2 | fps 59.5 low1 31.3 over17 0.9% over34 0% page 3.1 gpu 11.7 p90 21.6 worst 33.4 long 0 0 sharp 0.93 | [[0, 'high x1']] 
+auto glide  old 1 | fps 59.9 low1 47.8 over17 0.3% over34 0% page 2.9 gpu 9.6 p90 10.1 worst 33.4 long 0 0 sharp 0.94 | [[0, 'medium x1']] 
+auto glide  old 2 | fps 59.1 low1 26.7 over17 1.3% over34 0.1% page 2.9 gpu 9.6 p90 10 worst 83.4 long 1 73 sharp 0.94 | [[1, 'medium x1']] 
+auto glide  new 1 | fps 56.5 low1 24.8 over17 5.8% over34 0.3% page 3.2 gpu 10.5 p90 11.5 worst 83.3 long 2 134 sharp 0.92 | [[0, 'high x1'], [2, 'medium x1']] 
+auto glide  new 2 | fps 57 low1 25.7 over17 4.8% over34 0.3% page 3 gpu 10.3 p90 11.3 worst 66.6 long 2 127 sharp 0.92 | [[0, 'high x1'], [2, 'medium x1']] 
+best arrive old 1 | fps 49.3 low1 19.4 over17 20.6% over34 0.6% page 3.1 gpu 13.2 p90 14 worst 83.3 long 5 408 sharp 0.91 |  
+best arrive old 2 | fps 50.7 low1 20.6 over17 17.4% over34 0.6% page 2.9 gpu 13.2 p90 14 worst 83.3 long 5 412 sharp 0.91 |  
+best arrive new 1 | fps 53.2 low1 23.5 over17 12.2% over34 0.4% page 2.8 gpu 12.1 p90 12.7 worst 66.7 long 2 132 sharp 0.92 |  
+best arrive new 2 | fps 53.3 low1 23.6 over17 11.9% over34 0.5% page 2.8 gpu 12.3 p90 12.8 worst 66.6 long 1 66 sharp 0.92 |  
+best sprint old 1 | fps 45.6 low1 22.2 over17 30.9% over34 0.4% page 4.3 gpu 15.1 p90 15.8 worst 83.2 long 2 150 sharp 0.93 |  
+best sprint old 2 | fps 46.1 low1 22.2 over17 29.4% over34 0.4% page 3.9 gpu 15.2 p90 16 worst 83.2 long 3 205 sharp 0.93 |  
+best sprint new 1 | fps 47.9 low1 29.9 over17 25.3% over34 0% page 4.1 gpu 14.4 p90 15.1 worst 33.5 long 0 0 sharp 0.93 |  
+best sprint new 2 | fps 47.9 low1 28.5 over17 25.2% over34 0.1% page 3.9 gpu 14.4 p90 15.2 worst 50.1 long 0 0 sharp 0.93 |  
+best glide  old 1 | fps 47.5 low1 24 over17 25.8% over34 0.3% page 3.7 gpu 14.4 p90 15.2 worst 83.4 long 2 161 sharp 0.93 |  
+best glide  old 2 | fps 46.7 low1 20.7 over17 27.4% over34 0.4% page 4.3 gpu 14.5 p90 15.2 worst 83.3 long 3 221 sharp 0.93 |  
+best glide  new 1 | fps 45.5 low1 23.9 over17 31.2% over34 0.6% page 4 gpu 14.5 p90 15.4 worst 50.1 long 1 56 sharp 0.93 |  
+best glide  new 2 | fps 45.5 low1 21.4 over17 31% over34 0.7% page 3.8 gpu 14.3 p90 15.3 worst 66.6 long 1 69 sharp 0.94 |  
+s79 auto 1 loading screen 150 started 150 hidden 1 load [3.5, 9.7] [] []
+     {'t': 4116, 'scene': 'arrive', 'change': 'high > high best false', 'fps': 46.1, 'frames': 185, 'over17': 36, 'over34': 7, 'longest': 217, 'cpu': 4, 'gpu': 13.7, 'making': 25, 'arriving': 116}
+     {'t': 34228, 'scene': 'sprint', 'change': 'high > medium', 'fps': 50.5, 'frames': 203, 'over17': 38, 'over34': 0, 'longest': 33, 'cpu': 3.5, 'gpu': 14.2, 'making': 0, 'arriving': 0}
+s79 auto 2 loading screen 155 started 155 hidden 1 load [3.5, 2.6] [] []
+     {'t': 4128, 'scene': 'arrive', 'change': 'high > high best false', 'fps': 48.3, 'frames': 194, 'over17': 29, 'over34': 7, 'longest': 200, 'cpu': 3.8, 'gpu': 13.2, 'making': 33, 'arriving': 105}
+     {'t': 30235, 'scene': 'sprint', 'change': 'high > medium', 'fps': 50.8, 'frames': 204, 'over17': 37, 'over34': 0, 'longest': 33, 'cpu': 3.8, 'gpu': 13.6, 'making': 0, 'arriving': 0}
+s79 best 1 loading screen 148 started 148 hidden 1 load [9.7, 5.0] [] []
+s79 best 2 loading screen 162 started 162 hidden 1 load [2.6, 6.4] [] []
+s7e auto 1 loading screen 498 started 179 hidden 15 load [5.0, 3.8] [] []
+     {'t': 4514, 'scene': 'arrive', 'change': 'high > high best false', 'fps': 49.3, 'frames': 198, 'over17': 42, 'over34': 1, 'longest': 50, 'cpu': 4, 'gpu': 12.3, 'making': 0, 'arriving': 73}
+     {'t': 42670, 'scene': 'glide', 'change': 'high > medium', 'fps': 50.1, 'frames': 202, 'over17': 36, 'over34': 2, 'longest': 83, 'cpu': 3.8, 'gpu': 11.5, 'making': 0, 'arriving': 76}
+s7e auto 2 loading screen 489 started 191 hidden 15 load [4.1, 3.2] [] []
+     {'t': 4491, 'scene': 'arrive', 'change': 'high > high best false', 'fps': 49.8, 'frames': 200, 'over17': 37, 'over34': 2, 'longest': 67, 'cpu': 3.6, 'gpu': 12.4, 'making': 0, 'arriving': 78}
+     {'t': 42644, 'scene': 'glide', 'change': 'high > medium', 'fps': 50, 'frames': 201, 'over17': 36, 'over34': 3, 'longest': 67, 'cpu': 3.5, 'gpu': 11.4, 'making': 0, 'arriving': 77}
+s7e best 1 loading screen 664 started 207 hidden 19 load [3.8, 4.1] [] []
+s7e best 2 loading screen 501 started 170 hidden 14 load [3.2, 3.5] [] []
