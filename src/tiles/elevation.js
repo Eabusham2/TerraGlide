@@ -48,9 +48,9 @@ export const ROUGH_M = 300;
 const PHOTOS_TO_A_HEIGHT = 32;
 /**
  * How many height tiles may be on their way at once while photographs of what you
- * see are. A server of photographs sends them all down one connection, and every
- * height tile has one of its own, so on a slow line six of them left the
- * photographs a seventh of it.
+ * see are, which come twelve at once. Tried with one to six of them on a line of ten
+ * megabits: with one the hills stood in the wrong place for half a second longer,
+ * and with more the view was sharp later and the hills were right no sooner.
  */
 const WITH_PHOTOS = 2;
 /** When photographs have sent nothing for this long they are not on their way, and nothing waits for them. */
