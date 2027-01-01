@@ -1,0 +1,108 @@
+(node:74952) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+==== high+best@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":true}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":39,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[true,false],"split":0}
+  14.97   15.68    4.6  26.19%  47.55 fps  n  168  as it is
+  14.97   15.67    4.6  26.19%  47.55 fps  n  168  nothing falling
+  13.64    14.1    4.7  17.26%  51.17 fps  n  168  no clouds in the frame
+  12.61   13.19    4.4  11.31%   53.9 fps  n  168  no passes for the clouds
+  11.26   11.66    4.3   3.57%  57.94 fps  n  168  no clouds at all
+  14.78   15.48    4.7  23.81%  48.46 fps  n  168  no sky
+  15.04   15.69    4.5  26.19%  47.55 fps  n  168  no player
+  14.98   15.55    4.7   25.6%  47.78 fps  n  168  as it is, again
+   5.77     6.2    3.2      0%     60 fps  n  168  no ground
+  14.97   16.25    4.5  15.48%  51.96 fps  n  168  none of the rest
+  10.96   11.55    4.1   1.79%  58.95 fps  n  168  nothing but the ground
+   2.13     2.7    3.2      0%     60 fps  n  168  nothing at all
+  15.81   16.48    4.8  27.98%  46.89 fps  n  168  the picture of the trail painted all the same
+
+-- air-parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":110,"aboveGround":1412,"y":3162,"flying":null,"falling":[true,false],"split":0}
+   14.2   25.67    3.6  19.39%  50.26 fps  n  196  as it is
+  14.04   14.78    3.6  23.47%   48.6 fps  n  196  nothing falling
+  12.83    13.5    3.5  15.48%  51.96 fps  n  168  no clouds in the frame
+  13.41   14.17    3.4  19.05%   50.4 fps  n  168  no passes for the clouds
+  12.15   12.78    3.3   9.52%  54.79 fps  n  168  no clouds at all
+  13.67   14.34    3.2  19.64%  50.15 fps  n  168  no sky
+  13.54   14.12    3.4  19.05%   50.4 fps  n  168  no player
+  13.98   14.62    3.6  22.02%  49.17 fps  n  168  as it is, again
+   6.79    7.35    2.3      0%  60.01 fps  n  168  no ground
+  19.79   25.24    3.6   2.38%  58.61 fps  n  168  none of the rest
+  11.19   11.75    3.7    0.6%  59.65 fps  n  168  nothing but the ground
+    3.9    5.59    2.2      0%     60 fps  n  168  nothing at all
+  15.78   27.39    3.8   5.95%  56.63 fps  n  168  the picture of the trail painted all the same
+
+-- woods {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[true,false],"split":0}
+  14.43   15.05    3.8  21.03%  49.57 fps  n  252  as it is
+   7.39    7.66    2.8      0%     60 fps  n  252  the corners of the ground and no dots
+  19.86   27.14    3.1      0%     60 fps  n  252  no crowns of trees
+  14.61   27.74    3.2   8.73%  55.19 fps  n  252  crowns: one look and not four
+  14.45   15.06    3.4  19.05%   50.4 fps  n  252  crowns: without saying which way the picture runs
+  14.08   14.76    3.7  19.05%   50.4 fps  n  252  crowns: no more than four times as long as wide
+  13.66   14.16    3.7  16.96%   51.3 fps  n  224  crowns: round looks
+  14.46   15.13    3.9  21.43%  49.42 fps  n  224  crowns: only where there is a fiftieth of a wood
+  14.51   15.12      4  23.21%   48.7 fps  n  224  as it is, again
+
+-- trailnow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[true,false],"split":1}
+  17.07   17.71    4.6   40.3%  42.77 fps  n  469  as it is
+   17.2   17.96    4.8  41.96%  42.27 fps  n  448  all of it every frame, as it was
+   16.6   17.18    4.7  37.72%  43.57 fps  n  448  not painted
+  16.07    16.6    4.6  35.04%  44.43 fps  n  448  no ground drawn by the shader for prints
+
+==== high@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":false}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[false,true],"split":0}
+  12.35   12.91    3.7   9.18%  54.95 fps  n  196  as it is
+  12.37   13.12      4   7.14%     56 fps  n  196  nothing falling
+  12.32   12.85    3.8   7.14%     56 fps  n  196  no clouds in the frame
+  12.35   12.81    3.8   8.16%  55.48 fps  n  196  no passes for the clouds
+  12.37   13.02    3.9   8.67%  55.21 fps  n  196  no clouds at all
+  12.29   12.86    4.1   9.18%  54.96 fps  n  196  no sky
+  12.33   12.88    3.8   7.03%  56.06 fps  n  185  no player
+  12.45   12.93    4.1   8.93%  55.08 fps  n  168  as it is, again
+   3.49    4.65      3      0%     60 fps  n  168  no ground
+  11.31   11.93    3.6      0%     60 fps  n  168  none of the rest
+  11.14   11.67    3.4      0%  60.01 fps  n  168  nothing but the ground
+   2.08    2.52    3.2      0%     60 fps  n  168  nothing at all
+  14.83   15.49    3.9  14.29%   52.5 fps  n  168  the picture of the trail painted all the same
+
+-- air-parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":110,"aboveGround":1412,"y":3162,"flying":null,"falling":[false,true],"split":0}
+  11.18   11.68    3.6      0%     60 fps  n  196  as it is
+  11.22   11.76    3.6      0%     60 fps  n  196  nothing falling
+  11.18      12    3.7      0%     60 fps  n  196  no clouds in the frame
+  11.17   11.89    3.6      0%     60 fps  n  196  no passes for the clouds
+  11.09   11.82    3.5      0%  60.01 fps  n  196  no clouds at all
+  11.04   11.64    3.5      0%  60.01 fps  n  196  no sky
+  10.59   11.37    3.3      0%     60 fps  n  196  no player
+  11.11   11.75    3.7      0%     60 fps  n  196  as it is, again
+    4.4    5.53    2.3      0%     60 fps  n  196  no ground
+   9.54   10.07    3.2      0%     60 fps  n  196  none of the rest
+   8.93     9.5    2.9      0%     60 fps  n  196  nothing but the ground
+   2.24     2.8      2      0%  60.01 fps  n  196  nothing at all
+   11.2   11.94    3.7      0%     60 fps  n  168  the picture of the trail painted all the same
+
+-- woods {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[false,true],"split":0}
+  12.12   12.64    3.4   0.36%  59.79 fps  n  280  as it is
+   5.37    6.49    2.8      0%     60 fps  n  280  the corners of the ground and no dots
+  11.17   11.41    3.3      0%  60.01 fps  n  280  no crowns of trees
+  11.51    11.9    3.3      0%     60 fps  n  280  crowns: one look and not four
+  11.84   12.08    3.3   0.36%  59.79 fps  n  280  crowns: without saying which way the picture runs
+  11.62   11.87    3.3      0%     60 fps  n  280  crowns: no more than four times as long as wide
+  11.53   11.92    3.3      0%     60 fps  n  280  crowns: round looks
+  12.24   14.66    3.3   0.36%  59.79 fps  n  280  crowns: only where there is a fiftieth of a wood
+  12.11   13.06    3.4   0.79%  59.53 fps  n  252  as it is, again
+
+-- trailnow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[false,true],"split":1}
+  15.66   16.13    4.4  29.37%  46.38 fps  n  504  as it is
+  15.86   16.39    4.5  30.36%  46.03 fps  n  504  all of it every frame, as it was
+  13.43   13.91    4.2  15.48%  51.96 fps  n  504  not painted
+  14.73   15.24    4.4  24.21%  48.31 fps  n  504  no ground drawn by the shader for prints

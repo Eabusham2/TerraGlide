@@ -1,0 +1,6 @@
+(node:76123) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+==== low@1366x768x1 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"timer":true,"tier":"low","best":false}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
