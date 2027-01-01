@@ -151,6 +151,8 @@ const HIDDEN_BUDGET = 3;
 const CARRIED_BY_S = 8;
 /** For how long after an arrival how slow it is may be put down to the ground coming in, seconds. */
 const ARRIVING_S = 12;
+/** How fast you have to be for the graphics preset to take you as going somewhere, metres a second. */
+const GOING_MPS = 1;
 /** Random teleports drop you here, high enough to open the wings. */
 const SPAWN_HEIGHT_M = 420;
 /** Seconds of oxygen left at which the suit says so: a toast and a tone. */
@@ -1572,7 +1574,8 @@ export class Game {
     // Not before there is anything to see: that is not how fast the game runs.
     const { open } = this.ahead;
     if (!open) this.arrivedAt = now;
-    const tierChange = open ? this.autoQuality.update(elapsed, this.arriving(ARRIVING_S)) : null;
+    const tierChange = open
+      ? this.autoQuality.update(elapsed, this.arriving(ARRIVING_S), this.player.velocity.length() > GOING_MPS) : null;
     if (tierChange) {
       const { to, fps, best } = tierChange;
       this.toast(best === undefined ? `Graphics: ${to} (${fps} fps)`

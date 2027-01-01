@@ -80,6 +80,15 @@ const RAISE_AT = 0.97;
 /** Consecutive good windows before climbing. Four seconds each. */
 const RAISE_WINDOWS = 3;
 /**
+ * The share of a window you have to have been going somewhere in for it to count towards a climb.
+ *
+ * Standing still is the lightest thing there is: no new ground, no trail, nothing that turns. A
+ * machine at sixty on the spot where it arrived went up to Ultra after sixteen seconds and was at
+ * thirty-six the moment it did, and would not have held it on the move either. So it says nothing
+ * for a climb, and nothing against one: what had been counted before you stopped is kept.
+ */
+const MOVING_SHARE = 0.5;
+/**
  * How much longer that run has to be to climb back into a tier this machine
  * has already been dropped out of.
  *
@@ -113,6 +122,8 @@ export class AutoQuality {
     /** Seconds of frames so far, and how long each of them took. */
     this.window = 0;
     this.frames = [];
+    /** How much of it you were going somewhere in, seconds. See MOVING_SHARE. */
+    this.moved = 0;
     this.cooldown = 0;
     /** Whether that is the cooldown of a climb, which may yet turn out not to hold. */
     this.trying = false;
@@ -140,6 +151,13 @@ export class AutoQuality {
     return settings.get('graphics') === 'auto';
   }
 
+  /** A new window. */
+  empty() {
+    this.window = 0;
+    this.moved = 0;
+    this.frames.length = 0;
+  }
+
   /** Frames a second in this window, but for those it stood still for. */
   rate() {
     const { frames } = this;
@@ -152,32 +170,32 @@ export class AutoQuality {
    * @param {number} dt seconds of wall clock this frame took
    * @param {boolean} [arriving] whether the ground in view is still coming in. That is a few seconds of
    *   more work than there will be after it, at any level
+   * @param {boolean} [moving] whether you are going anywhere
    * @returns {null | { from: string, to: string, fps: number, best?: boolean }} `best` when what
    *   changed is Best graphics and not the level
    */
-  update(dt, arriving = false) {
+  update(dt, arriving = false, moving = true) {
     if (!this.engaged || !Number.isFinite(dt) || dt <= 0) return null;
     if (this.cooldown > 0) this.cooldown -= dt;
     const early = this.cooldown > 0;
     if (!early && this.trying) {
       // Held so far. What is judged from here on has its whole window.
       this.trying = false;
-      this.window = 0;
-      this.frames.length = 0;
+      this.empty();
     }
     if (arriving || (early && !(this.trying && this.cooldown <= COOLDOWN_S - TRY_AFTER_S))) {
       // Frames during the cooldown are not evidence about the new tier yet.
-      this.window = 0;
-      this.frames.length = 0;
+      this.empty();
       return null;
     }
     this.window += dt;
     this.frames.push(dt);
+    if (moving) this.moved += dt;
     if (this.window < (early ? TRY_WINDOW_S : WINDOW_S)) return null;
 
     const fps = this.rate();
-    this.window = 0;
-    this.frames.length = 0;
+    const went = this.moved >= this.window * MOVING_SHARE;
+    this.empty();
 
     const target = Math.max(20, Number(settings.get('fpsTarget')) || 60);
     if (early && fps >= target * TRY_BELOW) return null;
@@ -202,10 +220,10 @@ export class AutoQuality {
       }
       this.good = 0;
     } else if (fps >= target * RAISE_AT) {
-      this.good++;
+      if (went) this.good++;
       const up = Math.min(TIERS.length - 1, index + 1);
       const to = steps && !best ? BEST : TIERS[up];
-      if (this.good >= this.needed(to)) {
+      if (went && this.good >= this.needed(to)) {
         if (to === BEST) nextBest = true;
         else next = up;
         // Earned its way back in; the mark has done its job. Leaving it set

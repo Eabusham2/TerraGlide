@@ -1018,6 +1018,25 @@ console.log('\nthe quality dial can climb back, not only fall');
     ok('but a frame too long every third time is', late.lastChange?.best === false && late.lastChange.fps === 45, JSON.stringify(late.lastChange));
   }
 
+  // Sixty a second on the spot where you arrived is no proof of anything: nothing there is moving.
+  {
+    settings.set('autoTier', 'medium');
+    const auto = new AutoQuality();
+    const go = (seconds, moving) => { for (let i = 0; i < 60 * seconds; i++) auto.update(1 / 60, false, moving); return settings.get('autoTier'); };
+    const stood = go(120, false);
+    const first = go(8.5, true);
+    const again = go(30, false);
+    ok(`standing still never climbs, however long, and does not undo what was counted  (${stood}, ${first}, ${again}, ${auto.good})`,
+      stood === 'medium' && first === 'medium' && again === 'medium' && auto.good === 2);
+    ok('and the rest of it on the move does', go(4.5, true) === 'high');
+    settings.set('autoTier', 'medium');
+    const slow = new AutoQuality();
+    for (let i = 0; i < 30 * 5; i++) slow.update(1 / 30, false, false);
+    ok('too slow is too slow, standing still or not', settings.get('autoTier') === 'low');
+    const source = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+    ok('and the game says whether you are going anywhere', /autoQuality\.update\(elapsed, this\.arriving\(ARRIVING_S\), this\.player\.velocity\.length\(\) > GOING_MPS\)/.test(source));
+  }
+
   // Nothing says before a climb that it will hold, so one that does not is over soon.
   {
     /** From a level that runs at sixty up into one that does not: how long that lasts, and what was tried. */
