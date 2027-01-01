@@ -16064,6 +16064,170 @@ console.log('\nhow far off ground is can be said at its corners');
   ok('which is not close by, nor where the corners are far apart', !cornersWillDo(40, 0.5) && !cornersWillDo(1000, 60) && cornersWillDo(1000, 40));
 }
 
+console.log('\nwhat has not changed is not worked out again');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { climateAt } = await import('../src/geo/climate.js');
+  const { ElevationField } = await import('../src/tiles/elevation.js');
+  const { SeaFloor } = await import('../src/world/seaFloor.js');
+  const { Exploration } = await import('../src/ui/exploration.js');
+
+  // The month's name was asked of the browser's calendar each frame, which is slow. It is the same name.
+  const names = Array.from({ length: 12 }, (_, m) => new Date(Date.UTC(2026, m, 15)));
+  ok('the months are called what they were',
+    names.every((date) => climateAt({ lat: 10, date }).monthName === date.toLocaleString('en', { month: 'short', timeZone: 'UTC' })));
+
+  // Who has read the heights in a square is told whether to read them again.
+  {
+    const field = new ElevationField({ addEventListener() {}, postMessage() {} });
+    const since = field.changes;
+    ok('nothing has come in, so nothing has changed', !field.changedSince(since, 0, 0, 1, 1));
+    field.noteChange({ z: 12, x: 2048, y: 2048 });
+    const at = (v) => 0.5 + v / 4096;
+    ok('a tile that came in has changed the square it lies in', field.changedSince(since, at(0.2), at(0.2), at(0.4), at(0.4)));
+    ok('and the edge of the one beside it, which fades into it', field.changedSince(since, at(-0.9), at(0.2), at(-0.05), at(0.4)));
+    ok('but nothing a few tiles off', !field.changedSince(since, at(4), at(4), at(5), at(5)));
+    ok('nor anything that reads coarser heights than it has', !field.changedSince(since, 0, 0, 1, 1, 9));
+    ok('who has read it since has nothing to read', !field.changedSince(field.changes, 0, 0, 1, 1));
+    field.noteChange({ z: 3, x: 0, y: 3 });
+    ok('over the date line it counts on both sides', field.changedSince(field.changes - 1, 0.95, 0.4, 0.99, 0.5));
+    for (let i = 0; i < 300; i++) field.noteChange({ z: 14, x: 1, y: 1 });
+    ok('and after more changes than are remembered, everything may have', field.changedSince(since, 0.8, 0.8, 0.9, 0.9));
+  }
+
+  // The map under the sea is swept for when there is something new in it.
+  {
+    const asked = { times: 0 };
+    let sea = false;
+    const elevation = { changes: 1, hasDataAt: () => { asked.times++; return true; }, sampleCoarse: () => (sea ? -20 : 300), changedSince: (since) => since < elevation.changes };
+    const frame = { anchorSerial: 1, worldToNorm: (x, z, out) => { out.nx = x / 4e7 + 0.5; out.ny = z / 4e7 + 0.5; return out; } };
+    const floor = new SeaFloor(new THREE.Scene(), { uSunDir: { value: new THREE.Vector3(0, 1, 0) } });
+    const camera = new THREE.PerspectiveCamera();
+    const sweep = (frames = 16) => {
+      asked.times = 0;
+      for (let i = 0; i < frames; i++) floor.updateMask({ frame, elevation }, camera, 8000);
+      return asked.times;
+    };
+    const all = 128 * 128;
+    ok('the whole of it is swept in sixteen frames', sweep() === all && !floor.anySea);
+    const rest = sweep();
+    ok(`standing still it takes an eighth of the work  (${rest} of ${all})`, rest === all / 8);
+    sea = true;
+    elevation.changes++;
+    ok('heights that come in are swept for at once', sweep() === all && floor.anySea);
+    camera.position.x = 500;
+    ok('and so is somewhere else', sweep() === all);
+    frame.anchorSerial++;
+    ok('and a world laid out round another point', sweep() === all);
+    sweep(128);
+    sea = false;
+    sweep(256);
+    ok('and what nobody told it of it finds all the same, in its own time', !floor.anySea);
+  }
+
+  // A map asks whether you have been anywhere new.
+  {
+    const been = new Exploration({ stored: false });
+    const { revision } = been;
+    been.visit(51.5, -0.12, 100, 3000);
+    const after = been.revision;
+    been.visit(51.5, -0.12, 100, 3000);
+    ok('somewhere new counts, and standing there does not', after > revision && been.revision === after);
+  }
+
+  // The little map.
+  {
+    const kept = globalThis.document;
+    const count = { drawn: 0, turned: 0 };
+    const context = () => new Proxy({}, { get: (t, k) => t[k] ?? (k === 'drawImage' ? (image) => { if (image?.isUnder) count.turned++; }
+      : k === 'measureText' ? () => ({ width: 10 }) : /Gradient/.test(k) ? () => ({ addColorStop() {} })
+        : k === 'getImageData' ? () => ({ data: [] }) : k === 'fillRect' ? () => { count.drawn++; } : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    const element = (tag) => {
+      const own = { style: { setProperty() {} }, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {}, appendChild() {}, querySelectorAll: () => [], clientWidth: 200, clientHeight: 200, getBoundingClientRect: () => ({ width: 200, height: 200 }) };
+      own.querySelector = () => element('i');
+      if (tag === 'canvas') { const ctx = context(); own.getContext = () => ctx; own.isUnder = made.length > 0; made.push(own); ctx.canvas = own; }
+      return own;
+    };
+    const made = [];
+    globalThis.document = { createElement: element, documentElement: element('html') };
+    try {
+      const { Minimap } = await import('../src/ui/minimap.js');
+      const tellers = [];
+      const tiles = { generation: 0, onTileLoaded: (fn) => tellers.push(fn), get: () => null, getBest: () => null, request() {} };
+      const been = new Exploration({ stored: false });
+      const map = new Minimap(element('div'), { tiles, street: null, exploration: been, waypointStore: { on() {}, waypoints: [] }, trail: { legs: [] } });
+      const you = { lat: 46.6, lon: 8, heading: 0 };
+      let whole = 0;
+      let same = 0;
+      const { sameMap } = map;
+      map.sameMap = function watched(view) { const was = sameMap.call(this, view); if (was) same++; else whole++; return was; };
+      const beats = (n) => { whole = 0; same = 0; count.turned = 0; for (let i = 0; i < n; i++) map.update(you, 0.051); return [whole, same]; };
+      beats(1);
+      ok('standing still the little map is drawn once in a second, not twenty times', beats(21)[0] === 1);
+      you.lon += 1e-7;
+      ok('nor for a step nobody could see on it', beats(3)[0] === 0);
+      you.lon += 1e-4;
+      ok('but it is for one you could', beats(1)[0] === 1);
+      you.heading = 0.3;
+      beats(2);
+      you.heading = 0.6;
+      beats(2);
+      ok('turning on the spot puts the map back as it was, with the arrow turned', count.turned > 0);
+      tiles.generation++;
+      tellers[0]();
+      ok('a square that comes in is drawn', beats(1)[0] === 1);
+    } finally {
+      if (kept === undefined) delete globalThis.document; else globalThis.document = kept;
+    }
+  }
+
+  // A square of ground that was wanted this very frame is not thrown out to keep to the limit: it
+  // would be built again the next, and put another over the limit, and so on for as long as you stood there.
+  {
+    const { Terrain } = await import('../src/world/terrain.js');
+    const gone = [];
+    const node = (x, used) => ({ key: `9/${x}/0`, tile: { z: 9, x, y: 0 }, size: 100, used, mesh: { visible: false, position: { x: x * 100, z: 0 } } });
+    const nodes = Array.from({ length: 10 }, (_, x) => node(x, x < 7 ? 5 : 4));
+    const world = { nodes: new Map(nodes.map((n) => [n.key, n])), drawn: [], streamer: { frame: 5 }, disposeNode: (n) => gone.push(n.tile.x) };
+    Terrain.prototype.evict.call(world, 4);
+    ok('ground that was wanted this frame is kept, over the limit or not', gone.sort().join() === '7,8,9', gone.join());
+  }
+
+  // Seven megabytes of things to hold do not come down the same line as the ground you are waiting for.
+  {
+    const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+    const body = (name, args) => { const from = game.indexOf(`  ${name}(${args}) {`); return game.slice(game.indexOf('{', from) + 1, game.indexOf('\n  }', from)); };
+    const asked = [];
+    const by = { carried: false, arrivedAt: 0, streamer: { stats: { exact: false, stretched: 3, bare: 0 } }, avatar: { loadRocketModel: () => asked.push('firework'), loadSwordModel: () => asked.push('sword') } };
+    let now = 1000;
+    const clock = { now: () => now };
+    by.arriving = new Function('performance', 'most', body('arriving', 'most')).bind(by, clock);
+    const fetchCarried = new Function('CARRIED_BY_S', 'ONLINE', body('fetchCarried', '')).bind(by, 20, true);
+    fetchCarried();
+    ok('what you carry waits for the ground', asked.length === 0 && by.arriving(12));
+    now = 13000;
+    ok('Auto waits twelve seconds for it and no longer', !by.arriving(12) && by.arriving(20));
+    now = 21000;
+    fetchCarried();
+    fetchCarried();
+    ok('and what you carry twenty, and is asked for once', asked.join() === 'firework,sword', asked.join());
+    now = 1000;
+    by.streamer.stats = { exact: true, stretched: 0, bare: 0 };
+    ok('with all of it there nobody waits', !by.arriving(12));
+    ok('going somewhere else begins it again', /teleportTo[\s\S]{0,9000}this\.arrivedAt = performance\.now\(\)/.test(game));
+  }
+
+  // What the bar of fireworks says hangs on the slot and the units, and it is written when either changes.
+  {
+    const hud = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+    const from = hud.indexOf('  updateHotbar(player) {');
+    const body = hud.slice(hud.indexOf('{', from) + 1, hud.indexOf('\n  }', from));
+    ok('the bar is left alone while it says so already', /cache\.get\('hotbar'\) === says\) return/.test(body)
+      && /selectedSlot/.test(body) && /get\('units'\)/.test(body));
+    ok('and written again when its slots were made anew', /this\.cache\.delete\('hotbar'\)/.test(hud));
+  }
+}
+
 console.log('\nthe grain has no pattern in it');
 {
   const { grainTexture } = await import('../src/world/grain.js');
