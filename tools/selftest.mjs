@@ -13685,7 +13685,7 @@ console.log('\nplayers throw shadows on whatever is under them');
     shared.uCasterA.value.length === MAX_PLAYER_SHADOWS && shared.uCasterB.value.length === MAX_PLAYER_SHADOWS
     && new RegExp(`uniform vec4 uCasterA\\[${MAX_PLAYER_SHADOWS}\\]`).test(PLAYER_SHADOW_GLSL));
   const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
-  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#ifdef BEST_GRAPHICS\s[\s\S]{0,2500}?\n {4}#endif\n\n {4}lit \*= unshaded;/.test(shaders)
+  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#endif\s*#ifdef BEST_GRAPHICS\s[\s\S]{0,2500}?\n {4}#endif\n\n {4}lit \*= unshaded;/.test(shaders)
     && /uCasterCount: shared\.uCasterCount/.test(shaders));
   const built = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\nvec3 outgoingLight = vec3(1.0);\n#include <opaque_fragment>\n}' };
   receivePlayerShadows(built, shared);
