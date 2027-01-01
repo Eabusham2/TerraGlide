@@ -13,17 +13,26 @@ const web = http.createServer((q, r) => { const p = join(ROOT, normalize(decodeU
 await new Promise((d) => web.listen(0, '127.0.0.1', d)); const BASE = `http://127.0.0.1:${web.address().port}`;
 const { chromium } = createRequire(process.env.PW ?? '/opt/node22/lib/node_modules/')('playwright');
 const browser = await chromium.launch({ headless: !args.includes('--headed'), ...(process.env.CHANNEL ? { channel: process.env.CHANNEL } : {}), args: FAKE ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] : ['--ignore-gpu-blocklist'] });
+const CROWNS = ['if (amount > 0.0 && (uCanopy > 0.01 || uHasWood > 0.5))', 'if (uCanopy > 0.01 || uHasWood > 0.5)'];
+const SNOW = [['if (laid > 0.0) {', 'if (false) {']]; const SEA = [['if (low > 0.001) {', 'if (false) {'], ['seaStride(vWorld.xz)', 'vec4(0.0)']]; const AIR = [['if (uFogEnabled > 0.5) {', 'if (false) {'], ['lit = throughAir(lit, vWorld);', '']];
+const DEPTH = [['#include <logdepthbuf_fragment>', ''], ['if (uDepthPush > 0.0) gl_FragDepth = min(0.99998, gl_FragDepth + uDepthPush * logDepthBufFC * 0.5);', ''], ['layout(depth_greater) out highp float gl_FragDepth;', '']];
+const PLAIN = [['vec3 albedo = texture2D(uMap, uv).rgb;', 'vec3 albedo = texture2D(uMap, uv).rgb; gl_FragColor = vec4(albedo, 1.0); if (albedo.r > -1.0) return;']];
 const SHADERS = {
-  'no depth written': [['#include <logdepthbuf_fragment>', ''], ['if (uDepthPush > 0.0) gl_FragDepth = min(1.0, gl_FragDepth + uDepthPush * logDepthBufFC * 0.5);', '']],
+  'hidden ground painted too, as before': 'EARLY_DEPTH',
+  'crowns looked for everywhere, as before': [[CROWNS[0], CROWNS[1]]],
+  'both as before': [[CROWNS[0], CROWNS[1]], 'EARLY_DEPTH'],
+  'no depth written': DEPTH,
+  'no crowns': CROWNS.map((c) => [c, 'if (false)']),
+  'no snow': SNOW,
+  'no sea': SEA,
+  'no haze': AIR,
   'no cloud shadow': [['cloudShadow(vWorld)', '1.0']],
-  'no crowns': [['if (uCanopy > 0.01 || uHasWood > 0.5)', 'if (false)']],
-  'no player shadow': [['float unshaded = playerShadow(vWorld, uSunDir);', 'float unshaded = 1.0;']],
-  'no snow': [['if (laid > 0.0) {', 'if (false) {']],
-  'no cells': [['if (uCellsLo != 0xffffffffu || uCellsHi != 0xffffffffu)', 'if (false)']],
-  'no haze': [['if (uFogEnabled > 0.5) {', 'if (false) {'], ['lit = throughAir(lit, vWorld);', '']],
   'no hill sun': [['hillSun(vWorld, 1.0)', '1.0']],
-  'no sea': [['if (low > 0.001) {', 'if (false) {'], ['seaStride(vWorld.xz)', 'vec4(0.0)']],
-  'plain photograph': [['vec3 albedo = texture2D(uMap, uv).rgb;', 'vec3 albedo = texture2D(uMap, uv).rgb; gl_FragColor = vec4(albedo, 1.0); if (albedo.r > -1.0) return;']],
+  'no snow, no sea': [...SNOW, ...SEA],
+  'no snow, no sea, no crowns': [...SNOW, ...SEA, ...CROWNS.map((c) => [c, 'if (false)'])],
+  'plain photograph': PLAIN,
+  'plain photograph, no depth': [...PLAIN, ...DEPTH],
+  'one colour': [['vec3 albedo = texture2D(uMap, uv).rgb;', 'vec3 albedo = vec3(0.4); gl_FragColor = vec4(albedo, 1.0); if (albedo.r > -1.0) return;']],
 };
 const report = { root: ROOT.split('/').pop(), runs: {} };
 for (const run of RUNS) {
@@ -62,7 +71,7 @@ for (const run of RUNS) {
       if (ext) { const burn = () => { g.renderer.setRenderTarget(small); g.renderer.render(heavy, g.camera); g.renderer.setRenderTarget(null); }; for (let i = 0; i < 3; i++) { const ms = await timed(1, burn, false); burner.material.uniforms.uN.value = Math.min(20000, Math.max(50, Math.round(burner.material.uniforms.uN.value * 30 / Math.max(0.2, ms)))); } } else burner.material.uniforms.uN.value = 1;
       const MANY = ext ? 10 : 3; const FEW = ext ? 4 : 1; const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
       const each = async (work) => { const few = await timed(FEW, work); const many = await timed(MANY, work); return (many - few) / (MANY - FEW); };
-      const kind = (o) => { const path = []; for (let p = o; p; p = p.parent) path.unshift(p.name || p.type); const s = path.join('/'); if (Array.isArray(o.material) || o.name === 'ground' || s.includes('/terrain')) return 'ground'; if (o.renderOrder === -1000 && !/star/i.test(s)) return 'sky'; if (s.includes('sea-floor')) return 'sea sheet'; if (s.includes('edge-wall')) return 'edge wall'; if (s.includes('avatar')) return 'player'; return 'rest'; };
+      const kind = (o) => { const path = []; for (let p = o; p; p = p.parent) path.unshift(p.name || p.type); const s = path.join('/'); if (Array.isArray(o.material) || o.name === 'ground' || s.includes('/terrain')) return 'ground'; if ((o.renderOrder === -1000 || o.renderOrder === 5000) && !/star/i.test(s)) return 'sky'; if (s.includes('sea-floor')) return 'sea sheet'; if (s.includes('edge-wall')) return 'edge wall'; if (s.includes('avatar')) return 'player'; return 'rest'; };
       const things = {}; g.scene.traverseVisible((o) => { if (o.isMesh || o.isPoints || o.isSprite || o.isLine) (things[kind(o)] ??= []).push(o); }); const everything = Object.values(things).flat();
       const only = (list, fn) => { for (const o of everything) o.layers.set(list.includes(o) ? 0 : 7); return fn().finally(() => { for (const o of everything) o.layers.set(0); }); };
       const jobs = { 'whole frame': () => each(frame), 'nothing at all': () => only([], () => each(frame)), 'passes before it': () => each(() => g.drawAhead()) };
@@ -70,7 +79,15 @@ for (const run of RUNS) {
       const half = g.renderer.getPixelRatio(); jobs['whole frame, half the width and height'] = async () => { g.renderer.setPixelRatio(half / 2); await timed(2, frame); const ms = await each(frame); g.renderer.setPixelRatio(half); await timed(2, frame); return ms; };
       jobs['only player, half the width and height'] = async () => { g.renderer.setPixelRatio(half / 2); const ms = await only(things.player ?? [], async () => { await timed(2, frame); return each(frame); }); g.renderer.setPixelRatio(half); await timed(2, frame); return ms; };
       const missing = []; const texts = ground.map((m) => m.fragmentShader);
-      for (const [name, swaps] of Object.entries(SHADERS)) { if (!swaps.some(([a]) => texts[0].includes(a))) { missing.push(name); continue; } jobs[`ground: ${name}`] = async () => { ground.forEach((m, i) => { let t = texts[i]; for (const [a, b] of swaps) t = t.split(a).join(b); m.fragmentShader = t; m.needsUpdate = true; }); await timed(1, frame); const ms = await each(frame); ground.forEach((m, i) => { m.fragmentShader = texts[i]; m.needsUpdate = true; }); return ms; }; }
+      const defs = ground.map((m) => ({ ...m.defines }));
+      for (const [name, asked] of Object.entries(SHADERS)) {
+        const swaps = typeof asked === 'string' ? [] : asked.filter((a) => typeof a !== 'string'); const without = [].concat(asked).filter((a) => typeof a === 'string');
+        if (swaps.length ? !swaps.some(([a]) => texts[0].includes(a)) : !without.some((d) => d in defs[0])) { missing.push(name); continue; }
+        jobs[`ground: ${name}`] = async () => {
+          ground.forEach((m, i) => { let t = texts[i]; for (const [a, b] of swaps) t = t.split(a).join(b); m.fragmentShader = t; m.defines = { ...defs[i] }; for (const d of without) delete m.defines[d]; m.needsUpdate = true; });
+          await timed(1, frame); const ms = await each(frame); ground.forEach((m, i) => { m.fragmentShader = texts[i]; m.defines = { ...defs[i] }; m.needsUpdate = true; }); return ms;
+        };
+      }
       const res = {}; for (let round = 0; round < ROUNDS; round++) for (const [name, job] of Object.entries(jobs)) (res[name] ??= []).push(await job());
       await timed(1, frame); await each(frame); const cpuMs = cpu; const info = g.renderer.info.render;
       small.dispose(); geo.dispose(); burner.material.dispose();
