@@ -34,6 +34,12 @@ const SHADERS = {
   'plain photograph, no depth': [...PLAIN, ...DEPTH],
   'one colour': [['vec3 albedo = texture2D(uMap, uv).rgb;', 'vec3 albedo = vec3(0.4); gl_FragColor = vec4(albedo, 1.0); if (albedo.r > -1.0) return;']],
 };
+// --trials: also (or with --only-trials: instead) the trial versions of the ground's shader in trials.mjs next to this file, and the ground with every second point.
+let TRIALS = null; if (args.includes('--trials') || args.includes('--only-trials')) {
+  const { trials, patched } = await import('./trials.mjs'); const { pathToFileURL } = await import('node:url'); const load = (f) => import(pathToFileURL(join(ROOT, f)).href); const now = await load('src/world/shaders.js'); const air = await load('src/world/bestGraphics.js');
+  const mat = now.createTerrainMaterial(now.createSharedUniforms()); TRIALS = { v: mat.vertexShader, f: mat.fragmentShader, list: {} }; for (const [name, swaps] of Object.entries(trials(air.AIR_GLSL + air.HAZE_GLSL))) { const t = patched(mat.vertexShader, mat.fragmentShader, swaps); if (t.lost.length) console.log(`trial ${name} found nothing for`, t.lost); TRIALS.list[name] = t; }
+}
+const ONLY = args.includes('--only-trials');
 const report = { root: ROOT.split('/').pop(), runs: {} };
 for (const run of RUNS) {
   const context = await browser.newContext({ viewport: { width: run.w, height: run.h }, deviceScaleFactor: run.ratio }); const page = await context.newPage(); const log = [];
@@ -48,7 +54,7 @@ for (const run of RUNS) {
   const out = report.runs[run.name] = { places: {} };
   out.gpu = await page.evaluate(({ tier }) => { const g = window.g = window.terraglide; g.renderer.setAnimationLoop(null); g.settings.set('graphics', tier === 'low' ? 'medium' : 'low'); g.settings.set('graphics', tier); const gl = g.renderer.getContext(); const i = gl.getExtension('WEBGL_debug_renderer_info'); return { chip: i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : '', wide: gl.drawingBufferWidth, high: gl.drawingBufferHeight, depthHint: Boolean(gl.getExtension('EXT_conservative_depth')), tier: g.settings.get('graphics'), best: g.settings.get('bestGraphics') }; }, run);
   for (const [place, [lat, lon, up, yaw, pitch]] of Object.entries(PLACES)) {
-    out.places[place] = await page.evaluate(async ({ lat, lon, up, yaw, pitch, ROUNDS, SETTLE, SHADERS }) => {
+    out.places[place] = await page.evaluate(async ({ lat, lon, up, yaw, pitch, ROUNDS, SETTLE, SHADERS, TRIALS, ONLY }) => {
       const g = window.g; const gl = g.renderer.getContext(); const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const px = new Uint8Array(4); const R = Math.PI / 180;
       g.teleportTo(lat, lon, { reason: 'server', quiet: true, flying: up > 0, altitude: up || undefined, yaw: yaw * R });
       const hold = () => { g.player.yaw = yaw * R; g.player.pitch = pitch; if (up) { g.player.velocity.set(0, 0, 0); g.player.position.y = g.terrain.heightAt(g.player.position.x, g.player.position.z) + up; } };
@@ -71,10 +77,17 @@ for (const run of RUNS) {
       if (ext) { const burn = () => { g.renderer.setRenderTarget(small); g.renderer.render(heavy, g.camera); g.renderer.setRenderTarget(null); }; for (let i = 0; i < 3; i++) { const ms = await timed(1, burn, false); burner.material.uniforms.uN.value = Math.min(20000, Math.max(50, Math.round(burner.material.uniforms.uN.value * 30 / Math.max(0.2, ms)))); } } else burner.material.uniforms.uN.value = 1;
       const MANY = ext ? 10 : 3; const FEW = ext ? 4 : 1; const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
       const each = async (work) => { const few = await timed(FEW, work); const many = await timed(MANY, work); return (many - few) / (MANY - FEW); };
-      const kind = (o) => { const path = []; for (let p = o; p; p = p.parent) path.unshift(p.name || p.type); const s = path.join('/'); if (Array.isArray(o.material) || o.name === 'ground' || s.includes('/terrain')) return 'ground'; if ((o.renderOrder === -1000 || o.renderOrder === 5000) && !/star/i.test(s)) return 'sky'; if (s.includes('sea-floor')) return 'sea sheet'; if (s.includes('edge-wall')) return 'edge wall'; if (s.includes('avatar')) return 'player'; return 'rest'; };
+      const kind = (o) => { const path = []; for (let p = o; p; p = p.parent) path.unshift(p.name || p.type); const s = path.join('/'); if (Array.isArray(o.material) || o.name === 'ground' || s.includes('/terrain')) return 'ground'; if ((o.renderOrder === -1000 || o.renderOrder === 5000) && !/star/i.test(s)) return 'sky'; if (s.includes('sea-floor')) return 'sea sheet'; if (s.includes('edge-wall')) return 'edge wall'; if (s.includes('avatar')) return 'player'; if (o.name === 'clouds') return 'clouds'; return 'rest'; };
       const things = {}; g.scene.traverseVisible((o) => { if (o.isMesh || o.isPoints || o.isSprite || o.isLine) (things[kind(o)] ??= []).push(o); }); const everything = Object.values(things).flat();
       const only = (list, fn) => { for (const o of everything) o.layers.set(list.includes(o) ? 0 : 7); return fn().finally(() => { for (const o of everything) o.layers.set(0); }); };
       const jobs = { 'whole frame': () => each(frame), 'nothing at all': () => only([], () => each(frame)), 'passes before it': () => each(() => g.drawAhead()) };
+      if (g.clouds?.mesh.visible) {
+        const now = { cover: g.shared.uCloudCover.value, rain: g.weatherState?.precipitation ?? 0, time: g.weather.time, pinned: g.pinned, terrain: g.terrain, sunlight: g.sky.cloudSun, sky: g.sky.cloudSky };
+        jobs['passes before it: clouds alone'] = () => each(() => g.clouds.update(g.renderer, g.camera, now));
+        jobs['whole frame, clouds in one coat'] = async () => { const geo2 = g.clouds.mesh.geometry; const n = geo2.instanceCount; geo2.instanceCount = 1; const ms = await each(frame); geo2.instanceCount = n; return ms; };
+      }
+      jobs['passes before it: waves alone'] = () => each(() => g.waves.update(g.renderer, g.weather.time, g.weatherState?.windKph ?? 12, g.pinned));
+      jobs['passes before it: snow prints alone'] = () => each(() => { g.snow.draw(g.renderer); g.printed.follow(g); });
       for (const [k, list] of Object.entries(things)) { jobs[`only ${k}`] = () => only(list, () => each(frame)); jobs[`all but ${k}`] = () => only(everything.filter((o) => !list.includes(o)), () => each(frame)); }
       const half = g.renderer.getPixelRatio(); jobs['whole frame, half the width and height'] = async () => { g.renderer.setPixelRatio(half / 2); await timed(2, frame); const ms = await each(frame); g.renderer.setPixelRatio(half); await timed(2, frame); return ms; };
       jobs['only player, half the width and height'] = async () => { g.renderer.setPixelRatio(half / 2); const ms = await only(things.player ?? [], async () => { await timed(2, frame); return each(frame); }); g.renderer.setPixelRatio(half); await timed(2, frame); return ms; };
@@ -88,11 +101,24 @@ for (const run of RUNS) {
           await timed(1, frame); const ms = await each(frame); ground.forEach((m, i) => { m.fragmentShader = texts[i]; m.defines = { ...defs[i] }; m.needsUpdate = true; }); return ms;
         };
       }
+      if (ONLY) for (const k of Object.keys(jobs)) if (!/clouds|waves|prints|player/.test(k) && !['whole frame', 'nothing at all', 'passes before it', 'all but ground', 'all but rest', 'ground: plain photograph', 'ground: one colour', 'ground: no snow'].includes(k)) delete jobs[k];
+      if (TRIALS) {
+        const pass = g.terrain.pass.mesh.material; if (pass.vertexShader !== TRIALS.v || pass.fragmentShader !== TRIALS.f) missing.push('the trial texts are not made from this shader');
+        for (const [name, t] of Object.entries(TRIALS.list)) jobs[`trial: ${name}`] = async () => { pass.vertexShader = t.vertex; pass.fragmentShader = t.fragment; pass.needsUpdate = true; await timed(1, frame); const ms = await each(frame); pass.vertexShader = TRIALS.v; pass.fragmentShader = TRIALS.f; pass.needsUpdate = true; return ms; };
+        // Every second point of each square, its skirts kept, and nothing else changed: what the number of triangles costs.
+        const coarse = (a, n) => { const line = [0]; for (let i = 1; i < n - 1; i += 2) line.push(i); if (line.at(-1) !== n - 2) line.push(n - 2); line.push(n - 1); const out = []; const flip = a[1] === a[0] + n;
+          for (let y = 0; y < line.length - 1; y++) for (let x = 0; x < line.length - 1; x++) { const p = line[y] * n + line[x]; const q = line[y] * n + line[x + 1]; const r = line[y + 1] * n + line[x]; const s = line[y + 1] * n + line[x + 1]; if (flip) out.push(p, r, q, q, r, s); else out.push(p, q, r, q, s, r); }
+          return new a.constructor(out); };
+        jobs['ground: every second point'] = async () => {
+          const put = (pick) => { const was = gl.getParameter(gl.VERTEX_ARRAY_BINDING); gl.bindVertexArray(null); for (const [n, shape] of g.terrain.pass.shapes) { const whole = g.terrain.drawn.find((t) => t.grid + 2 === n)?.whole?.array; if (!whole) continue; const list = pick(whole, n); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shape.triangles); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW); shape.count = list.length; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); gl.bindVertexArray(was); };
+          put(coarse); await timed(1, frame); const ms = await each(frame); put((whole) => whole); await timed(1, frame); return ms;
+        };
+      }
       const res = {}; for (let round = 0; round < ROUNDS; round++) for (const [name, job] of Object.entries(jobs)) (res[name] ??= []).push(await job());
       await timed(1, frame); await each(frame); const cpuMs = cpu; const info = g.renderer.info.render;
       small.dispose(); geo.dispose(); burner.material.dispose();
       return { timer: Boolean(ext), squares: g.terrain.drawn.length, calls: info.calls, triangles: info.triangles, pageMsToSubmit: +cpuMs.toFixed(2), missing, ms: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +med(v).toFixed(2)])), spread: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +(Math.max(...v) - Math.min(...v)).toFixed(2)])) };
-    }, { lat, lon, up, yaw, pitch, ROUNDS: Number(flag('rounds', '5')), SETTLE: Number(flag('settle', '25')), SHADERS }).catch((e) => ({ error: String(e.message).slice(0, 800) }));
+    }, { lat, lon, up, yaw, pitch, ROUNDS: Number(flag('rounds', '5')), SETTLE: Number(flag('settle', '25')), SHADERS, TRIALS, ONLY }).catch((e) => ({ error: String(e.message).slice(0, 800) }));
     const r = out.places[place]; console.log(`\n== ${run.name} ${place}`, JSON.stringify({ ...out.gpu, squares: r.squares, calls: r.calls, triangles: r.triangles, page: r.pageMsToSubmit, timer: r.timer, missing: r.missing, error: r.error })); if (r.ms) for (const [k, v] of Object.entries(r.ms)) console.log(`${String(v).padStart(8)} ms  ±${r.spread[k]}  ${k}`);
   }
   out.log = log.slice(0, 5); if (log.length) console.log(log.slice(0, 5).join('\n')); await context.close();
