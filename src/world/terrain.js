@@ -68,6 +68,12 @@ const SPLIT_REACH = 1.25;
  */
 const REBUILD_CEILING = 48;
 /**
+ * And for how long, in milliseconds. That many took a slow machine a sixth of a second, in
+ * which nothing moved and the last of them was no sooner right than it is this way, a few
+ * to a frame with the nearest first. A fast one is through all of them before this is up.
+ */
+const REPAIR_MS = 20;
+/**
  * The two sides of the split threshold, as fractions of it.
  *
  * Twelve per cent apart, which at any zoom is a comfortable few metres of
@@ -1247,7 +1253,7 @@ export class Terrain {
       // Always afford the first few tiles of a frame: those are the nearest
       // ones now that the walk is ordered by distance.
       const affordable = wrong
-        ? this.budget.built < REBUILD_CEILING
+        ? this.budget.built < REBUILD_CEILING && (spent < REPAIR_MS || this.budget.built < 8)
         : spent < this.budget.ms || this.budget.built < 8;
       if (!affordable) {
         // Out of build time this frame. A tile that already has a mesh keeps

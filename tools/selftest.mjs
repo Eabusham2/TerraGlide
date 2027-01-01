@@ -16196,6 +16196,39 @@ console.log('\nwhat has not changed is not worked out again');
     ok('ground that was wanted this frame is kept, over the limit or not', gone.sort().join() === '7,8,9', gone.join());
   }
 
+  // Ground that is plainly wrong is put right ahead of everything, but a slow machine does it over a few frames.
+  {
+    const hills = (x, z) => 900 + 300 * Math.sin(x / 700) * Math.cos(z / 900);
+    /** How many squares one frame puts right, and how many frames it takes, when each takes so many milliseconds. */
+    const repair = async (ms) => {
+      const { terrain, world, changed, at } = await groundOver(() => 900);
+      world.finest = () => 8;
+      at(0, 1300, 0, { frames: 12, pitch: -0.3 });
+      world.finest = () => 15;
+      world.land = hills;
+      changed();
+      const real = performance.now;
+      let clock = real.call(performance);
+      performance.now = () => clock;
+      const { build } = terrain;
+      const frames = [];
+      try {
+        terrain.build = (...all) => { clock += ms; return build.apply(terrain, all); };
+        for (let i = 0; i < 60; i++) {
+          clock += 300; // Long enough for every square to be asked again.
+          const before = terrain.stats.built;
+          at(0, 1300, 0, { pitch: -0.3, budget: 4 });
+          frames.push(terrain.stats.built - before);
+        }
+      } finally { performance.now = real; }
+      return { most: Math.max(...frames), all: frames.reduce((a, b) => a + b, 0) };
+    };
+    const [fast, slow] = [await repair(0.1), await repair(3)];
+    ok(`wrong ground is put right a great many squares to a frame  (${fast.most})`, fast.most > 24 && fast.most <= 48);
+    ok(`but not for longer than a frame can spare  (${slow.most} at three milliseconds each)`, slow.most >= 7 && slow.most <= 10);
+    ok('and all of it is put right all the same', Math.abs(slow.all - fast.all) <= fast.all * 0.1, `${slow.all} against ${fast.all}`);
+  }
+
   // Seven megabytes of things to hold do not come down the same line as the ground you are waiting for.
   {
     const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
