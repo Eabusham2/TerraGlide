@@ -21,6 +21,9 @@ import {
  * in one place means the two paths can never drift apart.
  */
 
+/** What a worker says once it is running. Not an answer to anything. See GuardedWorker. */
+export const WORKER_ALIVE = 'alive';
+
 const inflight = new Map();
 
 export function cancelJob(jobKey) {

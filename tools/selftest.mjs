@@ -55,6 +55,53 @@ function near(a, b, tolerance) {
 }
 
 /**
+ * Enough of a PNG reader to get the pixels out: the header, the joined IDAT stream
+ * inflated, and the per-scanline filters undone. No dependency, and the alternative is
+ * not checking.
+ */
+async function unpackPng(bytes) {
+  const { inflateSync } = await import('node:zlib');
+  const side = bytes.readUInt32BE(16);
+  const rows = bytes.readUInt32BE(20);
+  const depth = bytes[24];
+  const lanes = { 0: 1, 2: 3, 4: 2, 6: 4 }[bytes[25]] ?? 0;
+  const parts = [];
+  for (let at = 8; at + 8 <= bytes.length;) {
+    const len = bytes.readUInt32BE(at);
+    const name = bytes.subarray(at + 4, at + 8).toString('latin1');
+    if (name === 'IDAT') parts.push(bytes.subarray(at + 8, at + 8 + len));
+    at += 12 + len;
+  }
+  const flat = inflateSync(Buffer.concat(parts));
+  const step = lanes * (depth / 8);
+  const line = side * step;
+  const pixels = Buffer.alloc(rows * line);
+  for (let y = 0; y < rows; y += 1) {
+    const filter = flat[y * (line + 1)];
+    const src = y * (line + 1) + 1;
+    const dst = y * line;
+    for (let i = 0; i < line; i += 1) {
+      const a = i >= step ? pixels[dst + i - step] : 0;
+      const b = y > 0 ? pixels[dst - line + i] : 0;
+      const c = y > 0 && i >= step ? pixels[dst - line + i - step] : 0;
+      let v = flat[src + i];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+      }
+      pixels[dst + i] = v & 255;
+    }
+  }
+  return { side, rows, step, line, pixels };
+}
+
+/**
  * A piece of ground with no browser and no network under it.
  *
  * The land is whatever function of the place it is given, in metres east and
@@ -4269,6 +4316,81 @@ console.log('\nThe scanned body is a body, and it moves like one');
   */
   const THREE = await import('../vendor/three/three.module.js');
   const { Avatar, SCAN_JOINT_NAMES } = await import('../src/player/avatar.js');
+
+  /*
+    How it bends is kept in a file beside it, because working it out stood everything
+    still for half a second on a good laptop and five on a slow one, at every start. So
+    the file has to be what the code makes, or a change to the cut is never seen.
+  */
+  {
+    const { bodyPrint, wearBakedBody } = await import('../src/player/bakedBody.js');
+    const again = 'run node tools/bake-body.mjs';
+    const part = (n, Kind, size) => {
+      const from = json.accessors[n];
+      const start = bin.byteOffset + (json.bufferViews[from.bufferView].byteOffset ?? 0) + (from.byteOffset ?? 0);
+      const many = from.count * size * Kind.BYTES_PER_ELEMENT;
+      return new THREE.BufferAttribute(new Kind(bin.buffer.slice(start, start + many)), size);
+    };
+    const scan = new THREE.BufferGeometry();
+    scan.setAttribute('position', part(prim.attributes.POSITION, Float32Array, 3));
+    scan.setAttribute('normal', part(prim.attributes.NORMAL, Float32Array, 3));
+    scan.setAttribute('uv', part(prim.attributes.TEXCOORD_0, Float32Array, 2));
+    scan.setIndex(part(prim.indices, Uint16Array, 1));
+    const source = new THREE.Group();
+    source.add(new THREE.Mesh(scan, new THREE.MeshBasicMaterial()));
+    const maker = new Avatar(new THREE.Scene());
+    const stood = scan.clone().applyMatrix4(maker.placeTheScan(source));
+    // The code asks the picture where the jacket is, so it gets the picture.
+    const view = json.bufferViews[json.images[0].bufferView];
+    const picture = await unpackPng(bin.subarray(view.byteOffset, view.byteOffset + view.byteLength));
+    const made = stood.clone();
+    globalThis.document = { createElement: () => ({ getContext: () => ({
+      drawImage() {}, getImageData: () => ({ data: picture.pixels }) }) }) };
+    maker.weighScan(made, { image: { width: picture.side, height: picture.rows }, flipY: false });
+    delete globalThis.document;
+
+    const kept = readFileSync(new URL('../assets/player.bend', import.meta.url));
+    const file = kept.buffer.slice(kept.byteOffset, kept.byteOffset + kept.length);
+    const worn = stood.clone();
+    ok(`what is kept of how the body bends is for this body, or ${again}`, wearBakedBody(worn, file, scan));
+    const apart = (name) => {
+      const a = name === 'index' ? made.getIndex() : made.getAttribute(name);
+      const b = name === 'index' ? worn.getIndex() : worn.getAttribute(name);
+      if (a.array.length !== b.array.length || a.array.constructor !== b.array.constructor) return Infinity;
+      return a.array.reduce((most, value, i) => Math.max(most, Math.abs(value - b.array[i])), 0);
+    };
+    const points = worn.getAttribute('position').count;
+    ok(`and the same triangles of the same ${points} points, or ${again}`,
+      apart('index') === 0 && apart('position') < 1e-6 && apart('normal') < 1e-5);
+    ok(`and each follows the same joints as much, or ${again}`, apart('skinIndex') === 0 && apart('skinWeight') < 1e-6);
+    ok(`and the picture lies on it the same, lids and all, or ${again}`,
+      apart('uv') < 1e-6 && worn.userData.firstLid === made.userData.firstLid);
+
+    // Anything else, and the body is left as it was for the code to work on.
+    const moved = scan.clone();
+    moved.getAttribute('position').setX(12345, moved.getAttribute('position').getX(12345) + 1e-4);
+    const other = stood.clone();
+    const page = new TextEncoder().encode(`<!doctype html>${' '.repeat(200)}`).buffer;
+    const refuses = [[file, moved], [file.slice(0, -1), scan], [page, scan], [new ArrayBuffer(8), scan], [null, scan]]
+      .every(([what, whose]) => wearBakedBody(other, what, whose) === false);
+    ok('and a file for another body, half a file, a web page and no file are all refused', refuses
+      && !other.getAttribute('skinIndex') && other.getIndex().count === scan.getIndex().count
+      && bodyPrint(moved) !== bodyPrint(scan));
+
+    let worked = 0;
+    maker.weighScan = (geometry) => {
+      worked += 1;
+      const many = geometry.getAttribute('position').count;
+      geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(many * 4), 4));
+      geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(many * 4), 4));
+    };
+    maker.rigTheScan(source, maker.placeTheScan(source), file);
+    const readIt = worked;
+    maker.rigTheScan(source, maker.placeTheScan(source), null);
+    ok('so the body that loads is read and not worked out, and worked out when there is nothing to read',
+      readIt === 0 && worked === 1);
+  }
+
   const P = [];
   const E = [];
   const put = (x, y, z = 0) => { P.push([x, y, z]); return P.length - 1; };
@@ -7971,47 +8093,7 @@ console.log('\nGenerated art stays where it belongs');
           ? bytes.readUInt32BE(16) : 0;
         ok(`its atlas is a PNG and says how big it is  (${side} px)`, side > 0);
 
-        // Enough of a PNG reader to get the pixels out: the header, the joined
-        // IDAT stream inflated, and the per-scanline filters undone. No
-        // dependency, and the alternative is not checking.
-        const { inflateSync } = await import('node:zlib');
-        const rows = bytes.readUInt32BE(20);
-        const depth = bytes[24];
-        const kind = bytes[25];
-        const lanes = { 0: 1, 2: 3, 4: 2, 6: 4 }[kind] ?? 0;
-        const parts = [];
-        for (let at = 8; at + 8 <= bytes.length;) {
-          const len = bytes.readUInt32BE(at);
-          const name = bytes.subarray(at + 4, at + 8).toString('latin1');
-          if (name === 'IDAT') parts.push(bytes.subarray(at + 8, at + 8 + len));
-          at += 12 + len;
-        }
-        const flat = inflateSync(Buffer.concat(parts));
-        const step = lanes * (depth / 8);
-        const line = side * step;
-        const pixels = Buffer.alloc(rows * line);
-        for (let y = 0; y < rows; y += 1) {
-          const filter = flat[y * (line + 1)];
-          const src = y * (line + 1) + 1;
-          const dst = y * line;
-          for (let i = 0; i < line; i += 1) {
-            const a = i >= step ? pixels[dst + i - step] : 0;
-            const b = y > 0 ? pixels[dst - line + i] : 0;
-            const c = y > 0 && i >= step ? pixels[dst - line + i - step] : 0;
-            let v = flat[src + i];
-            if (filter === 1) v += a;
-            else if (filter === 2) v += b;
-            else if (filter === 3) v += (a + b) >> 1;
-            else if (filter === 4) {
-              const p = a + b - c;
-              const pa = Math.abs(p - a);
-              const pb = Math.abs(p - b);
-              const pc = Math.abs(p - c);
-              v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
-            }
-            pixels[dst + i] = v & 255;
-          }
-        }
+        const { rows, step, line, pixels } = await unpackPng(bytes);
         const luma = (x, y) => {
           const at = y * line + x * step;
           return 0.299 * pixels[at] + 0.587 * pixels[at + 1] + 0.114 * pixels[at + 2];
@@ -11491,16 +11573,21 @@ console.log('\na worker that cannot start says nothing, so something has to ask'
   {
     const real = mute();
     let fire = null;
+    let waits = 0;
     const realTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn) => { fire = fn; return 1; };
+    globalThis.setTimeout = (fn, ms) => { fire = fn; waits = ms; return 1; };
     const guard = new GuardedWorker(() => real);
     const seen = [];
     guard.addEventListener('message', (e) => seen.push(e.data));
     guard.postMessage({ kind: 'imagery', channel: 'imagery', id: 1 });
     guard.postMessage({ kind: 'imagery', channel: 'imagery', id: 2 });
     ok('the jobs go to the real worker first', real.posted.length === 2);
-    ok('and it is given a deadline to answer by', typeof fire === 'function');
+    ok('and it is given a deadline to answer by', typeof fire === 'function' && waits === 1000);
+    // A page that stood still for a minute has been awake for a second of it: the
+    // timer is late, and so is whatever the worker said in the meantime.
     fire();
+    ok('a page that stands still does not take a worker away', guard.inline === false && !real.terminated);
+    for (let second = 2; second <= 8; second += 1) fire();
     globalThis.setTimeout = realTimeout;
     ok('a worker that never answers is given up on', guard.inline === true);
     ok('and the dead one is stopped', real.terminated === true);
@@ -11538,6 +11625,31 @@ console.log('\na worker that cannot start says nothing, so something has to ask'
     if (fire) fire();
     globalThis.setTimeout = realTimeout;
     ok('so the deadline can never take it away afterwards', guard.inline === false);
+  }
+
+  // And it says it is there before it has anything to answer, so that a slow line is
+  // never taken for a dead worker.
+  {
+    const { WORKER_ALIVE } = await import('../src/tiles/tileJobs.js');
+    const real = mute();
+    const realTimeout = globalThis.setTimeout;
+    const timers = [];
+    globalThis.setTimeout = (fn) => timers.push(fn);
+    const guard = new GuardedWorker(() => real);
+    const seen = [];
+    guard.addEventListener('message', (e) => seen.push(e.data));
+    guard.postMessage({ kind: 'imagery', channel: 'imagery', id: 4 });
+    real.handlers.message.forEach((fn) => fn({ data: WORKER_ALIVE }));
+    ok('a word from it is enough, and nobody takes it for a tile', guard.proven === true && seen.length === 0);
+    for (let i = 0; i < 20; i += 1) timers[timers.length - 1]();
+    globalThis.setTimeout = realTimeout;
+    ok('and it has all the time it needs for the tile', guard.inline === false && guard.pending.size === 1);
+
+    const said = [];
+    globalThis.self = { postMessage: (what) => said.push(what) };
+    await import('../src/tiles/tileWorker.js');
+    delete globalThis.self;
+    ok('which is the first thing the worker says', said.length === 1 && said[0] === WORKER_ALIVE);
   }
 }
 

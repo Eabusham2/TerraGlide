@@ -1,4 +1,4 @@
-import { cancelJob, runJob } from './tileJobs.js';
+import { WORKER_ALIVE, cancelJob, runJob } from './tileJobs.js';
 
 /**
  * Gets you a tile worker, whatever the browser will allow.
@@ -34,8 +34,7 @@ import { cancelJob, runJob } from './tileJobs.js';
 const INLINE_JOBS = 6;
 
 /**
- * How long a brand-new worker may hold jobs without answering before it is
- * given up on.
+ * How many seconds a brand-new worker may be silent before it is given up on.
  *
  * A worker that cannot start says nothing. `new Worker` succeeds — the blob is
  * valid and same-origin — and then the import inside it fails, and the thread
@@ -46,9 +45,18 @@ const INLINE_JOBS = 6;
  * beside it had full imagery. The ground never recovers, for the whole session.
  *
  * Once one message has come back the worker is proved alive and this is
- * disarmed for good, so a slow first tile costs nothing after that.
+ * disarmed for good, so a slow first tile costs nothing after that. And the first
+ * message is no tile but WORKER_ALIVE, sent as soon as the worker runs, so a slow
+ * line has nothing to do with it either.
+ *
+ * Only seconds the page was awake for count, a second at a time. One timer of eight
+ * seconds did this, and on a slow laptop it took a living worker away: the page stood
+ * still for more than five of them while it got ready, the worker's answer waited in
+ * the queue behind that, and the timer came first. Everything the worker is for was
+ * then done in the page for the rest of the session, and every hill that came in was
+ * a stutter.
  */
-const WORKER_FIRST_REPLY_MS = 8000;
+const WORKER_SILENT_S = 8;
 
 export function createTileWorker() {
   if (!globalThis.__TERRAGLIDE_INLINE_WORKER__ && typeof Worker === 'function') {
@@ -98,6 +106,7 @@ export class GuardedWorker {
         this.timer = null;
       }
       const data = event && event.data;
+      if (data === WORKER_ALIVE) return;
       if (data && data.id !== undefined) this.pending.delete(`${data.channel}:${data.id}`);
       for (const fn of this.listeners) fn(event);
     };
@@ -135,14 +144,21 @@ export class GuardedWorker {
       this.pending.delete(`${msg.channel}:${msg.id}`);
     } else if (msg && msg.id !== undefined) {
       this.pending.set(`${msg.channel}:${msg.id}`, msg);
-      if (!this.proven && this.timer === null) {
-        // Re-checked when it fires as well as cleared when a reply lands: a
-        // timer that has already been overtaken by an answer must not take a
-        // working worker away.
-        this.timer = setTimeout(() => { if (!this.proven) this.fallBack(); }, WORKER_FIRST_REPLY_MS);
-      }
+      if (!this.proven && this.timer === null) this.wait(WORKER_SILENT_S);
     }
     this.delegate.postMessage(msg);
+  }
+
+  /** So many more seconds of silence, and it is given up on. */
+  wait(seconds) {
+    this.timer = setTimeout(() => {
+      // Re-checked when it fires as well as cleared when a reply lands: a
+      // timer that has already been overtaken by an answer must not take a
+      // working worker away.
+      if (this.proven) return;
+      if (seconds > 1) this.wait(seconds - 1);
+      else this.fallBack();
+    }, 1000);
   }
 
   terminate() {

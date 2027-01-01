@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clientAddress, startServer } from '../server/server.mjs';
@@ -176,6 +176,9 @@ try {
     ok('nor anything reached by climbing out of a public folder', sneaky.status === 404);
     const module = await fetch(`${BASE}/src/main.js`, { headers: { 'Accept-Encoding': 'gzip' } });
     ok('the game modules are served', module.status === 200);
+    const bend = await fetch(`${BASE}/assets/player.bend`, { headers: { 'Accept-Encoding': 'gzip' } });
+    ok('and so is how the body bends, packed', bend.status === 200 && bend.headers.get('content-encoding') === 'gzip'
+      && (await bend.arrayBuffer()).byteLength === statSync(new URL('../assets/player.bend', import.meta.url)).size);
   }
 
   console.log('\nsigning up');
