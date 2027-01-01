@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp } from '../core/math.js';
+import { CORNER_DEPTH_VERT } from './depthBound.js';
 
 /**
  * Rain that falls, and snow that floats down.
@@ -15,6 +16,10 @@ import { clamp } from '../core/math.js';
  * There is a box of them round the camera and they are fixed in the world, not
  * to you: as you move, the ones left behind come in again at the front. Where
  * each is comes from the clock and nothing is worked out on the processor.
+ *
+ * All of one is as far off as its middle, so how far that is is said at its corners. Told
+ * dot by dot, a graphics card has to work out every dot of sixteen thousand flakes before
+ * it knows which are behind a hill, and the one in a MacBook stops to draw all it has so far.
  */
 
 /** Along one side of the box, metres. */
@@ -35,14 +40,13 @@ const ROUND_S = 60;
 const LOOK_S = 0.022;
 
 const VERT = /* glsl */ `
-  #include <common>
-  #include <logdepthbuf_pars_vertex>
   attribute vec4 drop;
   uniform float uClock;
   uniform float uSnow;
   uniform vec3 uShift;
   uniform vec3 uPast;
   uniform float uPixel;
+  uniform float uThere;
   uniform vec2 uLean;
   varying vec2 vSide;
   varying float vFade;
@@ -81,13 +85,13 @@ const VERT = /* glsl */ `
       ? smoothstep(0.35, 1.1, away) * (1.0 - smoothstep(0.38, 0.50, away / box))
       : smoothstep(0.7, 2.2, away) * (1.0 - smoothstep(11.0, 16.0, away));
     gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + p, 1.0);
-    #include <logdepthbuf_vertex>
+${CORNER_DEPTH_VERT}
+    // In your eye, or past the edge of what there is of it: that is half of them, and the largest.
+    if (vFade * uThere < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 `;
 
 const FRAG = /* glsl */ `
-  #include <common>
-  #include <logdepthbuf_pars_fragment>
   uniform float uSnow;
   uniform vec3 uColour;
   uniform float uThere;
@@ -95,13 +99,11 @@ const FRAG = /* glsl */ `
   varying float vFade;
 
   void main() {
-    #include <logdepthbuf_fragment>
     float edge = uSnow > 0.5
       ? 1.0 - smoothstep(0.45, 1.0, length(vSide))
       : (1.0 - vSide.x * vSide.x) * (1.0 - vSide.y * vSide.y);
     float a = edge * vFade * uThere;
-    if (a < 0.004) discard;
-    gl_FragColor = vec4(uColour, a);
+    gl_FragColor = vec4(uColour, a < 0.004 ? 0.0 : a);
     #include <colorspace_fragment>
   }
 `;
