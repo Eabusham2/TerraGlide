@@ -13685,7 +13685,7 @@ console.log('\nplayers throw shadows on whatever is under them');
     shared.uCasterA.value.length === MAX_PLAYER_SHADOWS && shared.uCasterB.value.length === MAX_PLAYER_SHADOWS
     && new RegExp(`uniform vec4 uCasterA\\[${MAX_PLAYER_SHADOWS}\\]`).test(PLAYER_SHADOW_GLSL));
   const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
-  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#ifdef BEST_GRAPHICS\s[\s\S]{0,2500}?\n {4}#endif\n\n {4}lit \*= unshaded;/.test(shaders)
+  ok('the ground catches them', /float unshaded = playerShadow\(vWorld, uSunDir\);\s*#endif\s*#ifdef BEST_GRAPHICS\s[\s\S]{0,2500}?\n {4}#endif\n\n {4}lit \*= unshaded;/.test(shaders)
     && /uCasterCount: shared\.uCasterCount/.test(shaders));
   const built = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\nvec3 outgoingLight = vec3(1.0);\n#include <opaque_fragment>\n}' };
   receivePlayerShadows(built, shared);
@@ -14670,6 +14670,35 @@ console.log('\na cloud has no edge where a mountain stands in it');
   }
   ok('with nothing in the way they come to exactly the one picture', worst < 1e-9);
   ok('and each one a slope is in front of takes the same share off', step < 1e-9);
+}
+
+console.log('\na cloud is evened out once, and not at every dot of the screen');
+{
+  const clouds = readFileSync(new URL('../src/world/clouds.js', import.meta.url), 'utf8');
+  // A row of entries read the way a graphics card does, at a place from nought to one. The other way is the same sum again.
+  const read = (row, at) => {
+    const x = at * row.length - 0.5;
+    const i = Math.floor(x);
+    const entry = (k) => row[Math.min(row.length - 1, Math.max(0, k))];
+    return entry(i) * (1 - (x - i)) + entry(i + 1) * (x - i);
+  };
+  const small = [0, 0, 0.9, 0.1, 1, 1, 0.4, 0, 0.7, 0.2, 0.2, 0.95];
+  const n = small.length;
+  // What it took four reads to come to, two each way.
+  const soft = (at) => (read(small, at - 0.5 / n) + read(small, at + 0.5 / n)) / 2;
+  const even = Array.from({ length: n * 2 + 1 }, (_, j) => soft((j * 0.5) / n));
+  let worst = 0;
+  for (let k = 0; k <= 1000; k++) {
+    const at = k / 1000;
+    worst = Math.max(worst, Math.abs(read(even, (at * n * 2 + 0.5) / (n * 2 + 1)) - soft(at)));
+  }
+  ok('one read of the evened out picture is what the four were', worst < 1e-12);
+  ok('and that is how it is laid out and read', /vec2 at = floor\(gl_FragCoord\.xy\) \* 0\.5 \* uSmallStep;/.test(clouds)
+    && /new THREE\.WebGLRenderTarget\(w \* 2 \+ 1, h \* 2 \+ 1, \{/.test(clouds) && /this\.even\.setSize\(w \* 2 \+ 1, h \* 2 \+ 1\);/.test(clouds)
+    && /const across = 1 \/ \(w \* 2 \+ 1\);/.test(clouds) && /uEvenAt\.value\.set\(w \* 2 \* across, h \* 2 \* down, across \/ 2, down \/ 2\);/.test(clouds));
+  const lay = clouds.slice(clouds.indexOf('const LAY_FRAG'), clouds.indexOf('the class */'));
+  ok('so a coat of it is two reads and a speck, and no working out of colours',
+    (lay.match(/texture2D\(/g) || []).length === 2 && !/throughAir|AIR_GLSL|uCloudSun/.test(lay));
 }
 
 console.log('\nonly the ground right at the footprints pays for them');

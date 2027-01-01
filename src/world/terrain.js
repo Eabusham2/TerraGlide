@@ -232,6 +232,8 @@ export class Terrain {
     this.unseen = [];
     /** What draws them. Made with the first square. */
     this.pass = null;
+    /** Where the surveyed woods are, if anything here knows: a Woodland. */
+    this.woods = null;
     this.serial = 0;
     /** Those on their way to a new height. See settleHeights. */
     this.walking = new Set();
@@ -1544,6 +1546,8 @@ export class Terrain {
       material: null,
       minY: 0,
       maxY: 0,
+      /** How far down its curtain hangs. See squareMesh.js. */
+      hem: 0,
       used: 0,
       grid: 0,
       shownFrame: -1,
@@ -1744,7 +1748,7 @@ export class Terrain {
   }
 
   makePass() {
-    const pass = new GroundPass(this.shared);
+    const pass = new GroundPass(this.shared, this.woods);
     pass.squares = this.drawn;
     this.group.add(pass.mesh);
     return pass;

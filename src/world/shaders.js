@@ -5,7 +5,7 @@ import {
   AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LAND_LIGHT_GLSL, airUniforms, bestUniforms, landLightUniforms, wearLook, whenBest,
 } from './bestGraphics.js';
 import { CLOUD_SHAPE_GLSL, cloudSharedUniforms, cloudUniforms } from './clouds.js';
-import { EARLY_FRAG_PARS, EARLY_VERT, EARLY_VERT_PARS, depthLine, earlyDefines } from './depthBound.js';
+import { CORNER_DEPTH_VERT, EARLY_FRAG_PARS, EARLY_VERT, EARLY_VERT_PARS, NO_PROMISE, depthLine, earlyDefines } from './depthBound.js';
 import { NO_SNOW_M } from '../geo/snowCover.js';
 import { SNOW_DEPTH_GLSL, SNOW_TRAIL_GLSL, createSnowUniforms, snowUniforms } from './snow.js';
 import { WATER_LIGHT_GLSL, waterUniforms, waveUniforms } from './waves.js';
@@ -115,6 +115,11 @@ export const CLOUD_SHADOW_CHUNK = CLOUD_NOISE_GLSL + CLOUD_SHADOW_ONLY_GLSL;
 /** How many players can throw a shadow at once. The tier picks how many of these it fills. */
 export const MAX_PLAYER_SHADOWS = 8;
 
+/** Snow hides a road, a car and the floor of a wood from here in, and from further off it does not. Metres. */
+export const CLOSE_BY_M = 120;
+/** How far from somebody their shadow is still drawn: past that it is too blurred to see. */
+export const SHADOW_REACH_M = 400;
+
 /**
  * Players' shadows, worked out where they land rather than drawn as a decal.
  *
@@ -150,7 +155,7 @@ export const PLAYER_SHADOW_GLSL = /* glsl */ `
       vec3 w = p - a;
       // Past a few hundred metres the shadow is too blurred to see; skip the
       // sum for nearly every pixel on screen.
-      if (dot(w, w) > 160000.0) continue;
+      if (dot(w, w) > ${(SHADOW_REACH_M ** 2).toFixed(1)}) continue;
       float r = uCasterA[i].w;
       vec3 ba = uCasterB[i].xyz - a;
       // The closest the ray towards the sun comes to the body's line.
@@ -271,9 +276,51 @@ export function inTheSameAir(shader, shared, { photograph = false } = {}) {
     .replace('#include <fog_fragment>', '#ifndef BEST_GRAPHICS\n  #include <fog_fragment>\n  #endif');
 }
 
-const TERRAIN_VERT = /* glsl */ `
+/**
+ * The ground without some of what it can have on it.
+ *
+ * What a shader could do costs time whether it does it or not: a mountain paid for
+ * the sea, the sea for footprints, and the far side of the valley for the ripples in
+ * the snow at your feet. So the same text is compiled several times over with a part
+ * or two left out, and every square is drawn by the least that holds all it needs:
+ * see groundPass.js. Nothing is left out of a square that would have shown in it, so
+ * it is the same picture, and what it is left out of costs a quarter less.
+ *
+ * WITHOUT_SNOW, WITHOUT_SEA and WITHOUT_WOODS are what they say. FAR_OFF is ground
+ * too far away for what is only there close by: ripples, a road under deep snow,
+ * anybody's shadow. WHOLE is a square that stands in for no other.
+ */
+const CUTS_GLSL = /* glsl */ `
+  #ifdef WITHOUT_SNOW
+  #undef REAL_SNOW
+  #endif
+  #ifdef WITHOUT_SEA
+  #undef BEST_WATER
+  #endif
+  #ifdef FAR_OFF
+  ${NO_PROMISE}
+  #endif
+`;
+
+/**
+ * What the air does to what is seen through it: so much of it gets here, and so much
+ * is put in its place.
+ *
+ * Worked out at the corners of the ground's triangles and not at every dot. It goes
+ * slowly with distance and with direction, and a triangle is a fiftieth of its
+ * distance across, so in between there is nothing to be found out: on the same frames
+ * drawn both ways the most any dot differed by was one step in 255, and hardly any did.
+ */
+const AIR_BETWEEN_GLSL = /* glsl */ `
+  varying vec3 vAirClear;
+  varying vec3 vAirAdd;
+`;
+
+const TERRAIN_VERT = /* glsl */ `${CUTS_GLSL}
   #include <common>
+  #ifndef FAR_OFF
   #include <logdepthbuf_pars_vertex>
+  #endif
 
   uniform float uEarthRadius;
   uniform float uCurvature;
@@ -324,6 +371,52 @@ const TERRAIN_VERT = /* glsl */ `
   varying float vHeight;
   varying float vBed;
   varying vec3 vWorld;
+${AIR_BETWEEN_GLSL}
+  uniform vec3 uSunDir;
+  uniform float uFogDensity;
+  uniform float uFogEnabled;
+  #ifdef BEST_GRAPHICS
+${AIR_GLSL}
+${HAZE_GLSL}
+  #else
+  uniform vec3 uSunColor;
+  uniform vec3 uFogColor;
+  uniform float uNight;
+
+  /** What is left of a colour, and what is put over it, with Best graphics off. */
+  void air() {
+    vAirClear = vec3(1.0);
+    vAirAdd = vec3(0.0);
+    if (uFogEnabled < 0.5) return;
+    // Aerial perspective, not a distance fade.
+    //
+    // Haze is air, and air thins with height — about half as dense every
+    // kilometre. Fading purely on distance means a peak twenty kilometres
+    // off is as milky as the valley floor beside it, when in life the peak
+    // stands clear above the haze and the valley is lost in it. Both ends of
+    // the ray matter: flying at four thousand metres you are looking through
+    // far less air than someone standing on the beach below.
+    //
+    // This is the mean density along the ray, which is the exact integral of
+    // exp(-h/H) between the two heights, and it costs two exponentials.
+    const float SCALE_HEIGHT = ${HAZE_SCALE_HEIGHT.toFixed(1)};
+    float lowH = max(0.0, min(cameraPosition.y, vHeight));
+    float highH = max(0.0, max(cameraPosition.y, vHeight));
+    float rise = highH - lowH;
+    float density = rise < 1.0
+      ? exp(-lowH / SCALE_HEIGHT)
+      : (exp(-lowH / SCALE_HEIGHT) - exp(-highH / SCALE_HEIGHT)) * SCALE_HEIGHT / rise;
+    float f = clamp(1.0 - exp(-pow(vDist * uFogDensity * density, 2.0)), 0.0, 1.0);
+    // Haze scatters the sun forward, so it is brighter looking towards it
+    // and cooler looking away — which is most of why a real horizon reads as
+    // distance rather than as a grey wall.
+    vec3 toPoint = normalize(vWorld - cameraPosition);
+    float towardsSun = max(dot(toPoint, uSunDir), 0.0);
+    vec3 haze = mix(uFogColor, uSunColor * 1.08, pow(towardsSun, 5.0) * 0.45 * (1.0 - uNight));
+    vAirClear = vec3(1.0 - f);
+    vAirAdd = haze * f;
+  }
+  #endif
 ${EARLY_VERT_PARS}${whenBest(SNOW_DEPTH_GLSL, 'snow')}
   void main() {
     vUv = uv;
@@ -375,15 +468,29 @@ ${EARLY_VERT_PARS}${whenBest(SNOW_DEPTH_GLSL, 'snow')}
     worldPos.y -= sink + uCurvature * (d * d) / (2.0 * uEarthRadius);
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * worldPos;
+    #ifdef FAR_OFF
+${CORNER_DEPTH_VERT}
+    #else
     #include <logdepthbuf_vertex>
-${EARLY_VERT}  }
+${EARLY_VERT}
+    #endif
+    #ifdef BEST_GRAPHICS
+    // What it makes of black is what it adds, and of white what else gets through.
+    vAirAdd = throughAir(vec3(0.0), vWorld);
+    vAirClear = throughAir(vec3(1.0), vWorld) - vAirAdd;
+    #else
+    air();
+    #endif
+  }
 `;
 
-const TERRAIN_FRAG = /* glsl */ `
+const TERRAIN_FRAG = /* glsl */ `${CUTS_GLSL}
   precision highp float;
 
   #include <common>
+  #ifndef FAR_OFF
   #include <logdepthbuf_pars_fragment>
+  #endif
 ${EARLY_FRAG_PARS}
 
   uniform sampler2D uMap;
@@ -437,7 +544,7 @@ ${EARLY_FRAG_PARS}
   varying float vHeight;
   varying float vBed;
   varying vec3 vWorld;
-
+${AIR_BETWEEN_GLSL}
   /**
    * The cloud deck's own shadow.
    *
@@ -594,7 +701,10 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
   }
 
   void main() {
+    #ifndef FAR_OFF
     #include <logdepthbuf_fragment>
+    #endif
+    #ifndef WHOLE
     #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
       // Log depth is log2(1 + w) scaled, so adding log2(k) puts the fragment
       // k times as far off for the depth test and nowhere else.
@@ -612,6 +722,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       if (!(cellOn(p + vec2(-0.25, -0.25)) || cellOn(p + vec2(0.25, -0.25))
         || cellOn(p + vec2(-0.25, 0.25)) || cellOn(p + vec2(0.25, 0.25)))) discard;
     }
+    #endif
     #ifdef SNOW_TRAIL
     // The patches of ground with footprints in them, which have a shader to
     // themselves (printedGround.js). Before anything else, because what a
@@ -673,6 +784,8 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // The mask's value carries the leaf type as well as the fact of the wood:
     // conifers are narrow and regular and get a shallower bump than the wide
     // lumpy crowns of a broadleaf.
+    float texelLuma = dot(albedo, vec3(0.299, 0.587, 0.114));
+    #ifndef WITHOUT_WOODS
     float wood = 0.0;
     if (uHasWood > 0.5) {
       vec2 wuv = (vWorld.xz - uWoodOrigin) / uWoodSpan;
@@ -731,7 +844,6 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     // 0.000 across the whole tile. A foot at 0.05 and a shoulder at 0.35 puts
     // the crown tops at a full one and leaves rock, road and tan at nothing.
     float rival = max(albedo.r, albedo.b);
-    float texelLuma = dot(albedo, vec3(0.299, 0.587, 0.114));
     float greenness = (albedo.g - rival) / (albedo.g + rival + 1e-4);
     float greenHere = smoothstep(0.05, 0.35, greenness)
       * smoothstep(0.008, 0.020, texelLuma);
@@ -785,6 +897,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float lift = (texelLuma - crown.x) / around;
       albedo *= clamp(1.0 + lift * amount * CROWN_DEPTH, 0.4, 1.8);
     }
+    #endif
 
     float lambert = max(dot(n, uSunDir), 0.0);
     float wrapped = lambert * 0.62 + 0.38;
@@ -863,6 +976,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       // size of a thumb. Near enough to see them, and nowhere else. Nor in a
       // print: down a wall they were ribs. A low sun makes much of the least of
       // them, so they are less then, or the snow is in patches.
+      #ifndef FAR_OFF
       if (away < 45.0) {
         vec2 on = at - uSnowPin;
         vec3 ripple = lumps(vec2(on.x * 1.1 + on.y * 0.7, on.y * 3.0 - on.x * 1.9));
@@ -871,6 +985,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
         slope *= mix(0.4, 1.0, smoothstep(0.08, 0.35, uSunDir.y));
         top = normalize(top + vec3(-slope.x, 0.0, -slope.y) * smoothstep(0.0, 0.06, laid - down) * (1.0 - smoothstep(0.0, 0.03, down)));
       }
+      #endif
       float left = max(laid - down, 0.0);
       // What is under it, off the photograph: at this spot, and for some fourteen
       // metres round. The second is what tells a field from a wood. Both have
@@ -894,7 +1009,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float dry = mix(1.0, max(smoothstep(0.28, 0.55, albedo.r / max(albedo.b, 1e-4)), 1.0 - smoothstep(0.97, 0.995, vNormalW.y)), uHasTexture);
       // That is how it looks from a way off. Close to, what the picture has there
       // is a road, a car or the floor of a wood, and deep snow is on all of them.
-      float close = (1.0 - smoothstep(25.0, 120.0, away)) * mix(0.55, 1.0, smoothstep(0.03, 0.15, laid));
+      #ifdef FAR_OFF
+      const float close = 0.0;
+      #else
+      float close = (1.0 - smoothstep(25.0, ${CLOSE_BY_M.toFixed(1)}, away)) * mix(0.55, 1.0, smoothstep(0.03, 0.15, laid));
+      #endif
       // A field is white but for what stands in it; a wood is dusted, its
       // crowns far more than the gaps between them, and is still a dark thing.
       float dusted = photo / (photo + 0.05);
@@ -956,7 +1075,11 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     #endif
 
     // Anyone standing or flying between this patch and the sun.
+    #ifdef FAR_OFF
+    float unshaded = 1.0;
+    #else
     float unshaded = playerShadow(vWorld, uSunDir);
+    #endif
 
     #ifdef BEST_GRAPHICS
     // The sun that is up now, when it is low enough to look nothing like the one
@@ -1062,6 +1185,7 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       wet *= 1.0 - seen.x;
     }
     #endif
+    #ifndef WITHOUT_SEA
     if (wet > 0.001) {
       vec3 view = normalize(cameraPosition - vWorld);
       float facing = clamp(view.y, 0.0, 1.0);
@@ -1105,39 +1229,10 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       // it with a worse one.
       lit = mix(lit, surface, wet);
     }
-
-    #ifdef BEST_GRAPHICS
-    lit = throughAir(lit, vWorld);
-    #else
-    if (uFogEnabled > 0.5) {
-      // Aerial perspective, not a distance fade.
-      //
-      // Haze is air, and air thins with height — about half as dense every
-      // kilometre. Fading purely on distance means a peak twenty kilometres
-      // off is as milky as the valley floor beside it, when in life the peak
-      // stands clear above the haze and the valley is lost in it. Both ends of
-      // the ray matter: flying at four thousand metres you are looking through
-      // far less air than someone standing on the beach below.
-      //
-      // This is the mean density along the ray, which is the exact integral of
-      // exp(-h/H) between the two heights, and it costs two exponentials.
-      const float SCALE_HEIGHT = ${HAZE_SCALE_HEIGHT.toFixed(1)};
-      float lowH = max(0.0, min(cameraPosition.y, vHeight));
-      float highH = max(0.0, max(cameraPosition.y, vHeight));
-      float rise = highH - lowH;
-      float density = rise < 1.0
-        ? exp(-lowH / SCALE_HEIGHT)
-        : (exp(-lowH / SCALE_HEIGHT) - exp(-highH / SCALE_HEIGHT)) * SCALE_HEIGHT / rise;
-      float f = 1.0 - exp(-pow(vDist * uFogDensity * density, 2.0));
-      // Haze scatters the sun forward, so it is brighter looking towards it
-      // and cooler looking away — which is most of why a real horizon reads as
-      // distance rather than as a grey wall.
-      vec3 toPoint = normalize(vWorld - cameraPosition);
-      float towardsSun = max(dot(toPoint, uSunDir), 0.0);
-      vec3 haze = mix(uFogColor, uSunColor * 1.08, pow(towardsSun, 5.0) * 0.45 * (1.0 - uNight));
-      lit = mix(lit, haze, clamp(f, 0.0, 1.0));
-    }
     #endif
+
+    // The air between here and there: see the vertex shader.
+    lit = lit * vAirClear + vAirAdd;
 
     gl_FragColor = vec4(lit, 1.0);
     #include <colorspace_fragment>
@@ -1186,8 +1281,11 @@ export function squareUniforms() {
   };
 }
 
-/** @param {object} [own] a square's own numbers, where the material is for one. See squareUniforms. */
-export function createTerrainMaterial(shared, own = squareUniforms()) {
+/**
+ * @param {object} [own] a square's own numbers, where the material is for one. See squareUniforms.
+ * @param {string[]} [cuts] what to leave out. See CUTS_GLSL.
+ */
+export function createTerrainMaterial(shared, own = squareUniforms(), cuts = []) {
   return wearLook(new THREE.ShaderMaterial({
     uniforms: {
       ...own,
@@ -1222,7 +1320,7 @@ export function createTerrainMaterial(shared, own = squareUniforms()) {
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
-    defines: earlyDefines(),
+    defines: { ...earlyDefines(), ...Object.fromEntries(cuts.map((cut) => [cut, ''])) },
   }));
 }
 

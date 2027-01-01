@@ -88,6 +88,9 @@ void main() { gl_FragDepth = gl_FragCoord.z + far; colour = vec4(1.0); }
   return does;
 }
 
+/** For a shader that turns out not to write its own distance, and so has nothing to promise. */
+export const NO_PROMISE = `#undef ${DEFINE}`;
+
 /** What a material needs in its `defines` to make the promise: nothing, where it cannot be made. */
 export const earlyDefines = () => (state.on ? { [DEFINE]: '' } : {});
 
@@ -111,6 +114,23 @@ export const EARLY_FRAG_PARS = /* glsl */ `
   ${PROMISE}
   #endif
 `;
+
+/**
+ * Or how far off it is worked out at its corners, and not written by the fragment
+ * shader at all.
+ *
+ * For a mesh every triangle of which is small for how far off it is. In between its
+ * corners the depth is then a straight line and not the curve, which for a cell a
+ * fiftieth of its distance across is a twenty-thousandth of that distance out, and
+ * always further off. A card that is told nothing of depth in the shader turns away
+ * what is hidden by itself, whatever extensions it has.
+ */
+export const CORNER_DEPTH_VERT = /* glsl */ `
+    gl_Position.z = (min(log2(1.0 + gl_Position.w) * ${(DOUBLING * 2).toExponential(9)}, ${(2 * 0.99998).toFixed(5)}) - 1.0) * gl_Position.w;
+`;
+
+/** How near, for cells how big, it is still worth that: below it the depth is written dot by dot. */
+export const cornersWillDo = (nearest, cell) => nearest > 50 && nearest > cell * 20;
 
 /** The line that touches the curve at a distance, as how deep it starts and how it slopes with one over the distance. */
 function touchingAt(distance, out) {

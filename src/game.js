@@ -274,25 +274,7 @@ export class Game {
     // through the same Overpass queue. It draws nothing; it hands the ground
     // shader a mask so a forest reads as canopy instead of as green paint.
     this.woodland = new Woodland({ frame: this.frame });
-    /*
-      The photograph's own canopy answer, handed to the sheet that the vertex
-      lift reads.
-
-      Taken off the squares the quadtree is actually drawing rather than off
-      every score ever measured: those are the ones on screen, there are a few
-      hundred of them, and each already knows its own world footprint. Anything
-      outside the sheet is dropped by the painter, so a square a hundred
-      kilometres away costs one comparison.
-    */
-    this.woodland.canopyRects = () => {
-      const out = [];
-      for (const node of this.terrain.drawn ?? []) {
-        const score = node.material?.uniforms?.uCanopy?.value ?? 0;
-        if (!(score > 0.01)) continue;
-        out.push({ x: node.mesh.position.x, z: node.mesh.position.z, size: node.size, score });
-      }
-      return out;
-    };
+    this.terrain.woods = this.woodland;
     this.panorama = new Panorama({ scene: this.scene, frame: this.frame, worker: this.worker });
 
     this.player = new Player(this.frame, { online: ONLINE });
@@ -1476,6 +1458,7 @@ export class Game {
   drawAhead() {
     this.snow.draw(this.renderer);
     this.printed.follow(this);
+    this.terrain.pass?.follow(this);
     if (!LOOK.best) {
       // Switched off with a sky full of them, they would hang there for good.
       if (this.clouds) this.clouds.mesh.visible = false;
@@ -1808,7 +1791,7 @@ export class Game {
     this.woodland.enabled = surveyed && !photoreal && settings.get('woodlandRelief');
     this.woodland.update(this.camera);
     this.shared.uHasWood.value = this.woodland.painted && this.woodland.enabled ? 1 : 0;
-    this.shared.uWoodMask.value = this.woodland.texture;
+    if (this.woodland.painted) this.shared.uWoodMask.value = this.woodland.texture;
     this.shared.uWoodOrigin.value.copy(this.woodland.origin);
     this.shared.uWoodSpan.value = this.woodland.span;
     // The toggle has to turn the whole thing off, not just the survey half.

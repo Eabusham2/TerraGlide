@@ -273,11 +273,14 @@ export function shape(node, size, fresh) {
   }
 
   // The curtain: each point of it is the point of the edge it hangs from, let down.
+  let deepest = Infinity;
   const hang = (vx, vy, drop) => {
     const v = vy * verts + vx;
     const from = clamp(vy, 1, verts - 2) * verts + clamp(vx, 1, verts - 2);
+    const y = positions[from * 3 + 1] - drop;
+    if (y < deepest) deepest = y;
     positions[v * 3] = positions[from * 3];
-    positions[v * 3 + 1] = positions[from * 3 + 1] - drop;
+    positions[v * 3 + 1] = y;
     positions[v * 3 + 2] = positions[from * 3 + 2];
     normals[v * 3] = normals[from * 3];
     normals[v * 3 + 1] = normals[from * 3 + 1];
@@ -294,6 +297,7 @@ export function shape(node, size, fresh) {
   hang(verts - 1, 0, Math.max(top[end], right[0]));
   hang(0, verts - 1, Math.max(bottom[0], left[end]));
   hang(verts - 1, verts - 1, Math.max(bottom[end], right[end]));
+  node.hem = deepest;
 
   // A tile with no history has nowhere to walk from, so it starts where it
   // is. Only a *rebuild* animates.
