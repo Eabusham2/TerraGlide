@@ -1,0 +1,16 @@
+## potato loading screen 3997 hidden 38 load [7.5, 3.6] errors [] helper {'onPage': False, 'proven': True}
+   arrive fps=42.2 low1=10.3 cpuMs=14.9 cpuP95Ms=25.6 gpuMs=14.1 over17Share=36.9 over34Share=2.5 worstMs=200 over50=15 longTasks=9 longMs=823 sharp=0.92 firstGroundS=9.3 settledS=17.9 [[0, 'low x1']]
+   sprint fps=28.2 low1=16.4 cpuMs=23.1 cpuP95Ms=37.3 gpuMs=18.6 over17Share=100 over34Share=11.8 worstMs=100 over50=4 longTasks=1 longMs=91 sharp=0.92 settledS=7.2 [[1, 'low x1']]
+   glide  fps=25.8 low1=11.4 cpuMs=25.3 cpuP95Ms=43.3 gpuMs=19.8 over17Share=98.7 over34Share=27 worstMs=133.3 over50=41 longTasks=28 longMs=1622 sharp=0.95 settledS=None [[1, 'low x1']]
+## weak loading screen 2456 hidden 45 load [3.7, 2.6] errors [] helper {'onPage': False, 'proven': True}
+   arrive fps=45.9 low1=21.7 cpuMs=6.1 cpuP95Ms=9.6 gpuMs=16 over17Share=29.8 over34Share=0.4 worstMs=100 over50=3 longTasks=2 longMs=158 sharp=0.92 firstGroundS=4.8 settledS=8.3 [[1, 'low x1']]
+   sprint fps=29.9 low1=20.8 cpuMs=9.6 cpuP95Ms=14.7 gpuMs=21.9 over17Share=100 over34Share=0.9 worstMs=50 over50=0 longTasks=0 longMs=0 sharp=0.92 settledS=7 [[0, 'low x1']]
+   glide  fps=30.3 low1=18.7 cpuMs=10.9 cpuP95Ms=17.1 gpuMs=23.1 over17Share=96.7 over34Share=1.4 worstMs=83.3 over50=1 longTasks=1 longMs=70 sharp=0.96 settledS=None [[0, 'low x1']]
+## low loading screen 1427 hidden 35 load [2.6, 2.3] errors [] helper {'onPage': False, 'proven': True}
+   arrive fps=56.5 low1=27.9 cpuMs=2.6 cpuP95Ms=4.4 gpuMs=12.6 over17Share=6 over34Share=0.2 worstMs=50 over50=0 longTasks=0 longMs=0 sharp=0.92 firstGroundS=2.2 settledS=4.5 [[1, 'medium x1'], [5, 'low x1']]
+   sprint fps=60 low1=56.8 cpuMs=3 cpuP95Ms=4.1 gpuMs=10.8 over17Share=0.1 over34Share=0 worstMs=33.3 over50=0 longTasks=0 longMs=0 sharp=0.92 settledS=1.5 [[1, 'low x1']]
+   glide  fps=49.3 low1=19.1 cpuMs=4 cpuP95Ms=6.9 gpuMs=12.1 over17Share=19.8 over34Share=1.8 worstMs=83.3 over50=1 longTasks=0 longMs=0 sharp=0.96 settledS=None [[0, 'low x1'], [5, 'medium x1'], [15, 'low x1']]
+## medium loading screen 1082 hidden 24 load [2.3, 3.6] errors [] helper {'onPage': False, 'proven': True}
+   arrive fps=56.9 low1=26.7 cpuMs=5.9 cpuP95Ms=10.7 gpuMs=13.7 over17Share=5.2 over34Share=0.1 worstMs=83.3 over50=2 longTasks=1 longMs=59 sharp=0.93 firstGroundS=1.4 settledS=3.7 [[1, 'high+best x1'], [13, 'ultra+best x1']]
+   sprint fps=57.1 low1=30 cpuMs=5.3 cpuP95Ms=12.4 gpuMs=11 over17Share=5 over34Share=0 worstMs=33.3 over50=0 longTasks=0 longMs=0 sharp=0.93 settledS=7.9 [[1, 'ultra+best x1'], [4, 'high+best x1']]
+   glide  fps=50 low1=30 cpuMs=6.6 cpuP95Ms=12.7 gpuMs=10.7 over17Share=20 over34Share=0 worstMs=33.3 over50=0 longTasks=0 longMs=0 sharp=0.95 settledS=None [[1, 'high+best x1'], [16, 'ultra+best x1'], [26, 'high+best x1']]
