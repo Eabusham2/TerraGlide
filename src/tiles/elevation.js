@@ -1,6 +1,7 @@
 import { settings } from '../core/settings.js';
 import { bilinear, clamp } from '../core/math.js';
 import { latToNormY, lonToNormX, tileKey, wrapTileX } from '../geo/mercator.js';
+import { nameOf } from '../geo/square.js';
 
 /**
  * Elevation field.
@@ -14,6 +15,8 @@ import { latToNormY, lonToNormX, tileKey, wrapTileX } from '../geo/mercator.js';
  */
 
 const GRID = 65;
+/** Two to the power of a zoom, looked up: it is asked for several times for every height. */
+const POW2 = Float64Array.from({ length: 32 }, (_, z) => 2 ** z);
 /**
  * How much of an elevation tile's width the fade into coarser data occupies,
  * on a side with no finer neighbour. At zoom 15 a tile is a bit over a
@@ -33,6 +36,14 @@ const STATE_PENDING = 1;
 const STATE_READY = 2;
 const STATE_FAILED = 3;
 
+/** Where in a square its heights are looked at to tell how fine they are. See zoomIn. */
+const LOOKS = [[0.5, 0.5], [0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]];
+/** How many changes are remembered. Anyone who has missed more than that has to look for themselves. */
+const PATCHES = 256;
+
+/** The number of a square within its zoom: x and y in one, exact as deep as any map goes. */
+const tileNumber = (z, x, y) => (z < 16 ? x * 32768 + y : x * 16777216 + y);
+
 export class ElevationField {
   constructor(worker) {
     this.worker = worker;
@@ -51,13 +62,34 @@ export class ElevationField {
      * added or dropped updates its own answer (`noteTile`), and a new source
      * forgets them all (`forgetLookups`): those are the only times an answer
      * could be different.
+     *
+     * A map for each zoom, so that the number stays small. It was one map and
+     * numbers of fifty bits, and a browser looks those up the long way round:
+     * a third of what the page did in a glide over the Alps, measured.
      */
-    this.lookups = new Map();
+    this.lookups = Array.from({ length: 32 }, () => new Map());
     // And the last answer at each zoom, since neighbouring samples almost
     // always fall in the same tile: checked before the map is.
     this.lastX = new Float64Array(32).fill(-1);
     this.lastY = new Float64Array(32).fill(-1);
     this.lastEntry = new Array(32).fill(null);
+    /**
+     * Which squares have heights somewhere under them, finer than their own:
+     * for each, by zoom and then by number, how many tiles, and the lowest and
+     * the highest ground there has ever been in one. See coverOf and rangeOf.
+     */
+    this.finer = Array.from({ length: 32 }, () => new Map());
+    /**
+     * How many times what the heights say has changed anywhere, and where it
+     * last did, each as the patch of the world that may read differently now.
+     *
+     * Everything that asks "is this ground still what it was" used to ask it
+     * of the ground, by sampling it, for every square, over and over, because
+     * all there was to go by was that something had landed somewhere. This
+     * says where, and a square nothing has landed in is what it was.
+     */
+    this.changes = 0;
+    this.patches = [];
     this.jobs = new Map();
     this.nextId = 1;
     this.active = 0;
@@ -94,6 +126,8 @@ export class ElevationField {
     this.flat = !source && flat === true;
     this.tiles.clear();
     this.forgetLookups();
+    for (const level of this.finer) level.clear();
+    this.noteChange(null);
     this.queue.length = 0;
     // Six per server name, since that is what the browser allows each one.
     this.maxActive = 6 * Math.max(1, source?.descriptor?.hosts?.length ?? 1);
@@ -115,7 +149,7 @@ export class ElevationField {
     const x = nx - Math.floor(nx);
     const y = clamp(ny, 0, 0.999999);
     for (let z = Math.min(topZoom, this.maxZoom); z >= 3; z--) {
-      const n = Math.pow(2, z);
+      const n = POW2[z];
       const entry = this.entryAt(z, Math.floor(x * n), Math.floor(y * n));
       if (entry && entry.state === STATE_READY) return true;
     }
@@ -138,7 +172,7 @@ export class ElevationField {
     const x = nx - Math.floor(nx);
     const y = clamp(ny, 0, 0.999999);
     for (let z = this.maxZoom; z >= 3; z--) {
-      const n = Math.pow(2, z);
+      const n = POW2[z];
       const entry = this.entryAt(z, Math.floor(x * n), Math.floor(y * n));
       if (entry && entry.state === STATE_READY) return z;
     }
@@ -188,7 +222,7 @@ export class ElevationField {
    */
   sampleFrom(topZoom, x, y) {
     for (let z = topZoom; z >= 3; z--) {
-      const n = Math.pow(2, z);
+      const n = POW2[z];
       const tx = Math.floor(x * n);
       const ty = Math.floor(y * n);
       const entry = this.entryAt(z, tx, ty);
@@ -233,7 +267,7 @@ export class ElevationField {
   }
 
   readyAt(z, tx, ty) {
-    const n = Math.pow(2, z);
+    const n = POW2[z];
     if (ty < 0 || ty >= n) return false;
     const entry = this.entryAt(z, ((tx % n) + n) % n, ty);
     return Boolean(entry && entry.state === STATE_READY);
@@ -241,7 +275,7 @@ export class ElevationField {
 
   /** The set of tiles changed: every remembered answer may be wrong now. */
   forgetLookups() {
-    this.lookups.clear();
+    for (const level of this.lookups) level.clear();
     this.lastX.fill(-1);
     this.lastY.fill(-1);
     this.lastEntry.fill(null);
@@ -249,19 +283,18 @@ export class ElevationField {
 
   /** One tile came or went: its remembered answer is now this. */
   noteTile(z, tx, ty, entry) {
-    this.lookups.set((z * 16777216 + tx) * 16777216 + ty, entry);
+    this.lookups[z].set(tileNumber(z, tx, ty), entry);
     if (this.lastX[z] === tx && this.lastY[z] === ty) this.lastEntry[z] = entry;
   }
 
   /** The tile entry at z/x/y, or undefined. See `lookups`. */
   entryAt(z, tx, ty) {
     if (this.lastX[z] === tx && this.lastY[z] === ty) return this.lastEntry[z] ?? undefined;
-    // Exact for every zoom this field holds (up to 24): z * 2^48 + x * 2^24 + y.
-    const id = (z * 16777216 + tx) * 16777216 + ty;
-    let entry = this.lookups.get(id);
+    const id = tileNumber(z, tx, ty);
+    let entry = this.lookups[z].get(id);
     if (entry === undefined) {
       entry = this.tiles.get(tileKey(z, tx, ty)) ?? null;
-      this.lookups.set(id, entry);
+      this.lookups[z].set(id, entry);
     }
     this.lastX[z] = tx;
     this.lastY[z] = ty;
@@ -279,7 +312,7 @@ export class ElevationField {
     const x = nx - Math.floor(nx);
     const y = clamp(ny, 0, 0.999999);
     for (let z = this.maxZoom; z >= 3; z--) {
-      const n = Math.pow(2, z);
+      const n = POW2[z];
       const entry = this.entryAt(z, Math.floor(x * n), Math.floor(y * n));
       if (entry && entry.state === STATE_READY) return true;
     }
@@ -320,7 +353,7 @@ export class ElevationField {
    */
   ensureAround(nx, ny, zoom, radius = 1) {
     const z = clamp(Math.round(zoom), 3, this.maxZoom);
-    const n = Math.pow(2, z);
+    const n = POW2[z];
     const cx = Math.floor((nx - Math.floor(nx)) * n);
     const cy = Math.floor(clamp(ny, 0, 0.999999) * n);
     for (let dy = -radius; dy <= radius; dy++) {
@@ -353,7 +386,7 @@ export class ElevationField {
    */
   ensureBlanket(nx, ny, zoom) {
     for (let z = Math.min(zoom, this.maxZoom) - 2; z >= BLANKET_FLOOR; z -= 2) {
-      const n = Math.pow(2, z);
+      const n = POW2[z];
       const cx = Math.floor((nx - Math.floor(nx)) * n);
       const cy = Math.floor(clamp(ny, 0, 0.999999) * n);
       for (let dy = -1; dy <= 1; dy++) {
@@ -372,7 +405,7 @@ export class ElevationField {
     // the queue — searched end to end on every request — would grow for as
     // long as you flew. Off Earth that is a whole session on a flat moon.
     if (!this.source) return;
-    const key = tileKey(tile.z, tile.x, tile.y);
+    const key = nameOf(tile);
     let entry = this.tiles.get(key);
     if (!entry) {
       entry = { key, tile, state: 0, heights: null, used: this.frame, priority };
@@ -493,6 +526,284 @@ export class ElevationField {
     this.loaded++;
     this.ready = true;
     this.version = (this.version ?? 0) + 1;
+    // Unless the source was changed while it was on its way: nobody will read it then.
+    if (this.tiles.get(entry.key) === entry) this.settleIn(entry);
+  }
+
+  /** A tile's heights are in: what they span, for those above it to know, and where they are. */
+  settleIn(entry) {
+    const { heights, tile } = entry;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < heights.length; i++) {
+      const h = heights[i];
+      if (h < lo) lo = h;
+      if (h > hi) hi = h;
+    }
+    entry.lo = lo;
+    entry.hi = hi;
+    let { x, y } = tile;
+    for (let z = tile.z - 1; z >= 0; z--) {
+      x >>= 1;
+      y >>= 1;
+      const id = tileNumber(z, x, y);
+      const has = this.finer[z].get(id);
+      if (has) {
+        has.count++;
+        if (lo < has.lo) has.lo = lo;
+        if (hi > has.hi) has.hi = hi;
+      } else this.finer[z].set(id, { count: 1, lo, hi });
+    }
+    this.noteChange(tile);
+  }
+
+  /** A tile that had its heights has gone. */
+  moveOut(entry) {
+    let { x, y } = entry.tile;
+    for (let z = entry.tile.z - 1; z >= 0; z--) {
+      x >>= 1;
+      y >>= 1;
+      const id = tileNumber(z, x, y);
+      const has = this.finer[z].get(id);
+      if (has && --has.count <= 0) this.finer[z].delete(id);
+    }
+    this.noteChange(entry.tile);
+  }
+
+  /**
+   * What the heights say has changed, in and round about this tile.
+   *
+   * Round about it as well: the tiles beside it fade into coarser heights along
+   * a side with no neighbour, and it is their neighbour. See sampleFrom.
+   *
+   * @param {{z: number, x: number, y: number} | null} tile null for everywhere
+   */
+  noteChange(tile) {
+    this.changes++;
+    const patch = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+    if (tile) {
+      const n = POW2[tile.z];
+      patch.x0 = (tile.x - EDGE_BAND) / n;
+      patch.x1 = (tile.x + 1 + EDGE_BAND) / n;
+      patch.y0 = (tile.y - EDGE_BAND) / n;
+      patch.y1 = (tile.y + 1 + EDGE_BAND) / n;
+      // Over the date line: what is past one edge of the map is at the other.
+      if (patch.x0 < 0 || patch.x1 > 1) {
+        patch.x0 = -Infinity;
+        patch.x1 = Infinity;
+      }
+    }
+    this.patches[this.changes % PATCHES] = patch;
+  }
+
+  /**
+   * Whether what the heights say in this square may have changed since.
+   *
+   * @param {number} since what `changes` was when it was last looked at
+   */
+  changedSince(since, x0, y0, x1, y1) {
+    if (since === this.changes) return false;
+    if (!(this.changes - since < PATCHES)) return true;
+    for (let i = since + 1; i <= this.changes; i++) {
+      const p = this.patches[i % PATCHES];
+      if (p.x1 >= x0 && p.x0 <= x1 && p.y1 >= y0 && p.y0 <= y1) return true;
+    }
+    return false;
+  }
+
+  /** The finest zoom there are heights of in a square: at its middle, or just inside a corner. */
+  zoomIn({ z, x, y }) {
+    if (this.flat) return this.maxZoom;
+    let best = this.coverOf(z, x, y)?.tile.z ?? -1;
+    if (z >= this.maxZoom || !this.finer[z].has(tileNumber(z, x, y))) return best;
+    const n = POW2[z];
+    for (const [u, v] of LOOKS) best = Math.max(best, this.zoomAt((x + u) / n, (y + v) / n));
+    return best;
+  }
+
+  /** The finest tile with heights that covers the whole of this square, or null. */
+  coverOf(z, tx, ty) {
+    if (z > this.maxZoom) {
+      const up = z - this.maxZoom;
+      z -= up;
+      tx >>= up;
+      ty >>= up;
+    }
+    for (; z >= 3; z--, tx >>= 1, ty >>= 1) {
+      const entry = this.entryAt(z, tx, ty);
+      if (entry && entry.state === STATE_READY) return entry;
+    }
+    return null;
+  }
+
+  /**
+   * The lowest and the highest any height in this square can be, or null where
+   * nothing is known of it: wide of the mark by as much as its tiles are bigger
+   * than it is, and never short of it.
+   */
+  rangeOf(z, tx, ty, out) {
+    out.lo = 0;
+    out.hi = 0;
+    if (this.flat) return out;
+    let entry = this.coverOf(z, tx, ty);
+    if (!entry) return null;
+    out.lo = entry.lo;
+    out.hi = entry.hi;
+    const under = z < this.maxZoom ? this.finer[z].get(tileNumber(z, tx, ty)) : null;
+    if (under) {
+      if (under.lo < out.lo) out.lo = under.lo;
+      if (under.hi > out.hi) out.hi = under.hi;
+    }
+    // And whatever it fades into where it has no neighbour, and that in turn;
+    // with nothing coarser there, what is not known reads as nought.
+    while (entry && entry.tile.z > 3 && !this.surrounded(entry.tile)) {
+      const { z: ez, x, y } = entry.tile;
+      entry = this.coverOf(ez - 1, x >> 1, y >> 1);
+      const lo = entry ? entry.lo : 0;
+      const hi = entry ? entry.hi : 0;
+      if (lo < out.lo) out.lo = lo;
+      if (hi > out.hi) out.hi = hi;
+    }
+    return out;
+  }
+
+  surrounded({ z, x, y }) {
+    return this.readyAt(z, x - 1, y) && this.readyAt(z, x + 1, y) && this.readyAt(z, x, y - 1) && this.readyAt(z, x, y + 1);
+  }
+
+  /**
+   * Every height of a square's mesh at once: `across` by `across` of them, a
+   * step apart, from its corner at (x, y) of n: the same as sampleNorm gives for
+   * each, to the last bit, for a tenth of the time.
+   *
+   * What takes the time is not the sum but finding out, for each of a thousand
+   * points, which tile it is in and whether that has a neighbour. Nearly always
+   * the answer is one tile for the whole square, so it is asked once; and where
+   * there are finer tiles under part of it, once for each quarter of it.
+   */
+  sampleSquare(tile, across, out) {
+    const n = POW2[tile.z];
+    const step = 1 / n / (across - 1);
+    const xs = (this._xs ??= new Float64Array(256));
+    const ys = (this._ys ??= new Float64Array(256));
+    const nx0 = tile.x / n;
+    const ny0 = tile.y / n;
+    for (let i = 0; i < across; i++) {
+      const nx = nx0 + i * step;
+      xs[i] = nx - Math.floor(nx);
+      ys[i] = clamp(ny0 + i * step, 0, 0.999999);
+    }
+    // The last of them each way are the first of the squares next door.
+    const last = across - 1;
+    for (let i = 0; i < across; i++) {
+      out[i * across + last] = this.sampleFrom(this.maxZoom, xs[last], ys[i]);
+      out[last * across + i] = this.sampleFrom(this.maxZoom, xs[i], ys[last]);
+    }
+    this.fillSquare(tile.z, tile.x, tile.y, xs, ys, 0, last, 0, last, across, out);
+    return out;
+  }
+
+  /**
+   * The same for one row of them, or one column: `count` heights from (nx, ny),
+   * a step apart, along x or along y, all but the last in one square of zoom z.
+   */
+  sampleLine(z, nx, ny, step, alongX, count, out) {
+    const n = POW2[z];
+    const xs = (this._xs ??= new Float64Array(256));
+    const ys = (this._ys ??= new Float64Array(256));
+    for (let i = 0; i < count; i++) {
+      const x = nx + (alongX ? step * i : 0);
+      xs[i] = x - Math.floor(x);
+      ys[i] = clamp(ny + (alongX ? 0 : step * i), 0, 0.999999);
+    }
+    const last = count - 1;
+    const tx = Math.floor(xs[0] * n);
+    const ty = Math.floor(ys[0] * n);
+    const inOne = ny >= 0 && ny < 1 && Math.floor(xs[last - 1] * n) === tx && Math.floor(ys[last - 1] * n) === ty;
+    for (let i = inOne ? last : 0; i < count; i++) out[i] = this.sampleFrom(this.maxZoom, xs[i], ys[i]);
+    if (inOne) this.fillSquare(z, tx, ty, xs, ys, 0, alongX ? last : 1, 0, alongX ? 1 : last, alongX ? count : 1, out);
+    return out;
+  }
+
+  fillSquare(z, tx, ty, xs, ys, gx0, gx1, gy0, gy1, across, out) {
+    if (gx0 >= gx1 || gy0 >= gy1) return;
+    if (z < this.maxZoom && this.finer[z].get(tileNumber(z, tx, ty))) {
+      // Quarter by quarter, each point going to the quarter that sampleFrom would find it in.
+      const n = POW2[z + 1];
+      let midX = gx0;
+      while (midX < gx1 && Math.floor(xs[midX] * n) <= tx * 2) midX++;
+      let midY = gy0;
+      while (midY < gy1 && Math.floor(ys[midY] * n) <= ty * 2) midY++;
+      this.fillSquare(z + 1, tx * 2, ty * 2, xs, ys, gx0, midX, gy0, midY, across, out);
+      this.fillSquare(z + 1, tx * 2 + 1, ty * 2, xs, ys, midX, gx1, gy0, midY, across, out);
+      this.fillSquare(z + 1, tx * 2, ty * 2 + 1, xs, ys, gx0, midX, midY, gy1, across, out);
+      this.fillSquare(z + 1, tx * 2 + 1, ty * 2 + 1, xs, ys, midX, gx1, midY, gy1, across, out);
+      return;
+    }
+    const entry = this.coverOf(z, tx, ty);
+    if (!entry) {
+      for (let gy = gy0; gy < gy1; gy++) out.fill(0, gy * across + gx0, gy * across + gx1);
+      return;
+    }
+    entry.used = this.frame;
+    const { heights } = entry;
+    const { z: ez, x: ex, y: ey } = entry.tile;
+    const n = POW2[ez];
+    const west = this.readyAt(ez, ex - 1, ey);
+    const east = this.readyAt(ez, ex + 1, ey);
+    const north = this.readyAt(ez, ex, ey - 1);
+    const south = this.readyAt(ez, ex, ey + 1);
+    for (let gy = gy0; gy < gy1; gy++) {
+      const y = ys[gy];
+      const v = y * n - ey;
+      // As in bilinear, with what a row has in common taken out of it.
+      const fy = clamp(v * (GRID - 1), 0, GRID - 1.0001);
+      const y0 = Math.floor(fy);
+      const upper = y0 * GRID;
+      const lower = Math.min(y0 + 1, GRID - 1) * GRID;
+      const down = fy - y0;
+      let row = 1;
+      if (v < EDGE_BAND) {
+        if (!north) row = Math.min(row, v / EDGE_BAND);
+      } else if (v > 1 - EDGE_BAND) {
+        if (!south) row = Math.min(row, (1 - v) / EDGE_BAND);
+      }
+      const base = gy * across;
+      for (let gx = gx0; gx < gx1; gx++) {
+        const x = xs[gx];
+        const u = x * n - ex;
+        const fx = clamp(u * (GRID - 1), 0, GRID - 1.0001);
+        const x0 = Math.floor(fx);
+        const x1 = Math.min(x0 + 1, GRID - 1);
+        const right = fx - x0;
+        const a = heights[upper + x0];
+        const c = heights[lower + x0];
+        const top = a + (heights[upper + x1] - a) * right;
+        const height = top + (c + (heights[lower + x1] - c) * right - top) * down;
+        if (ez === 3) {
+          out[base + gx] = height;
+          continue;
+        }
+        // As in edgeWeight.
+        let w = row;
+        if (u < EDGE_BAND) {
+          if (!west) w = Math.min(w, u / EDGE_BAND);
+        } else if (u > 1 - EDGE_BAND) {
+          if (!east) w = Math.min(w, (1 - u) / EDGE_BAND);
+        }
+        if (w >= 1) {
+          out[base + gx] = height;
+          continue;
+        }
+        w = w <= 0 ? 0 : w * w * (3 - 2 * w);
+        if (w >= 1) {
+          out[base + gx] = height;
+          continue;
+        }
+        const coarse = this.sampleFrom(ez - 1, x, y);
+        out[base + gx] = coarse + (height - coarse) * w;
+      }
+    }
   }
 
   /** True when a real provider is selected but nothing has ever arrived. */
@@ -574,6 +885,7 @@ export class ElevationField {
       if (entry.state === STATE_PENDING || entry.used >= this.frame - 2) continue;
       this.tiles.delete(entry.key);
       this.noteTile(entry.tile.z, entry.tile.x, entry.tile.y, null);
+      if (entry.state === STATE_READY && entry.heights) this.moveOut(entry);
       excess--;
     }
   }

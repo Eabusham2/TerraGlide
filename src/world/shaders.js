@@ -1154,13 +1154,34 @@ const BLACK_PIXEL = (() => {
   return tex;
 })();
 
-export function createTerrainMaterial(shared) {
+/** The numbers the ground's shader reads that are a square's own: its photograph, and how it stands. */
+export function squareUniforms() {
+  return {
+    uMap: { value: WHITE_PIXEL },
+    uUvOffset: { value: new THREE.Vector2(0, 0) },
+    uUvScale: { value: 1 },
+    uHasTexture: { value: 0 },
+    // Whether this tile's relief was actually measured when it was built.
+    // Set per node in Terrain.build; see the water block above.
+    uMeasured: { value: 0 },
+    uWalk: { value: 0 },
+    uSink: { value: 0 },
+    uDepthPush: { value: 0 },
+    uCellsLo: { value: 0xffffffff },
+    uCellsHi: { value: 0xffffffff },
+    uMorph: { value: 1 },
+    uCanopy: { value: 0 },
+    // How wide this tile is on the ground. Set per node in Terrain.build, so
+    // the canopy can be sampled at a crown's width whatever zoom it is at.
+    uTileSpan: { value: 1 },
+  };
+}
+
+/** @param {object} [own] a square's own numbers, where the material is for one. See squareUniforms. */
+export function createTerrainMaterial(shared, own = squareUniforms()) {
   return wearLook(new THREE.ShaderMaterial({
     uniforms: {
-      uMap: { value: WHITE_PIXEL },
-      uUvOffset: { value: new THREE.Vector2(0, 0) },
-      uUvScale: { value: 1 },
-      uHasTexture: { value: 0 },
+      ...own,
       uLatitude: shared.uLatitude,
       uHasRelief: shared.uHasRelief,
       uEarthRadius: shared.uEarthRadius,
@@ -1181,23 +1202,10 @@ export function createTerrainMaterial(shared) {
       ...landLightUniforms(shared),
       ...waterUniforms(shared),
       ...cloudUniforms(shared),
-      // Whether this tile's relief was actually measured when it was built.
-      // Set per node in Terrain.build; see the water block above.
-      uMeasured: { value: 0 },
-      uWalk: { value: 0 },
-      uSink: { value: 0 },
-      uDepthPush: { value: 0 },
-      uCellsLo: { value: 0xffffffff },
-      uCellsHi: { value: 0xffffffff },
-      uMorph: { value: 1 },
       uWoodMask: shared.uWoodMask,
       uWoodOrigin: shared.uWoodOrigin,
       uWoodSpan: shared.uWoodSpan,
       uHasWood: shared.uHasWood,
-      uCanopy: { value: 0 },
-      // How wide this tile is on the ground. Set per node in Terrain.build, so
-      // the canopy can be sampled at a crown's width whatever zoom it is at.
-      uTileSpan: { value: 1 },
       uWoodStrength: shared.uWoodStrength,
       uCasterA: shared.uCasterA,
       uCasterB: shared.uCasterB,

@@ -3,6 +3,7 @@ import { Emitter } from '../core/events.js';
 import { cacheRoom } from '../core/deviceTier.js';
 import { settings } from '../core/settings.js';
 import { tileKey, wrapTileX } from '../geo/mercator.js';
+import { nameOf, parentOf } from '../geo/square.js';
 import { SHARPNESS_FLOOR, SHARPNESS_FROM_ZOOM, SHARPNESS_RATIO } from './sharpness.js';
 
 /**
@@ -125,6 +126,12 @@ export class ImageryStreamer extends Emitter {
     this.nextId = 1;
     this.jobs = new Map();
     this.frame = 0;
+    /**
+     * The time this frame started, for everything that is asked or used in it.
+     * Every square in view is asked for and looked up every frame, and reading
+     * the clock again each time cost more than the asking.
+     */
+    this.clock = null;
     this.stats = {
       loaded: 0, pending: 0, failed: 0, bytes: 0,
       // What the ground you are looking at is actually drawn from: its own
@@ -279,8 +286,8 @@ export class ImageryStreamer extends Emitter {
    * has one. Zero means "no opinion", not "no trees".
    */
   canopyAt(tile) {
-    for (let z = tile.z, x = tile.x, y = tile.y; z >= 0; z--, x >>= 1, y >>= 1) {
-      const score = this.canopy.get(tileKey(z, x, y));
+    for (let at = tile; at.z >= 0; at = parentOf(at)) {
+      const score = this.canopy.get(nameOf(at));
       if (score !== undefined) return score;
     }
     return 0;
@@ -311,8 +318,12 @@ export class ImageryStreamer extends Emitter {
    *
    * Checked up the ancestry, because the answer is inherited: if zoom 20 over
    * this valley was a resample of 19, so is everything under it.
+   *
+   * @param {boolean} [opened] the square it is a quarter of was asked just now, and
+   *   said no. The ground's walk only gets here through one that did, so there is
+   *   nothing to go up and ask again.
    */
-  atFinest(tile) {
+  atFinest(tile, opened = false) {
     // Nobody has a picture of the ground under this square, so descending into
     // it cannot find one — and that is the same question `finest` answers, from
     // different evidence.
@@ -332,10 +343,10 @@ export class ImageryStreamer extends Emitter {
     // already forgets after ninety seconds, for exactly that reason.
     if (this.childrenBarren(tile)) return true;
     if (!this.finest.size || tile.z < SHARPNESS_FROM_ZOOM) return false;
-    let { z, x, y } = tile;
-    while (z >= SHARPNESS_FROM_ZOOM) {
-      if (this.finest.has(tileKey(z, x, y))) return true;
-      z--; x >>= 1; y >>= 1;
+    if (this.finest.has(nameOf(tile))) return true;
+    if (opened) return false;
+    for (let above = parentOf(tile); above.z >= SHARPNESS_FROM_ZOOM; above = parentOf(above)) {
+      if (this.finest.has(nameOf(above))) return true;
     }
     return false;
   }
@@ -507,6 +518,7 @@ export class ImageryStreamer extends Emitter {
 
   beginFrame(nx = null, ny = null) {
     this.frame++;
+    this.clock = now();
     // The forty-kilometre square the camera is standing in. See probeDeeper.
     if (nx !== null && ny !== null) {
       this.here = depthRegionAt(nx, ny);
@@ -544,19 +556,20 @@ export class ImageryStreamer extends Emitter {
    */
   markBare(entry) {
     entry.state = STATE_BARE;
-    entry.bareAt = now();
+    entry.bareAt = this.clock ?? now();
     return entry;
   }
 
   request(tile, priority) {
-    const key = tileKey(tile.z, tile.x, tile.y);
+    const key = nameOf(tile);
+    const moment = this.clock ?? now();
     let entry = this.entries.get(key);
     if (!entry) {
-      entry = { key, tile, state: 0, texture: null, used: this.frame, seen: now(), priority };
+      entry = { key, tile, state: 0, texture: null, used: this.frame, seen: moment, priority };
       this.entries.set(key, entry);
     }
     entry.used = this.frame;
-    entry.seen = now();
+    entry.seen = moment;
     entry.priority = priority;
     // The deepest square anyone wanted this frame, so the depth probe knows
     // where to look. See probeDeeper.
@@ -564,6 +577,8 @@ export class ImageryStreamer extends Emitter {
       this._deepest = tile.z;
       this._deepestAsked = tile;
     }
+    // Here already, and nothing about it to ask again.
+    if (entry.state === STATE_READY && !entry.stale) return entry;
     if (entry.state === STATE_BARE) {
       // Bare is not for ever. Ask again once the reason has had time to expire,
       // on the same ninety-second clock the barren record keeps.
@@ -576,7 +591,7 @@ export class ImageryStreamer extends Emitter {
       // Measured over Antarctica: the limit sat at zoom 5 for two full minutes
       // with the probe skipped on every frame, two tiles drawn — and it
       // followed the player back to the Alps and drew nothing there either.
-      if (now() - (entry.bareAt ?? 0) < BARREN_TTL_MS) return entry;
+      if (moment - (entry.bareAt ?? 0) < BARREN_TTL_MS) return entry;
       entry.state = 0;
     }
     if (entry.state !== STATE_READY && this.underBarren(tile)) {
@@ -591,7 +606,7 @@ export class ImageryStreamer extends Emitter {
       this.queueDirty = true;
     } else if (
       entry.state === 0
-      || (entry.state === STATE_FAILED && entry.retryAt < performance.now())
+      || (entry.state === STATE_FAILED && entry.retryAt < moment)
     ) {
       this.queue.push(entry);
       this.queueDirty = true;
@@ -609,18 +624,16 @@ export class ImageryStreamer extends Emitter {
    */
   underBarren(tile) {
     if (this.barren.size === 0) return false;
-    const moment = now();
-    let { z, x, y } = tile;
-    for (let i = 0; i < 4 && z > 1; i++) {
-      z -= 1;
-      x >>= 1;
-      y >>= 1;
-      const at = this.barren.get(tileKey(z, x, y));
+    const moment = this.clock ?? now();
+    let above = tile;
+    for (let i = 0; i < 4 && above.z > 1; i++) {
+      above = parentOf(above);
+      const at = this.barren.get(nameOf(above));
       if (at !== undefined) {
         if (moment - at < BARREN_TTL_MS) return true;
         // Long enough ago that it is worth asking again: the world does not
         // change, but networks and servers do.
-        this.barren.delete(tileKey(z, x, y));
+        this.barren.delete(nameOf(above));
       }
     }
     return false;
@@ -637,11 +650,11 @@ export class ImageryStreamer extends Emitter {
    */
   childrenBarren(tile) {
     if (this.barren.size === 0 || tile.z < NO_DEEPER_FROM_ZOOM) return false;
-    const moment = now();
+    const moment = this.clock ?? now();
     const z = tile.z + 1;
     let found = false;
     for (let i = 0; i < 4; i++) {
-      const key = tileKey(z, tile.x * 2 + (i & 1), tile.y * 2 + (i >> 1));
+      const key = tile.four?.[i].key ?? tileKey(z, tile.x * 2 + (i & 1), tile.y * 2 + (i >> 1));
       const at = this.barren.get(key);
       if (at === undefined) continue;
       if (moment - at < BARREN_TTL_MS) found = true;
@@ -661,13 +674,9 @@ export class ImageryStreamer extends Emitter {
    * within a single round trip, and the sharp tiles replace it as they land.
    */
   requestAncestors(tile, priority, steps = 8) {
-    let z = tile.z;
-    let x = tile.x;
-    let y = tile.y;
-    for (let i = 0; i < steps && z > 1; i++) {
-      z -= 1;
-      x >>= 1;
-      y >>= 1;
+    let above = tile;
+    for (let i = 0; i < steps && above.z > 1; i++) {
+      above = parentOf(above);
       // Ahead of the leaf that asked for them, and the coarser the further
       // ahead. That looks backwards and is not: this is only called when there
       // is nothing to draw at all, and one tile eight levels up covers this
@@ -675,16 +684,16 @@ export class ImageryStreamer extends Emitter {
       // leaves in the queue meant they were never dispatched — the queue is
       // rebuilt every frame and the sharp tiles refill it from the front — so
       // whole hillsides stayed blank while single sharp tiles trickled in.
-      this.request({ z, x, y }, priority * Math.pow(0.5, i + 1));
+      this.request(above, priority * Math.pow(0.5, i + 1));
     }
   }
 
   /** Mark a tile as still in use without requesting a load. */
   touch(tile) {
-    const entry = this.entries.get(tileKey(tile.z, tile.x, tile.y));
+    const entry = this.entries.get(nameOf(tile));
     if (entry) {
       entry.used = this.frame;
-      entry.seen = now();
+      entry.seen = this.clock ?? now();
     }
     return entry;
   }
@@ -699,20 +708,22 @@ export class ImageryStreamer extends Emitter {
    * coarse one covering the whole view — was eleven steps away and never
    * found. The loop is twenty-odd map lookups; the alternative was blank
    * ground.
+   *
+   * @param {object} [out] where to write the answer, for whoever asks hundreds
+   *   of times a frame and is done with one answer before asking for the next.
    */
-  resolve(tile, maxSteps = 24) {
-    let z = tile.z;
-    let x = tile.x;
-    let y = tile.y;
+  resolve(tile, maxSteps = 24, out = {}) {
+    let { x, y } = tile;
     let scale = 1;
     let offsetX = 0;
     let offsetY = 0;
 
-    for (let step = 0; step <= maxSteps && z >= 0; step++) {
-      const entry = this.entries.get(tileKey(z, x, y));
+    let at = tile;
+    for (let step = 0; step <= maxSteps && at.z >= 0; step++) {
+      const entry = this.entries.get(nameOf(at));
       if (entry && entry.state === STATE_READY && entry.texture) {
         entry.used = this.frame;
-        entry.seen = now();
+        entry.seen = this.clock ?? now();
         // Counted, because "everything goes blurry for a second" is this and
         // nothing else: a tile with no photograph of its own is drawn from a
         // coarser one stretched over it, and each step up halves the detail.
@@ -720,7 +731,12 @@ export class ImageryStreamer extends Emitter {
         // knowing how often it happens and how far it goes.
         if (step === 0) this.stats.exact++;
         else { this.stats.stretched++; this.stats.steps += step; }
-        return { texture: entry.texture, scale, offsetX, offsetY, exact: step === 0 };
+        out.texture = entry.texture;
+        out.scale = scale;
+        out.offsetX = offsetX;
+        out.offsetY = offsetY;
+        out.exact = step === 0;
+        return out;
       }
       // Walk to the parent; track which quadrant we came from.
       const childX = x & 1;
@@ -730,7 +746,7 @@ export class ImageryStreamer extends Emitter {
       scale *= 0.5;
       x >>= 1;
       y >>= 1;
-      z -= 1;
+      at = parentOf(at);
     }
     this.stats.bare++;
     return null;

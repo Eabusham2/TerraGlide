@@ -54,6 +54,112 @@ function near(a, b, tolerance) {
   return Math.abs(a - b) <= tolerance;
 }
 
+/**
+ * A piece of ground with no browser and no network under it.
+ *
+ * The land is whatever function of the place it is given, in metres east and
+ * south of the anchor; every photograph is there already unless it is said that
+ * it is not; and nothing is drawn, only decided. `at` puts the camera somewhere
+ * and has the ground catch up with it.
+ */
+async function groundOver(land, { lat = 46.56, lon = 7.91, sharpest = 17, tier = 'low' } = {}) {
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Terrain } = await import('../src/world/terrain.js');
+  const { settings } = await import('../src/core/settings.js');
+  settings.set('graphics', tier);
+  const frame = new LocalFrame();
+  frame.setAnchor(lat, lon);
+  const spot = { x: 0, z: 0 };
+  const world = { land, finest: () => 15, asked: 0 };
+  const height = (nx, ny) => {
+    frame.normToWorld(nx, ny, spot);
+    return world.finest(spot.x, spot.z) < 0 ? 0 : world.land(spot.x, spot.z);
+  };
+  const zoomAt = (nx, ny) => { frame.normToWorld(nx, ny, spot); return world.finest(spot.x, spot.z); };
+  const elevation = {
+    version: 1, changes: 1, frame: 0, maxZoom: 15, sampleNorm: height, sampleCoarse: height, zoomAt,
+    hasDataAt: (nx, ny) => zoomAt(nx, ny) >= 0,
+    coverOf: () => null,
+    changedSince: (since) => since < elevation.changes,
+    zoomIn({ z, x, y }) {
+      const n = 2 ** z;
+      let best = -1;
+      for (const [u, v] of [[0.5, 0.5], [0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]]) best = Math.max(best, zoomAt((x + u) / n, (y + v) / n));
+      return best;
+    },
+    rangeOf(z, x, y, out) {
+      world.asked += 1;
+      const n = 2 ** z;
+      if (zoomAt((x + 0.5) / n, (y + 0.5) / n) < 0) return null;
+      out.lo = Infinity;
+      out.hi = -Infinity;
+      for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) {
+        const h = height((x + i / 8) / n, (y + j / 8) / n);
+        out.lo = Math.min(out.lo, h);
+        out.hi = Math.max(out.hi, h);
+      }
+      return out;
+    },
+    sampleSquare({ z, x, y }, across, out) {
+      const step = 1 / 2 ** z / (across - 1);
+      for (let j = 0; j < across; j++) for (let i = 0; i < across; i++) out[j * across + i] = height(x / 2 ** z + i * step, y / 2 ** z + j * step);
+      return out;
+    },
+    sampleLine(z, nx, ny, step, alongX, count, out) {
+      for (let i = 0; i < count; i++) out[i] = height(nx + (alongX ? i * step : 0), ny + (alongX ? 0 : i * step));
+      return out;
+    },
+    beginFrame() { this.frame += 1; }, request() {}, ensureAround() {},
+  };
+  const photo = new THREE.Texture();
+  const streamer = {
+    frame: 0, maxUsefulZoom: 22, sharp: () => 1,
+    beginFrame() { this.frame += 1; },
+    resolve(tile, _most, out = {}) {
+      const scale = this.sharp(tile);
+      return scale ? Object.assign(out, { texture: photo, offsetX: 0, offsetY: 0, scale }) : null;
+    },
+    atFinest: (tile) => tile.z >= sharpest,
+    request() {}, requestAncestors() {}, evict() {}, pump() {}, canopyAt: () => 0,
+  };
+  const terrain = new Terrain({ scene: new THREE.Scene(), frame, streamer, elevation, shared: { uSnowLine: { value: 0 } } });
+  const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 1e7);
+  camera.rotation.order = 'YXZ';
+  /** Land where the heights have changed: everything that kept an answer has to ask again. */
+  const changed = () => { elevation.version += 1; elevation.changes += 1; };
+  const at = (x, y, z, { yaw = 0, pitch = 0, frames = 1, budget = 1e6 } = {}) => {
+    camera.position.set(x, y, z);
+    camera.rotation.set(pitch, yaw, 0);
+    camera.updateMatrixWorld(true);
+    for (let i = 0; i < frames; i++) {
+      terrain.invalidateStale(x, z);
+      terrain.update(camera, budget);
+    }
+    return terrain;
+  };
+  /** The square of a zoom that a place is in, laid out in the world. */
+  const square = (z, x = 0, y = 0) => {
+    const { nx, ny } = frame.worldToNorm(x, y, { nx: 0, ny: 0 });
+    return terrain.lay({ z, x: Math.floor(nx * 2 ** z), y: Math.floor(ny * 2 ** z) });
+  };
+  /** Its mesh, made now or made again. */
+  const build = (of) => {
+    terrain.budget = { ms: 1e6, start: performance.now(), built: 0, refreshed: 0 };
+    return terrain.build(of, of.x0, of.z0, of.size, terrain.nodes.get(of.key));
+  };
+  return { THREE, terrain, frame, elevation, streamer, camera, world, changed, at, square, build, settings };
+}
+
+/** How far the curtain hangs from each point of a square's four edges. */
+function curtains({ grid, geometry }) {
+  const y = (vx, vy) => geometry.attributes.position.array[(vy * (grid + 2) + vx) * 3 + 1];
+  const row = (of) => Array.from({ length: grid }, (_, i) => of(i + 1));
+  return {
+    north: row((i) => y(i, 1) - y(i, 0)), south: row((i) => y(i, grid) - y(i, grid + 1)),
+    west: row((i) => y(1, i) - y(0, i)), east: row((i) => y(grid, i) - y(grid + 1, i)),
+  };
+}
+
 console.log('\nprojection');
 {
   for (const [lat, lon] of [
@@ -3894,12 +4000,23 @@ console.log('\nThe imagery goes as deep as it is actually flown, per square');
   const streamer = readFileSync(new URL('../src/tiles/streamer.js', import.meta.url), 'utf8');
   ok('the streamer records what each tile carried',
     /noteSharpness\(entry\.tile, msg\.sharpness\)/.test(streamer));
-  ok('and the quadtree stops where there is nothing finer for that square',
-    /atFinest\(tile\)/.test(streamer)
-    && /!this\.streamer\.atFinest\(tile\)/.test(
-      readFileSync(new URL('../src/world/terrain.js', import.meta.url), 'utf8')));
-  ok('the verdict is inherited by everything under it',
-    /while \(z >= SHARPNESS_FROM_ZOOM\)/.test(streamer));
+  {
+    const { ImageryStreamer } = await import('../src/tiles/streamer.js');
+    const { Square } = await import('../src/geo/square.js');
+    const st = new ImageryStreamer({ addEventListener() {}, postMessage() {} }, null);
+    st.finest.add('16/34210/23152');
+    ok('and the quadtree stops where there is nothing finer for that square',
+      st.atFinest({ z: 16, x: 34210, y: 23152 }) && !st.atFinest({ z: 16, x: 34211, y: 23152 })
+      && /!this\.streamer\.atFinest\(square, opened\)/.test(
+        readFileSync(new URL('../src/world/terrain.js', import.meta.url), 'utf8')));
+    ok('the verdict is inherited by everything under it',
+      st.atFinest({ z: 19, x: 34210 * 8 + 5, y: 23152 * 8 + 2 }) && !st.atFinest({ z: 19, x: 34211 * 8 + 5, y: 23152 * 8 + 2 }));
+    // The ground's walk keeps its squares and says when it has just come through
+    // the one above. It has to be told the same as anybody else.
+    const kept = new Square(0, 0, 0).find(16, 34210, 23152);
+    ok('and a square that stays is told the same as a tile that is only its numbers',
+      st.atFinest(kept) && st.atFinest(kept, true) && st.atFinest(kept.split()[3]) && !st.atFinest(kept.parent));
+  }
   // Written off with a timestamp rather than for ever — see "A refusal is not a
   // permanent fact about the world". A Set here meant one dropped connection
   // blanked whatever you were flying over for the rest of the session.
@@ -4736,7 +4853,17 @@ console.log('\nGround behind you is held for the same time on every machine');
     /const KEEP_SECONDS/.test(source) && !/KEEP_FRAMES/.test(source));
   ok('and it is long enough to fly out and come back',
     /const KEEP_SECONDS = (\d+)/.exec(source)[1] >= 15);
-  ok('every entry carries when it was last seen', /seen: now\(\)/.test(source));
+  {
+    const entry = streamer.request({ z: 9, x: 266, y: 180 }, 1);
+    ok('every entry carries when it was last seen', Math.abs(performance.now() - entry.seen) < 1000);
+    // One reading of the clock does for a frame, and the next frame has its own.
+    streamer.beginFrame();
+    const first = streamer.request({ z: 9, x: 266, y: 180 }, 1).seen;
+    const until = performance.now() + 3;
+    while (performance.now() < until);
+    streamer.beginFrame();
+    ok('and is stamped again each frame it is asked for', streamer.request({ z: 9, x: 266, y: 180 }, 1).seen >= first + 2);
+  }
   ok('and eviction reads that rather than the frame counter',
     /moment - \(entry\.seen \?\? 0\) < KEEP_SECONDS/.test(source));
 
@@ -4940,8 +5067,11 @@ console.log('\nTurning your head does not lose the ground');
   const terrain = new Terrain({
     scene: new THREE.Scene(), frame, shared: { uSnowLine: { value: 0 } },
     elevation: {
-      version: 1, maxZoom: 15, hasDataAt: () => true, zoomAt: () => 15,
-      sampleNorm: () => 800, sampleCoarse: () => 800,
+      version: 1, changes: 1, frame: 0, maxZoom: 15, hasDataAt: () => true, zoomAt: () => 15, zoomIn: () => 15,
+      sampleNorm: () => 800, sampleCoarse: () => 800, coverOf: () => null, changedSince: () => true,
+      rangeOf: (z, x, y, out) => Object.assign(out, { lo: 800, hi: 800 }),
+      sampleSquare: (tile, across, out) => out.fill(800, 0, across * across),
+      sampleLine: (z, x, y, step, alongX, count, out) => out.fill(800, 0, count),
       beginFrame() {}, request() {}, ensureAround() {},
     },
     streamer: {
@@ -5406,14 +5536,38 @@ console.log('\nDetail goes where you can see it, not straight down');
   // descended to maximum depth straight down and spent the frame's whole tile
   // budget on a patch seen from kilometres up. maxDrawn then cuts the walk
   // short, and what goes missing is the view.
-  ok('the split test uses the real distance',
-    /const eyeDist = Math\.hypot\(flatDist, vertical\);/.test(terrain));
-  ok('including the height of the square itself',
-    /Math\.max\(minY - camera\.position\.y, 0, camera\.position\.y - maxY\)/.test(terrain));
+  {
+    const { settings } = await import('../src/core/settings.js');
+    const before = settings.get('graphics');
+    const below = async (land, up) => {
+      const g = await groundOver(() => land, { sharpest: 22 });
+      g.at(0, land + up, 0, { pitch: -Math.PI / 2 + 0.01 });
+      return g.terrain.nodeAt(0, 0).tile.z;
+    };
+    const low = await below(500, 40);
+    const high = await below(500, 9000);
+    ok('the split test uses the real distance', high <= 15 && low >= high + 6, `zoom ${low} under you at 40 m, ${high} at 9,000`);
+    // As if the square stood at the highest ground there is, unless its own is higher: Everest, and most of Mars.
+    const summit = await below(8600, 40);
+    const beside = await below(500, 8140);
+    ok('including the height of the square itself', summit >= 18 && beside <= summit - 3,
+      `zoom ${summit} forty metres over ground at 8,600 m, ${beside} as high over a valley`);
+    settings.set('graphics', before);
+  }
   ok('and both sides of the hysteresis use it',
     /wasSplit\s*\? eyeDist < line \* LOD_HYSTERESIS_OUT\s*: eyeDist < line \* LOD_HYSTERESIS_IN/.test(terrain));
   // Culling and reach are questions about ground covered, not apparent size.
-  ok('reach is still horizontal', /if \(flatDist > reach\)/.test(terrain));
+  {
+    const { settings } = await import('../src/core/settings.js');
+    const before = settings.get('graphics');
+    const { terrain: t, at } = await groundOver(() => 500, { sharpest: 14 });
+    at(0, 3500, 0, { pitch: -0.35 });
+    const furthest = Math.max(...t.drawn.filter((n) => n.inView).map((n) => Math.hypot(
+      Math.max(n.mesh.position.x, 0, -n.mesh.position.x - n.size), Math.max(n.mesh.position.z, 0, -n.mesh.position.z - n.size))));
+    ok('reach is still horizontal', furthest > t.renderDistance * 0.9 && furthest <= t.renderDistance * 1.19,
+      `${(furthest / 1000).toFixed(1)} km over the ground, of ${(t.renderDistance / 1000).toFixed(1)}`);
+    settings.set('graphics', before);
+  }
   ok('and so is the ground kept under your feet', /flatDist > FLOOR_REACH/.test(terrain));
 
   // Reproduce the depth each rule reaches straight down.
@@ -8379,9 +8533,22 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
   // the mesh, so the frustum rejects it — and the rebuild pass only walked
   // the *drawn* list, so a rejected node could never be refreshed. The tile
   // stayed a hole for as long as you stood there.
-  ok('stale bounds are not trusted for culling',
-    /builtVersion === \(this\.elevation\.version \?\? 0\)/.test(terrain) &&
-    /measured \? cached\.minY : -200/.test(terrain));
+  const { settings: chosen } = await import('../src/core/settings.js');
+  const tierBefore = chosen.get('graphics');
+  {
+    // Made flat at sea level, before any heights: and then the heights say 400 m.
+    const g = await groundOver(() => 400);
+    g.world.finest = () => -1;
+    g.at(0, 402, 0, { pitch: 0.05, frames: 3 });
+    ok('ground nobody has measured stands at sea level until somebody has',
+      g.terrain.drawn.length > 20 && g.terrain.drawn.every((n) => n.highest === 0));
+    g.world.finest = () => 15;
+    g.changed();
+    g.at(0, 402, 0, { pitch: 0.05, frames: 3 });
+    const seen = g.terrain.drawn.filter((n) => n.inView);
+    ok('stale bounds are not trusted for culling', seen.length > 20 && seen.every((n) => n.highest === 400),
+      `${seen.length} squares in view, all of them where the heights say`);
+  }
   ok('and the rebuild pass walks every node, not only the drawn ones',
     /invalidateStale\([\s\S]{0,2000}for \(const node of this\.nodes\.values\(\)\)[\s\S]{0,4000}node\.dirty = true/.test(terrain));
   // "Something better to build from" was read as "a deeper elevation zoom is
@@ -8392,11 +8559,30 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
   // different heights. Measured over the Black Forest: two zoom-16 squares
   // sharing an edge, both built from elevation zoom 7, both wanting 7, neither
   // dirty, both settled, 135 metres apart for forty-five seconds.
-  ok('and it asks the ground whether it moved, not just the bookkeeping',
-    /if \(!this\.groundMoved\(node, size, this\.seeableMove\(node, size, camX, camZ\)\)\) continue;/
-      .test(terrain)
-    && /groundMoved\(node, size, enough = MOVED_MIN_M\) \{/.test(terrain)
-    && /node\.builtHeights = built;/.test(terrain));
+  {
+    const g = await groundOver(() => 500);
+    const node = g.build(g.square(16));
+    const stale = () => {
+      node.dirty = false;
+      node.movedCheckedAt = undefined;
+      g.terrain.invalidateStale(node.mesh.position.x, node.mesh.position.z);
+      return node.dirty;
+    };
+    g.changed();
+    const same = stale();
+    // The same zoom as before, and 135 metres higher.
+    g.world.land = () => 635;
+    g.changed();
+    ok('and it asks the ground whether it moved, not just the bookkeeping', !same && stale() && node.bestZoom === node.builtElevZoom);
+    // And only once for each time the heights under it have changed.
+    let asked = 0;
+    const { sampleNorm } = g.elevation;
+    g.elevation.sampleNorm = (nx, ny) => { asked += 1; return sampleNorm(nx, ny); };
+    g.world.land = () => 500;
+    g.changed();
+    const still = [stale(), asked > 0, (asked = 0, node.builtVersion = 0, stale()), asked];
+    ok('which it is asked again only where heights have come or gone', !still[0] && still[1] && !still[2] && still[3] === 0);
+  }
   /*
     And "moved" is measured on screen, not in metres.
 
@@ -8411,8 +8597,25 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
   ok('and how far it has to move is how far you could see it move',
     /const MOVED_MIN_RAD = 0\.002;/.test(terrain)
     && /Math\.hypot\(cx - camX, cz - camZ\) \* MOVED_MIN_RAD/.test(terrain));
-  ok('and the draw path asks the same question, not a different one',
-    /bestZoom > builtFrom && node\.mesh\n\s*&& this\.groundMoved\(node, size,/.test(terrain));
+  {
+    const g = await groundOver(() => 500);
+    g.world.finest = () => 12;
+    const of = g.square(16);
+    const node = g.build(of);
+    const drawn = (metres) => {
+      const { edition } = node;
+      g.world.finest = () => 15;
+      g.world.land = () => 500 + metres;
+      g.changed();
+      g.terrain.streamer.frame += 1;
+      g.terrain.budget = { ms: 1e6, start: performance.now(), built: 0, refreshed: 0 };
+      g.terrain._camX = of.cx;
+      g.terrain._camZ = of.cz;
+      g.terrain.draw(of, of.x0, of.z0, of.size, 10);
+      return node.edition > edition;
+    };
+    ok('and the draw path asks the same question, not a different one', !drawn(0.1) && drawn(3));
+  }
   /*
     While a deeper elevation tile is still coming, the rungs in between are not
     steps toward the answer — they are different answers. Traced at one fixed
@@ -8444,9 +8647,23 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
     metres to sea level and climbed back, with nothing about the terrain having
     changed — only which square was drawing it.
   */
-  ok('a square that was not on screen has nothing to walk from',
-    /const seen = node\.shownFrame >= \(this\.streamer\.frame \?\? 0\) - 2;/.test(terrain)
-    && /if \(!seen && prevY\) \{/.test(terrain));
+  {
+    const g = await groundOver(() => 0);
+    const again = (unseen) => {
+      g.world.land = () => 0;
+      const node = g.build(g.square(16));
+      g.streamer.frame += 100;
+      node.shownFrame = g.streamer.frame - unseen;
+      g.world.land = () => 107;
+      g.build(g.square(16));
+      const { prevY } = node.geometry.attributes;
+      return { walks: node.material.uniforms.uMorph.value === 0, from: prevY.array[(node.grid + 2) * 5 + 5] };
+    };
+    const hidden = again(60);
+    const seen = again(1);
+    ok('a square that was not on screen has nothing to walk from',
+      !hidden.walks && hidden.from === 107 && seen.walks && seen.from === 0 && terrain.includes('const seen = node.shownFrame >='));
+  }
   /*
     And it asks along the edges, which is where two squares disagree.
 
@@ -8495,9 +8712,19 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
   // still flat, which is where the terraces came from.
   ok('and never certifies a distant mesh as up to date to avoid rebuilding it',
     !/builtVersion = version;/.test(terrain));
-  ok('the staleness test looks at the whole tile, not just its middle',
-    /const bestZoom = this\.elevationZoomFor\(x0, z0, size\);/.test(terrain) &&
-    /node\.builtElevZoom = this\.elevationZoomFor\(x0, z0, size\);/.test(terrain));
+  {
+    const g = await groundOver(() => 500);
+    g.world.finest = () => 9;
+    const of = g.square(16);
+    const node = g.build(of);
+    const was = node.bestZoom;
+    // Better heights, and only under the north-west corner of it.
+    g.world.finest = (x, z) => (x < of.x0 + of.size * 0.3 && z < of.z0 + of.size * 0.3 ? 15 : 9);
+    g.changed();
+    g.terrain.lookUnder(node);
+    ok('the staleness test looks at the whole tile, not just its middle',
+      was === 9 && node.bestZoom === 15 && node.builtElevZoom === 9 && g.elevation.zoomAt((of.x + 0.5) / 65536, (of.y + 0.5) / 65536) === 9);
+  }
   /*
     And every square is drawn from the zoom the *view* has reached, not the one
     its own tile happened to arrive at.
@@ -8521,14 +8748,18 @@ console.log('\nA tile that is culled is still a tile that needs rebuilding');
     and drew it at 0 again, then 59.6. Seventy-five metres each way, twice,
     with the terrain never having changed.
   */
+  const g = await groundOver(() => 74.7);
+  const parent = g.square(14);
+  g.build(parent);
+  g.world.finest = () => -1;
+  const orphan = g.build(parent.split()[1].split()[2]);
   ok('a square with no elevation stands where its parent stands',
-    /const standIn = measured \? 0 : this\.ancestorHeightAt\(tile,/.test(terrain)
-    && /ancestorHeightAt\(tile, x, z\) \{/.test(terrain));
+    Math.abs(orphan.maxY - 5 - 74.7) < 0.01 && Math.abs(orphan.minY + 5 - 74.7) < 0.01 && orphan.builtElevZoom === -1);
   // Through the node tree, not through `drawn` — which is the list the walk is
   // in the middle of rebuilding when this is called, so the parent has been
   // taken out of it and the child is not in it yet.
-  ok('and finds that parent through the tree, not the draw list',
-    /const parent = this\.nodes\.get\(tileKey\(tz, tx, ty\)\);/.test(terrain));
+  ok('and finds that parent through the tree, not the draw list', g.terrain.drawn.length === 0);
+  chosen.set('graphics', tierBefore);
 }
 
 console.log('\nBuildings are painted once the photograph arrives');
@@ -9701,8 +9932,8 @@ console.log('\nthe drawn cap holds what is split instead of switching it');
     Object.assign(t, {
       drawn: { length: 10 }, maxDrawn: 10, split: new Set(wasSplit ? ['12/100/100'] : []),
       frame: { worldTileSize: () => 1000, normToWorld: (_x, _y, out) => { out.x = 0; out.z = -3000; } },
-      _world: { x: 0, z: 0 }, _box: { min: { set() {} }, max: { set() {} } },
-      frustum: { intersectsBox: () => true }, nodes: new Map(), elevation: { version: 0 },
+      _world: { x: 0, z: 0 }, _box: { min: { set() {} }, max: { set() {} } }, _range: {}, _span: {}, unseen: [],
+      frustum: { intersectsBox: () => true }, nodes: new Map(), elevation: { version: 0, changes: 0, rangeOf: () => null },
       streamer: { resolve: () => ({ scale: 1 }), atFinest: () => false },
       farDistance: 1e9, explored: null, covered3d: null, _viewX: 0, _viewZ: -1,
       visited: [],
@@ -11509,10 +11740,20 @@ console.log('\nthe sea is not black');
   // curtain. Over open water that is the difference between a dotted grid and
   // a clean sea: 208 stray dark pixels in a patch of the Strait of Gibraltar
   // before, 39 after.
+  const { settings: chosen } = await import('../src/core/settings.js');
+  const tierBefore = chosen.get('graphics');
+  // A headland across the eastern half of the northern edge, a hundred metres high, and sea.
+  const coast = await groundOver(() => 0);
+  const bay = coast.square(14);
+  coast.world.land = (x, z) => (x > bay.cx + 1 && z < bay.cz ? 100 : -30);
+  const shore = coast.build(bay);
+  const hung = curtains(shore);
+  const cliff = Math.floor(shore.grid / 2);
   ok('the skirt is sized by the relief along the edge it has to cover',
-    /drops\[i\] = clamp\(\(hi - lo\) \* 0\.6, 0, cap\);/.test(terrain));
+    near(Math.max(...hung.north), 60, 0.01) && near(hung.north[cliff], 60, 0.01), `${Math.max(...hung.north)} m under a cliff of 100`);
   ok('so a level stretch of edge hangs no curtain at all',
-    /Math\.max\(0, i - SKIRT_REACH\)/.test(terrain) && !/relief \* 0\.6 \+ 1/.test(terrain));
+    hung.north.slice(0, cliff - 4).every((drop) => drop === 0) && hung.north.slice(cliff + 6).every((drop) => drop === 0)
+    && hung.south.every((drop) => drop === 0));
   /*
     And the ceiling on that depth does not decide the answer for the ground.
 
@@ -11531,8 +11772,13 @@ console.log('\nthe sea is not black');
     relief is far below either ceiling and is what sets the depth, and a
     262-metre square's ceiling moves from 12 metres to 13.
   */
-  ok('and the ceiling on it does not bind before the ground does',
-    /const cap = Math\.max\(12, size \* 0\.05\);/.test(terrain));
+  {
+    const wide = coast.square(12);
+    coast.world.land = (x) => (x > wide.cx ? 1500 : 1000);
+    const deepest = Math.max(...curtains(coast.build(wide)).north);
+    ok('and the ceiling on it does not bind before the ground does', near(deepest, 300, 0.01),
+      `${deepest} m where the ground falls 500 on an edge of ${(wide.size / 1000).toFixed(1)} km`);
+  }
   // Relief is not the only crack an edge has to cover. A rebuilt square is
   // drawn at its old height and walks to the new one, so for that third of a
   // second it sits below any neighbour that has already arrived — by however
@@ -11543,21 +11789,32 @@ console.log('\nthe sea is not black');
   // as it stood there — a wall of striped green standing out of the hillside,
   // which is worse than the crack it was hiding. It hangs in the shader, on the
   // skirt ring only, and is gone by the time the walk finishes.
+  coast.world.land = (x, z) => (x > bay.cx + 1 && z < bay.cz ? 100 : 30);
+  coast.build(bay);
+  coast.streamer.frame += 1;
+  shore.shownFrame = coast.streamer.frame;
+  const { uWalk, uMorph } = shore.material.uniforms;
+  const { land } = coast.world;
+  coast.world.land = (x, z) => land(x, z) + 10;
+  coast.build(bay);
+  const walking = [uWalk.value, uMorph.value];
+  coast.build(bay);
   ok('and the walk is covered by a curtain that lasts as long as the walk',
-    /const edgeWalk = \(vyOf, vxOf\)/.test(terrain)
-    && /walk\[i\] = Math\.abs\(prevY\[vy \* verts \+ vx\] - heights\[gy \* grid \+ gx\]\);/.test(terrain)
-    && /uniforms\.uWalk\.value = startMorph \? walked \* 1\.1 : 0;/.test(terrain));
-  ok('hung on the skirt ring alone, and gone once the walk is done',
-    /sink \+= skirt \* uWalk \* \(1\.0 - uMorph\);/.test(shaders)
-    && /attribute float skirt;/.test(shaders)
-    && /geometry\.setAttribute\('skirt'/.test(terrain));
-  ok('taken along the real edge row, not the skirt row that already hangs',
-    /const skirtTop = edgeDrop\(\(i\) => i, \(\) => 1, \(i\) => i \+ 1\);/.test(terrain));
+    near(walking[0], 11, 0.001) && walking[1] === 0 && uWalk.value === 0 && uMorph.value === 1);
+  {
+    const { array } = shore.geometry.attributes.skirt;
+    const verts = shore.grid + 2;
+    const ring = Array.from(array, (_, v) => (v % verts === 0 || v % verts === verts - 1 || v < verts || v >= verts * (verts - 1) ? 1 : 0));
+    ok('hung on the skirt ring alone, and gone once the walk is done',
+      /sink \+= skirt \* uWalk \* \(1\.0 - uMorph\);/.test(shaders)
+      && /attribute float skirt;/.test(shaders)
+      && ring.every((is, v) => is === array[v]));
+  }
+  // It wore a curtain of sixty metres under the cliff, and every point of the ground went up by ten.
+  ok('taken along the real edge row, not the skirt row that already hangs', walking[0] < 12 && Math.max(...curtains(shore).north) > 40);
   ok('and each of the four edges is measured separately',
-    /const skirtTop = edgeDrop/.test(terrain)
-    && /const skirtBottom = edgeDrop/.test(terrain)
-    && /const skirtLeft = edgeDrop/.test(terrain)
-    && /const skirtRight = edgeDrop/.test(terrain));
+    curtains(shore).east.some((drop) => drop > 40) && [...curtains(shore).south, ...curtains(shore).west].every((drop) => drop === 0));
+  chosen.set('graphics', tierBefore);
 }
 
 console.log('\nmetric or imperial, worked out rather than assumed');
@@ -11664,8 +11921,13 @@ console.log('\nnot asking for photographs nobody has');
   ok('and the memory of it expires', /const BARREN_TTL_MS/.test(streamer));
   ok('and the squares inside it are never asked at all',
     /underBarren\(tile\)/.test(streamer) && /return this\.markBare\(entry\);/.test(streamer));
-  ok('but only four levels up, so one refusal cannot write off a continent',
-    /i < 4 && z > 1/.test(streamer));
+  {
+    const { ImageryStreamer } = await import('../src/tiles/streamer.js');
+    const st = new ImageryStreamer({ addEventListener() {}, postMessage() {} }, null);
+    st.barren.set('12/2144/1447', performance.now());
+    const under = (levels) => st.underBarren({ z: 12 + levels, x: 2144 * 2 ** levels + 1, y: 1447 * 2 ** levels + 1 });
+    ok('but only four levels up, so one refusal cannot write off a continent', under(1) && under(4) && !under(5));
+  }
 
   // And bare is not for ever either, which is the half that was missing.
   //
@@ -11762,8 +12024,6 @@ console.log('\nno band along the horizon');
 console.log('\nthe sea has no seams in it, from any height');
 {
   const shaders = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
-  const terrain = readFileSync(new URL('../src/world/terrain.js', import.meta.url), 'utf8');
-
   // Two artefacts, one cause, and they pull in opposite directions.
   //
   // A stand-in is sunk so the finer tiles drawn over it win the depth test.
@@ -11786,8 +12046,14 @@ console.log('\nthe sea has no seams in it, from any height');
     && /float sink = uSink \* smoothstep\(0\.0, 0\.03, edgeFade\);/.test(shaders));
   ok('and it is the tapered sink that moves the geometry, not the flat one',
     /worldPos\.y -= sink \+ uCurvature/.test(shaders) && !/worldPos\.y -= uSink \+/.test(shaders));
+  const { settings: chosen } = await import('../src/core/settings.js');
+  const tierBefore = chosen.get('graphics');
+  const open = await groundOver(() => -3000);
+  open.build(open.square(12));
+  const water = open.build(open.square(12));
   ok('so a level edge that did not move still hangs no curtain at all',
-    /drops\[i\] = clamp\(\(hi - lo\) \* 0\.6, 0, cap\);/.test(terrain));
+    Object.values(curtains(water)).flat().every((drop) => drop === 0) && water.material.uniforms.uWalk.value === 0);
+  chosen.set('graphics', tierBefore);
 }
 console.log('\nthe world map is not a black square');
 {
@@ -11916,10 +12182,29 @@ console.log('\nwhat you uncover is a circle');
   // The ground itself has always ended on a circle: the quadtree measures to
   // the nearest point of each tile, not to its centre and not per axis, so the
   // corners never poke out past the sides.
-  ok('and the ground it draws ends on a smooth curve too',
-    /const flatDist = Math\.hypot\(dx, dz\);/.test(terrain)
-    && /const reach = renderDistance \* this\.squircle\(dx, dz\);/.test(terrain)
-    && /if \(flatDist > reach\) \{/.test(terrain));
+  {
+    const { settings } = await import('../src/core/settings.js');
+    const before = settings.get('graphics');
+    const { terrain: t, at } = await groundOver(() => 500, { sharpest: 15 });
+    at(0, 700, 0);
+    t.frustum = { setFromProjectionMatrix() {}, intersectsBox: () => true };
+    at(0, 700, 0, { frames: 3 });
+    // Every square of the smallest there are out there, and whether any of it is nearer than the curve.
+    const covered = (x, z) => t.drawn.some((n) => x >= n.mesh.position.x && x <= n.mesh.position.x + n.size && z >= n.mesh.position.z && z <= n.mesh.position.z + n.size);
+    let holes = 0;
+    let past = 0;
+    for (let i = 0; i < 90; i++) {
+      const dx = Math.sin((i / 45) * Math.PI);
+      const dz = Math.cos((i / 45) * Math.PI);
+      const reach = t.renderDistance * t.squircle(dx, dz);
+      if (!covered(dx * reach * 0.995, dz * reach * 0.995)) holes += 1;
+      const largest = Math.max(...t.drawn.filter((n) => Math.hypot(n.mesh.position.x + n.size / 2, n.mesh.position.z + n.size / 2) > reach * 0.8).map((n) => n.size));
+      if (covered(dx * (reach + largest * 1.5), dz * (reach + largest * 1.5))) past += 1;
+    }
+    ok('and the ground it draws ends on a smooth curve too', holes === 0 && past === 0,
+      `${t.drawn.length} squares, none missing inside the curve and none past it`);
+    settings.set('graphics', before);
+  }
 }
 console.log('\nthere is sea behind the sea');
 {
@@ -11992,10 +12277,30 @@ console.log('\nthe world ends on a squircle');
   // cent of the tiles and keeps the horizon still as you turn.
   ok('the cull is a squircle, not a circle or a square',
     /squircle\(dx, dz\)/.test(terrain) && /Math\.pow\(c \* c \* c \* c \+ s \* s \* s \* s, 0\.25\)/.test(terrain));
-  ok('and the far edge follows the same shape',
-    /this\.farDistance \* this\.squircle\(dx, dz\)/.test(terrain));
-  ok('so the wall that closes the world lands on it rather than inside it',
-    /this\.edgeProfile\[i\] = renderDistance \* this\.squircle\(/.test(terrain));
+  {
+    const { settings } = await import('../src/core/settings.js');
+    const before = settings.get('graphics');
+    const { terrain: t, at } = await groundOver(() => 500, { sharpest: 14 });
+    // Everywhere has been flown over, so the ground goes on to the far edge.
+    settings.set('distantMode', true);
+    settings.set('distantDistanceKm', 40);
+    t.explored = () => true;
+    at(0, 540, 0);
+    t.frustum = { setFromProjectionMatrix() {}, intersectsBox: () => true };
+    at(0, 540, 0, { frames: 2 });
+    const sectors = t.edgeProfile.length;
+    const curve = Array.from(t.edgeProfile, (_, i) => t.squircle(Math.sin(((i + 0.5) / sectors) * 2 * Math.PI), -Math.cos(((i + 0.5) / sectors) * 2 * Math.PI)));
+    // The ground ends with a whole square, so it can be past the curve by as much as one of those.
+    const along = (distance) => {
+      const square = Math.max(...t.drawn.map((n) => n.size)) * 1.5;
+      return t.edgeProfile.every((reach, i) => reach >= distance * curve[i] - 0.01 && reach <= distance * curve[i] + square);
+    };
+    ok('and the far edge follows the same shape', t.farDistance === 40000 && along(t.farDistance));
+    settings.set('distantMode', false);
+    at(0, 540, 0);
+    ok('so the wall that closes the world lands on it rather than inside it', along(t.renderDistance));
+    settings.set('graphics', before);
+  }
   ok('a tile the camera is standing in gets one rather than a divide by zero',
     /if \(r < 1e-6\) return 1;/.test(terrain));
 
