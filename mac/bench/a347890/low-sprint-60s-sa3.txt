@@ -1,0 +1,72 @@
+small arrive {"fps":60,"low1":59.5,"medianMs":16.7,"p95Ms":16.8,"worstMs":16.8,"frames":489,"overTwiceMedian":0,"over50":0,"lostS":0,"cpuMs":2.3,"cpuP95Ms":3.1,"gpuMs":2.9,"gpuRawMs":2.92,"gpuP90":3.2,"gpuTimer":true,"longTasks":0,"longMs":0,"built":1207,"drawn":319,"sharp":0.92,"calls":204,"tris":229854,"px":1049088,"heapMB":46,"firstGroundS":0.4,"underfootS":0,"settledS":1,"auto":[[1,"low (by hand) x1"]],"over17Share":0,"over34Share":0,"helper":{"onPage":false,"proven":true}}
+small sprint {"fps":59.9,"low1":51.3,"medianMs":16.7,"p95Ms":16.7,"worstMs":116.6,"frames":3601,"overTwiceMedian":1,"over50":1,"lostS":0.1,"cpuMs":2.4,"cpuP95Ms":3.1,"gpuMs":3.3,"gpuRawMs":3.3,"gpuP90":4,"gpuTimer":true,"longTasks":0,"longMs":0,"built":579,"drawn":346,"sharp":0.95,"calls":228,"tris":241054,"px":1049088,"heapMB":50,"settledS":1.2,"auto":[[0,"low (by hand) x1"]],"over17Share":0,"over34Share":0,"helper":{"onPage":false,"proven":true}}
+small loading screen 413 started 143 hidden frames 13
+small boot 489 net {"hits":1118,"misses":18,"failed":0,"MB":27.2} errors 0 load 3 > 2.2
+-- all, 60085 ms
+    50242.7   83.6%  (idle) :0
+     1140.0    1.9%  (program) :0
+     1097.6    1.8%  trodden :68349
+      524.1    0.9%  visit :67229
+      360.7    0.6%  one :66374
+      328.2    0.5%  share :68381
+      295.0    0.5%  childrenBarren :59504
+      269.5    0.4%  draw :66347
+      244.8    0.4%  ready :66208
+      233.7    0.4%  resolve :59546
+      147.8    0.2%  bindTexture :0
+      145.6    0.2%  GroundPass.mesh.onBeforeRender :65930
+      141.0    0.2%  lay :67136
+      135.1    0.2%  intersectsBox :11875
+      134.4    0.2%  viewDistance :67189
+      126.5    0.2%  needs :66135
+      126.4    0.2%  setValueM4 :32106
+      124.6    0.2%  invalidateStale :68051
+      124.1    0.2%  bindVertexArray :0
+      116.6    0.2%  nodeAt :67970
+      112.1    0.2%  updateMatrixWorld :5814
+      107.1    0.2%  send :66364
+      102.2    0.2%  WebGLRenderer.renderBufferDirect :38957
+      102.0    0.2%  draw :67469
+       97.1    0.2%  show :67689
+       89.8    0.1%  update :80738
+       83.7    0.1%  nearestFirst :65858
+       79.1    0.1%  gather :68322
+       71.3    0.1%  copyArray :31997
+       69.8    0.1%  uniformMatrix4fv :0
+       65.9    0.1%  update :66927
+       65.5    0.1%  multiplyMatrices :4639
+       59.3    0.1%  arraysEqual :31990
+       55.9    0.1%  drawImage :0
+       54.0    0.1%  texSubImage2D :0
+       51.4    0.1%  needsUpdate :30051
+       49.9    0.1%  drawElements :0
+       48.1    0.1%  setProgram :39579
+       48.1    0.1%  update :72433
+       47.9    0.1%  go :63
+       46.9    0.1%  inView :68426
+-- the 37 slowest frames (9, 5, 4, 4, 4, 4, 4, 4 ms)
+       40.0   28.8%  (idle) :0
+        7.7    5.5%  trodden :68349
+        7.6    5.5%  (program) :0
+        6.5    4.6%  one :66374
+        3.9    2.8%  ready :66208
+        3.6    2.6%  visit :67229
+        3.1    2.2%  copyArray :31997
+        3.0    2.1%  share :68381
+        2.9    2.1%  drawImage :0
+        2.9    2.1%  childrenBarren :59504
+        2.9    2.1%  invalidateStale :68051
+        2.7    1.9%  resolve :59546
+        2.4    1.7%  nodeAt :67970
+        2.2    1.6%  updateMatrixWorld :5814
+        1.6    1.2%  GroundPass.mesh.onBeforeRender :65930
+        1.6    1.1%  place :66278
+        1.6    1.1%  uniformMatrix4fv :0
+        1.5    1.1%  arraysEqual :31990
+        1.5    1.1%  draw :67469
+        1.5    1.1%  bindTexture :0
+        1.5    1.1%  update :72433
+        1.5    1.1%  updateCompass :72610
+        1.4    1.0%  (garbage collector) :0
+        1.4    1.0%  evict :58869
+        0.8    0.6%  drawAhead :80660

@@ -23,6 +23,8 @@ const MACHINES = {
   medium: { cpu: 1.4, gpu: 1.9, w: 1920, h: 1080, dpr: 1, mbit: 100, rtt: 20, cores: 8, mem: 8, name: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11)' },
   // Nothing slowed and nothing pretended. Tiles still come from the disk cache, at no added delay.
   mine: { cpu: 1, gpu: 0, w: 1440, h: 900, dpr: 2, mbit: 0, rtt: 0 },
+  // This Mac as it is, with the small screen of the slow ones.
+  small: { cpu: 1, gpu: 0, w: 1366, h: 768, dpr: 1, mbit: 0, rtt: 0 },
 };
 const SNOW = { lat: 46.6235, lon: 8.0365 };
 const AMALFI = { lat: 40.63, lon: 14.60 };
@@ -198,7 +200,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
       const sec = Math.floor(now / 1000);
       if (sec !== lastSec) {
         const S = g.settings; const share = st.drawn ? s.stats.exact / Math.max(1, s.stats.exact + s.stats.stretched + s.stats.bare) : 0;
-        B.secs.push({ t: Math.round(now), scene: B.scene, tier: S.get('graphics') === 'auto' ? S.get('autoTier') : `${S.get('graphics')} (by hand)`, best: S.get('bestGraphics'), scale: +g.perf.scale.toFixed(2), drawn: st.drawn, built: st.built, busy, sharp: +share.toFixed(2), heap: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6), agl: Math.round(g.player.altitudeAboveGround), kmh: Math.round(g.player.velocity.length() * 3.6) });
+        B.secs.push({ split: g.terrain.pass?.split?.length ?? -1, parted: g.printed?.parted?.size ?? -1, t: Math.round(now), scene: B.scene, tier: S.get('graphics') === 'auto' ? S.get('autoTier') : `${S.get('graphics')} (by hand)`, best: S.get('bestGraphics'), scale: +g.perf.scale.toFixed(2), drawn: st.drawn, built: st.built, busy, sharp: +share.toFixed(2), heap: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6), agl: Math.round(g.player.altitudeAboveGround), kmh: Math.round(g.player.velocity.length() * 3.6) });
         lastSec = sec;
       }
       last = now;
