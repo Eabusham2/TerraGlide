@@ -84,6 +84,10 @@ async function main() {
     // status still read "Building interface" and the watchdog had not fired.
     // This flag means what the watchdog is actually asking about.
     window.__terraglideStarted = true;
+    status('Getting the picture ready');
+    // The world is loading already. This is for what it is drawn with, and for the
+    // first frame to have been: see world/ahead.js.
+    await game.ahead.opened;
     status('Ready');
     boot?.classList.add('done');
     setTimeout(() => boot?.remove(), 600);

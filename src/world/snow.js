@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, damp, smoothstep } from '../core/math.js';
 import { NO_SNOW_M, SNOW_DEEPEST_M, SNOW_PER_M, snowDepthAt, snowStartsAt } from '../geo/snowCover.js';
-import { drawMesh, drawsHalfFloats } from './offscreen.js';
+import { drawMesh, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Real snow: a layer lying on the ground that you can walk into.
@@ -775,7 +775,13 @@ export class Snow {
       at.w = 0;
       return;
     }
-    const target = (this.target ??= this.makeTarget(renderer));
+    if (!this.target) this.send(renderer);
+    const { target } = this;
+    // It is there in a moment, and the game does not stand still for it.
+    if (!renderer.properties.get(this.mesh.material).currentProgram?.isReady()) {
+      at.w = 0;
+      return;
+    }
     const far = Math.hypot(this.you.x - at.x, this.you.z - at.y);
     if (at.w > 0 && !(far > RELAY_M) && !this.trail.changed && Math.abs(this.clock - this.drawnAt) < 0.12) return;
     if (!(far <= RELAY_M)) {
@@ -793,6 +799,12 @@ export class Snow {
     u.uAt.value.set(at.x, at.y, FINE_M, this.size);
     u.uNow.value = this.clock;
     drawMesh(renderer, target, this.mesh);
+  }
+
+  /** What it is drawn with, and on, made ahead of the first step. See ahead.js. */
+  send(renderer) {
+    this.target ??= this.makeTarget(renderer);
+    sendFor(renderer, this.mesh);
   }
 
   makeTarget(renderer) {

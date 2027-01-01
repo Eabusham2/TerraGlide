@@ -62,6 +62,20 @@ export function drawMesh(renderer, target, what) {
   renderer.xr.enabled = enabled;
 }
 
+/** As little of a picture as it takes to say that it is not the screen: that is all a shader is made for. */
+const spot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+
+/** Have the shaders of such pictures made, before the first is drawn: of these materials, or of what drawMesh is given. */
+export function sendFor(renderer, ...things) {
+  const was = renderer.getRenderTarget();
+  renderer.setRenderTarget(spot);
+  for (const thing of things) {
+    if (thing.isMaterial) mesh.material = thing;
+    renderer.compile(thing.isMaterial ? scene : thing, camera);
+  }
+  renderer.setRenderTarget(was);
+}
+
 /** Whether this machine can draw into numbers finer than a screen's 256 steps. */
 export function drawsHalfFloats(renderer) {
   return renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');

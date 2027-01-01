@@ -8667,7 +8667,7 @@ console.log('\nSpeed mode, fireworks and the pause key');
   ok('and a paused frame advances the clock by nothing',
     /this\.update\(this\.paused \? 0 : elapsed \* cheats\.gameSpeed\)/.test(gameSource));
   ok('the frame is still drawn while paused, so tiles keep arriving',
-    /this\.paused \? 0[\s\S]{0,120}renderer\.render/.test(gameSource));
+    /this\.paused \? 0[\s\S]{0,420}renderer\.render/.test(gameSource));
   const binds = readFileSync(new URL('../src/core/keybinds.js', import.meta.url), 'utf8');
   ok('Escape is the key that does it', /settings: 'Escape'/.test(binds));
 

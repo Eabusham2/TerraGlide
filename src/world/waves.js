@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { LOOK, whenBest } from './bestGraphics.js';
 import { CLOUD_SHAPE_GLSL, cloudUniforms } from './clouds.js';
-import { WHOLE_VERT, drawInto, drawsHalfFloats } from './offscreen.js';
+import { WHOLE_VERT, drawInto, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Water that moves.
@@ -349,6 +349,12 @@ export class Waves {
     this.waves = SIZES.flatMap(waveSet);
     this.target = null;
     this.material = null;
+  }
+
+  /** What they are drawn with, made ahead of the first time. See ahead.js. */
+  send(renderer) {
+    if (!this.target) this.make(renderer);
+    sendFor(renderer, this.material);
   }
 
   /** The first time there is water to draw: nothing is made for a player who never turns it on. */

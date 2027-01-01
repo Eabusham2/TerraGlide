@@ -145,6 +145,8 @@ export class ImageryStreamer extends Emitter {
     this.jobs = new Map();
     /** Photographs that have come and are not on the graphics card yet. See land(). */
     this.landed = [];
+    /** Whether the loading screen is up, and a late frame is no matter. */
+    this.hidden = false;
     this.frame = 0;
     /**
      * The time this frame started, for everything that is asked or used in it.
@@ -1037,7 +1039,7 @@ export class ImageryStreamer extends Emitter {
   land() {
     const { landed } = this;
     if (landed.length === 0) return;
-    const some = LAND_A_FRAME + Math.floor(landed.length * LAND_OF_A_PILE);
+    const some = this.hidden ? landed.length : LAND_A_FRAME + Math.floor(landed.length * LAND_OF_A_PILE);
     if (landed.length > some) {
       const wanted = ({ entry }) => (entry.used >= this.frame - 1 ? 0 : 1);
       landed.sort((a, b) => wanted(a) - wanted(b) || a.entry.priority - b.entry.priority);
