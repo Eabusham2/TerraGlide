@@ -758,6 +758,8 @@ goes below three quarters, because a world drawn small and stretched back up is
 a different, worse-looking game; past that floor the horizon comes in, and only
 when there is no horizon left to give does the preset move a step — quickly
 downwards, slowly back up, and slower again each time a step up has not held.
+Only time spent going somewhere counts towards a step up, as standing still
+proves nothing.
 A step up that is clearly too much is taken back after four seconds, and **Best
 graphics** and Ultra go sooner than a level below them would: they are the same
 world drawn finer, so they are for a machine with the time to spare.
