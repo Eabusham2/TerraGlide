@@ -319,7 +319,7 @@ In the game, press `K` (or **Play online** in the toolbar) and press **Play on
 the public server**, or type another server's address. **Play as a guest** needs
 only a name: you explore, fly with everybody and chat as `[guest] Alex`, and
 nothing you explore is kept for next time or added to the world's total. To keep
-it, sign up with a username and a password the first time and signs in after that; the
+it, sign up with a username and a password the first time and sign in after that; the
 server keeps the account (the password only as a salted hash), the session and
 everything the player does there. Signing in from a second place signs the
 first one out. **Change password** is in the Online panel (`K`), or
