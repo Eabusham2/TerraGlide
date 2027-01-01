@@ -13741,6 +13741,77 @@ console.log('\nwhat you see is loaded first');
   ok('and fade into what there is once it comes', onto > 599 && onto < 620, `${onto}`);
 }
 
+console.log('\ncleaning a height tile costs next to nothing where there is nothing to clean');
+{
+  const { despike, fillImpossible } = await import('../src/tiles/tileJobs.js');
+  // As it was worked out at first: every ring sorted, every pass over a copy.
+  const plainly = (grid, w, h, limit = 500) => {
+    let rejected = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      const src = grid.slice();
+      let found = 0;
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          const ring = [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1].map((k) => src[k]).sort((a, b) => a - b);
+          const median = (ring[3] + ring[4]) * 0.5;
+          const deviation = Math.abs(src[i] - median);
+          if (deviation <= 60) continue;
+          if (deviation > limit || deviation > 5 * Math.max(ring[6] - ring[1], 1)) { grid[i] = median; found++; }
+        }
+      }
+      rejected += found;
+      if (found === 0) break;
+    }
+    return rejected;
+  };
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const W = 64;
+  let differ = 0; let counts = 0; let all = 0; let kinds = 0;
+  for (let n = 0; n < 48; n++) {
+    const steep = [0.5, 8, 30, 70, 140, 300][n % 6];
+    const grid = new Float32Array(W * W);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) grid[y * W + x] = 900 + Math.sin(x * 0.4 + n) * steep * 3 + Math.cos(y * 0.3) * steep * 2 + rnd() * steep;
+    if (n % 4 === 1) for (let k = 0; k < 30; k++) grid[Math.floor(rnd() * grid.length)] += (rnd() - 0.5) * 2400;
+    if (n % 4 === 2) for (let y = 20; y < 24; y++) for (let x = 30; x < 33; x++) grid[y * W + x] += 400 + rnd() * 500;
+    if (n % 4 === 3) { const y = Math.floor(rnd() * W); for (let x = 0; x < W; x++) grid[y * W + x] = -300; }
+    const a = grid.slice(); const b = grid.slice();
+    const ra = plainly(a, W, W); const rb = despike(b, W, W);
+    if (ra !== rb) counts++;
+    if (ra > 0) kinds++;
+    all += ra;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) differ++;
+  }
+  ok(`the same cells go and the same heights take their place  (${differ} differ, ${counts} counts, ${all} gone from ${kinds} of 48 tiles)`,
+    differ === 0 && counts === 0 && kinds > 20 && kinds < 48);
+  const fine = new Float32Array(W * W).fill(12);
+  const slice = Float32Array.prototype.slice;
+  let copies = 0;
+  Float32Array.prototype.slice = function copied(...args) { copies++; return slice.apply(this, args); };
+  fillImpossible(fine, W, W);
+  despike(fine, W, W);
+  Float32Array.prototype.slice = slice;
+  ok('a tile with nothing wrong with it is not copied', copies === 0, `${copies}`);
+}
+
+console.log('\nwhat you point with is asked of the browser once');
+{
+  const { byTouch, cacheRoom } = await import('../src/core/deviceTier.js');
+  const real = globalThis.matchMedia;
+  let asked = 0;
+  const finger = { matches: false };
+  globalThis.matchMedia = () => { asked++; return finger; };
+  const before = byTouch();
+  for (let i = 0; i < 50; i++) cacheRoom();
+  ok('and not sixty times a second', asked === 1 && before === false, `${asked}`);
+  finger.matches = true;
+  ok('and when that changes, so does the answer', byTouch() === true && cacheRoom() === 1 && asked === 1);
+  delete globalThis.matchMedia;
+  ok('a browser that cannot say is not a phone', byTouch() === false);
+  if (real) globalThis.matchMedia = real;
+}
+
 console.log('\nwhat is hidden is not painted first and thrown away afterwards');
 {
   const THREE = await import('../vendor/three/three.module.js');
