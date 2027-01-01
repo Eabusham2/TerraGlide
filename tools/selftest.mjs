@@ -11762,6 +11762,36 @@ console.log('\na worker that cannot start says nothing, so something has to ask'
   }
 }
 
+console.log('\nwhat is built has the code in it and not what was written about it');
+{
+  const { strip } = await import('./strip.mjs');
+  const { Script, createContext } = await import('node:vm');
+  const same = (name, from, to) => ok(name, strip(from) === to, JSON.stringify(strip(from)));
+  same('a comment goes, and the line it was on ends where it did', 'a(); // one\n  /* two */ b();\n', 'a();\nb();\n');
+  same('two slashes in a string are not one', "x = 'http://a'; // b", "x = 'http://a'; ");
+  same('nor in a regular expression', 'x = a.replace(/[/*]\\/\\//g, 1) // b', 'x = a.replace(/[/*]\\/\\//g, 1) ');
+  same('and dividing is not a regular expression', 'x = (a + b) / 2 // c / d\ny = e[0] / f / 3', 'x = (a + b) / 2\ny = e[0] / f / 3');
+  same('after a condition it is', 'if (a) /b\\/\\//.test(c); // d', 'if (a) /b\\/\\//.test(c); ');
+  same('a template is left as it is', 'x = `a // ${b /* c */ + `/* ${d} */`} // e`;', 'x = `a // ${b + `/* ${d} */`} // e`;');
+  same('but for a shader', 'x = /* glsl */ `\n  a; // b\n  /* c\n  d */\n  #define E ${f} // g ${h}\n  i;\n`;', 'x = `\na;\n#define E ${f} // g ${h}\ni;\n`;');
+  same('two lines stay two, and two words two', 'return/* a\n*/b; let/**/c;', 'return\nb; let c;');
+  same('a licence stays with what it is for', '/* @license X */ a; // b', '/* @license X */ a; ');
+
+  // What the page starts the tile worker from: see WORKER in tools/bundle.mjs.
+  const script = readFileSync(new URL('../terraglide.bundle.js', import.meta.url), 'utf8');
+  ok('the bundle is without its comments', [...script.matchAll(/^\/\*[^]*?\*\//gm)].every(([c]) => /licen[cs]e|built from/i.test(c)) && script.length < 4e6, `${script.length}`);
+  const page = createContext({ URL, document: undefined });
+  new Script(`${script.slice(0, script.indexOf('window.__TERRAGLIDE_REQUIRE__'))}`.replaceAll('window.', 'globalThis.')).runInContext(page);
+  const text = new Script('__TERRAGLIDE_WORKER__()').runInContext(page);
+  const said = [];
+  const thread = { URL, URLSearchParams, performance, postMessage: (what) => said.push(what) };
+  thread.self = thread;
+  new Script(text).runInContext(createContext(thread));
+  const { WORKER_ALIVE } = await import('../src/tiles/tileJobs.js');
+  ok('and has a whole tile worker in it, which runs by itself', said.length === 1 && said[0] === WORKER_ALIVE && typeof thread.onmessage === 'function');
+  ok('with nothing in it that it does not need', text.length < 400000 && !/three\.module/.test(text), `${text.length}`);
+}
+
 console.log('\nthe mesh is no finer than the elevation under it');
 {
   // Every tile got the same grid whatever its size. A zoom-22 tile is about

@@ -144,6 +144,8 @@ const GROUND_STILL_M = 5;
 const START_PATIENCE_MS = 9000;
 /** How many times as much of the ground is built in a frame while the loading screen is still up. */
 const HIDDEN_BUDGET = 3;
+/** How long what you carry waits for the ground, seconds: see fetchCarried(). */
+const CARRIED_BY_S = 20;
 /** Random teleports drop you here, high enough to open the wings. */
 const SPAWN_HEIGHT_M = 420;
 /** Seconds of oxygen left at which the suit says so: a toast and a tone. */
@@ -301,8 +303,8 @@ export class Game {
     this.rocketTrail = new RocketTrail(this.scene);
     this.avatar.loadTextures();
     this.avatar.loadModel();
-    this.avatar.loadRocketModel();
-    if (ONLINE) this.avatar.loadSwordModel();
+    /** Whether what you carry has been asked for. */
+    this.carried = false;
     // The held view model rides the camera, so it is hung off it rather than
     // off the scene root.
     this.avatar.attachTo(this.camera);
@@ -1418,6 +1420,23 @@ export class Game {
     }
   }
 
+  /**
+   * The scanned firework, and online the sword, once the ground in view is all there.
+   *
+   * Seven megabytes between them, as much as everything you see from where you start, and
+   * they came down the same line at the same time: on a slow one the ground stood
+   * blurred for it. What is in your hand until then is the firework that is built here.
+   */
+  fetchCarried() {
+    if (this.carried) return;
+    const { exact, stretched, bare } = this.streamer.stats;
+    this.groundSince ??= performance.now();
+    if ((!exact || stretched || bare) && performance.now() - this.groundSince < CARRIED_BY_S * 1000) return;
+    this.carried = true;
+    this.avatar.loadRocketModel();
+    if (ONLINE) this.avatar.loadSwordModel();
+  }
+
   loop(now) {
     if (!this.running) return;
 
@@ -1477,6 +1496,7 @@ export class Game {
     this.streamer.hidden = !open;
     this.update(this.paused ? 0 : elapsed * cheats.gameSpeed);
     if (this.vr.presenting) this.vrFrame(elapsed);
+    this.fetchCarried();
     // Until all of it can be drawn nothing is, and the loading screen stays where it is.
     if (!open && !this.ahead.behind(!this.avatar.loadingModel)) return;
     this.drawAhead();

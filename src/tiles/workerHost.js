@@ -4,10 +4,9 @@ import { WORKER_ALIVE, cancelJob, runJob } from './tileJobs.js';
  * Gets you a tile worker, whatever the browser will allow.
  *
  * Normally that is a real Web Worker. But a page opened straight off the file
- * system cannot start one — and the single-file build is meant to be
- * double-clicked — so this falls back to an object with the same
- * postMessage/addEventListener surface that runs the jobs in the page,
- * yielding between them so the frame still gets drawn.
+ * system cannot start one from a file, and some will not start one at all. So this
+ * falls back to an object with the same postMessage/addEventListener surface that
+ * runs the jobs in the page, yielding between them so the frame still gets drawn.
  */
 
 /**
@@ -59,12 +58,14 @@ const INLINE_JOBS = 6;
 const WORKER_SILENT_S = 8;
 
 export function createTileWorker() {
-  if (!globalThis.__TERRAGLIDE_INLINE_WORKER__ && typeof Worker === 'function') {
+  // Built into one script, the page has what the worker runs and does not send for it: see tools/bundle.mjs.
+  const text = globalThis.__TERRAGLIDE_WORKER__;
+  if ((text || !globalThis.__TERRAGLIDE_INLINE_WORKER__) && typeof Worker === 'function') {
     try {
       const url = new URL('./tileWorker.js', import.meta.url);
-      if (url.protocol !== 'file:') {
+      if (text || url.protocol !== 'file:') {
         return new GuardedWorker(() => {
-          const worker = new Worker(workerUrl(url), { type: 'module' });
+          const worker = text ? new Worker(ownUrl(text())) : new Worker(workerUrl(url), { type: 'module' });
           worker.inline = false;
           return worker;
         });
@@ -74,6 +75,11 @@ export function createTileWorker() {
     }
   }
   return new InlineWorker();
+}
+
+/** An address for a script that the page has written itself. */
+function ownUrl(script) {
+  return URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
 }
 
 /**
@@ -184,7 +190,7 @@ export class GuardedWorker {
 function workerUrl(url) {
   if (url.origin === globalThis.location?.origin) return url;
   const shim = `import ${JSON.stringify(url.href)};`;
-  return URL.createObjectURL(new Blob([shim], { type: 'text/javascript' }));
+  return ownUrl(shim);
 }
 
 /** Same protocol as the worker, run in the page. */
