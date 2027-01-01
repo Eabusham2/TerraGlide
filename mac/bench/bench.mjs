@@ -2,7 +2,7 @@
 //   node bench.mjs --root <built checkout> --out <folder> --machine potato --scene all
 //     [--cache <folder>] [--profile glide|arrive] [--short]   (--short: 12 s a scene, for trying the tool)
 //   PW=<node_modules/ with playwright>   CHANNEL=chrome       (as the picture tools)
-import http from 'node:http';
+import http from 'node:http'; import netlib from 'node:net';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -38,7 +38,7 @@ const flag = (n, f) => { const i = args.indexOf(`--${n}`); return i >= 0 && args
 const ROOT = resolve(flag('root', '.')); const OUT = resolve(flag('out', 'bench-out'));
 const CACHE = resolve(flag('cache', join(OUT, 'cache')));
 const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE] && { ...MACHINES[MACHINE] };
-const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi'];
+const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi', 'probe'];
 const SCENES = flag('scene', 'all') === 'all' ? ALL : flag('scene', 'all').split(',');
 const PROFILE = flag('profile', '');
 // --trace: what the page thread does, task by task (trace.mjs beside this reads it). --unbuilt: modules, so that files have names.
@@ -52,10 +52,13 @@ mkdirSync(OUT, { recursive: true }); mkdirSync(CACHE, { recursive: true });
 /* ---- The game's own files ---- */
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const files = new Map();
-const web = http.createServer((req, res) => {
+// --real: nothing stored and nothing answered here. The browser goes to the real servers by itself, and where the
+// machine has a slow line, through a tunnel that lets bytes past at that pace (so Chrome keeps its own connections).
+const REAL = args.includes('--real');
+const web = http.createServer(async (req, res) => {
   const p = join(ROOT, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''));
   if (UNBUILT && p.endsWith('terraglide.bundle.js')) { res.writeHead(404); res.end(); return; }
-  try { const b = readFileSync(p.endsWith('/') ? join(p, 'index.html') : p); res.writeHead(200, { 'content-type': TYPES[extname(p.endsWith('/') ? 'index.html' : p)] ?? 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
+  try { const b = readFileSync(p.endsWith('/') ? join(p, 'index.html') : p); if (REAL && M.mbit) await travel(/\.(js|css|html|json|svg)$|\/$/.test(p) ? gzipSync(b).length : b.length); res.writeHead(200, { 'content-type': TYPES[extname(p.endsWith('/') ? 'index.html' : p)] ?? 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
 });
 // One fixed port, so that what the page asks of others never differs between runs.
 await new Promise((d, no) => { web.once('error', no); web.listen(Number(flag('port', 8871)), '127.0.0.1', d); });
@@ -69,6 +72,20 @@ async function travel(bytes) {
   const now = performance.now(); const starts = Math.max(now + M.rtt, lineFree);
   lineFree = starts + (bytes * 8) / (M.mbit * 1000);
   await sleep(Math.max(0, lineFree - now));
+}
+let tunnel = null;
+if (REAL && M.mbit) {
+  tunnel = http.createServer((q, r) => { r.writeHead(501); r.end(); });
+  tunnel.on('connect', (q, near, head) => {
+    const i = q.url.lastIndexOf(':'); const far = netlib.connect(Number(q.url.slice(i + 1)), q.url.slice(0, i));
+    const end = () => { near.destroy(); far.destroy(); }; near.on('error', end); far.on('error', end); near.on('close', end);
+    far.on('connect', () => { near.write('HTTP/1.1 200 OK\r\n\r\n'); if (head.length) far.write(head); near.on('data', (d) => far.write(d)); });
+    // What comes back queues for the one line, in order, after the wait.
+    let chain = Promise.resolve(); let held = 0;
+    far.on('data', (d) => { net.bytes += d.length; held += d.length; if (held > 262144) far.pause(); const sent = travel(d.length); chain = chain.then(() => sent).then(() => { held -= d.length; if (held < 131072) far.resume(); if (!near.destroyed) near.write(d); }); });
+    far.on('end', () => { chain = chain.then(() => near.end()); });
+  });
+  await new Promise((d) => tunnel.listen(0, '127.0.0.1', d));
 }
 const net = { hits: 0, misses: 0, failed: 0, bytes: 0, hosts: {} };
 const going = new Map();
@@ -94,14 +111,19 @@ async function answer(req) {
 /* ---- The browser ---- */
 const { chromium } = createRequire(process.env.PW ?? '/opt/node22/lib/node_modules/')('playwright');
 const load0 = os.loadavg()[0];
-const browser = await chromium.launch({ headless: !args.includes('--headed'), ...(process.env.CHANNEL ? { channel: process.env.CHANNEL } : {}), args: ['--ignore-gpu-blocklist', '--enable-precise-memory-info', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
-const stop = async (code) => { await browser.close().catch(() => {}); process.exit(code); };
+// --keep <folder>: a browser that keeps its shader and file cache there, for a second start.
+const KEEP = flag('keep', ''); const HOW = { headless: !args.includes('--headed'), ...(process.env.CHANNEL ? { channel: process.env.CHANNEL } : {}), args: ['--ignore-gpu-blocklist', '--enable-precise-memory-info', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] };
+if (tunnel) HOW.proxy = { server: `http://127.0.0.1:${tunnel.address().port}`, bypass: '127.0.0.1' };
+const PAGE = { viewport: { width: M.w, height: M.h }, deviceScaleFactor: M.dpr, serviceWorkers: 'block' };
+const kept = KEEP ? await chromium.launchPersistentContext(resolve(KEEP), { ...HOW, ...PAGE }) : null;
+const browser = kept ? kept.browser() : await chromium.launch(HOW);
+const stop = async (code) => { await (kept ?? browser).close().catch(() => {}); process.exit(code); };
 process.on('SIGINT', () => stop(1)); process.on('SIGTERM', () => stop(1));
-const context = await browser.newContext({ viewport: { width: M.w, height: M.h }, deviceScaleFactor: M.dpr, serviceWorkers: 'block' });
+const context = kept ?? await browser.newContext(PAGE);
 const page = await context.newPage(); const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 300)));
 const said = []; page.on('console', (m) => { if (/^(error|warning)$/.test(m.type())) said.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
-await context.route('**/*', async (route) => {
+if (!REAL) await context.route('**/*', async (route) => {
   const req = route.request(); const url = req.url();
   try {
     if (/^(data|blob):/.test(url)) return await route.continue();
@@ -124,6 +146,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
   // A player who has never been here. Two things are said for them, so that every run is
   // the same: where they stand, and that the help card has been read. No setting is touched.
   try {
+    if (M.keep && !sessionStorage.getItem('bench')) { localStorage.clear(); sessionStorage.setItem('bench', '1'); }
     if (!localStorage.getItem('terraglide.last-position')) {
       localStorage.setItem('terraglide.last-position', JSON.stringify({ ...SNOW, flying: false }));
       localStorage.setItem('terraglide.seen-intro', 'true');
@@ -155,6 +178,10 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
         gl.deleteQuery(q);
       }
     };
+    // What Auto sees: every window it judges, and how the frames in it were.
+    const A = B.auto = []; let win = []; const aq = g.autoQuality; const was = aq.update.bind(aq); let lastBusy = 0;
+    aq.update = (dt) => { const cool = aq.cooldown > 0; const held = aq.window; const r = was(dt); if (cool) { win = []; return r; } win.push([dt * 1000, Boolean(g.terrain.pass?.making), g.streamer.active + g.elevation.active, B.frames.at(-1)?.[1] ?? 0, B.gpu]);
+      if (aq.window < held || r) { const n = win.length; const sum = win.reduce((a, b) => a + b[0], 0); const m = (i) => { const o = win.map((x) => x[i]).sort((a, b) => a - b); return +(o[n >> 1] ?? 0).toFixed(1); }; A.push({ t: Math.round(performance.now()), scene: B.scene, tier: g.settings.get('autoTier'), best: g.settings.get('bestGraphics'), fps: +((n * 1000) / sum).toFixed(1), perfFps: +g.perf.fps.toFixed(1), frames: n, over17: win.filter((x) => x[0] > 17.5).length, over34: win.filter((x) => x[0] > 34).length, longest: Math.round(Math.max(...win.map((x) => x[0]))), cpu: m(3), gpu: m(4), making: win.filter((x) => x[1]).length, arriving: win.filter((x) => x[2] > 0).length, change: r ? `${r.from} > ${r.to}${r.best === undefined ? '' : ` best ${r.best}`}` : '' }); win = []; } return r; };
     const frame = (now) => {
       if (B.hook) B.hook(g, now);
       const f = [now, 0, -1, g.terrain.stats.built]; let q = null;
@@ -221,10 +248,13 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
   };
   let game;
   Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; drive(g); } }; } });
-}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), trace: TRACE, reads: READS }, DATE, SNOW, HZ });
+}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), trace: TRACE, keep: Boolean(KEEP), reads: READS }, DATE, SNOW, HZ });
 
+const FIX = flag('fix', ''); // high+best or high: held there, not Auto
 const cdp = await context.newCDPSession(page);
 if (M.cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: M.cpu });
+const LOAD = Number(flag('load', 0)); const spoke = {};
+if (LOAD) { await cdp.send('Network.enable'); cdp.on('Network.responseReceived', ({ response: r }) => { const h = new URL(r.url).host; if (!r.url.startsWith(BASE) && h) { const k = `${h} ${r.protocol}`; spoke[k] = (spoke[k] ?? 0) + 1; } }); }
 if (!TRACE) await cdp.send('Profiler.enable'); if (!TRACE) await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
 
 /* ---- What the player does in each scene ---- */
@@ -235,6 +265,9 @@ const HOOKS = {
   // Low and fast: held near 150 m over the ground by the nose, a firework every 3 s.
   glide: '(g, now) => { const B = window.__bench; const p = g.player; const D = Math.PI / 180; const t = (now - B.t0) / 1000; p.yaw = (60 + 35 * Math.sin(t / 6)) * D; p.pitch = Math.max(-0.35, Math.min(0.6, (150 - p.altitudeAboveGround) / 250)); if (t > 2 && now - (B.shot ?? -1e9) > 3000) { B.shot = now; g.fireRocket(); } }',
   amalfi: '() => {}',
+  // What a sprint costs the chip: 7 s each of these, level held by --fix.
+  probe: `(g, now) => { const B = window.__bench; const k = Math.floor((now - B.t0) / 7000); const S = g.settings; const p = g.player; if (k !== B.step) { B.step = k; g.input.keys.clear(); if (k === 3) S.set('realSnow', false); if (k === 4) S.set('realSnow', true); if (k === 5) S.set('graphics', 'medium'); if (k === 6) S.set('graphics', 'low'); }
+    if (k >= 1) { p.yaw = 185 * Math.PI / 180; p.pitch = -0.05; } if (k >= 2 && k !== 4) { g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft'); } }`,
 };
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : NaN; };
 const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
@@ -247,7 +280,23 @@ let profileOn = false;
 const profStart = async () => { await cdp.send('Profiler.start'); profileOn = true; };
 if (PROFILE === 'arrive') await profStart();
 await page.waitForFunction(() => window.terraglide && window.__bench.frames.length > 0, null, { timeout: 180000 });
+if (FIX) await page.evaluate((f) => { const S = window.terraglide.settings; const [tier, best] = f.split('+'); S.set('graphics', tier); S.set('bestGraphics', best === 'best'); }, FIX);
 report.bootMs = Math.round(performance.now() - nav);
+// --load N: only how the view fills in, every 100 ms, until all of it is there and has been for 4 s, or N seconds.
+if (LOAD) {
+  await page.evaluate(() => { const B = window.__bench; const g = window.terraglide; const R = B.rows = []; setInterval(() => {
+    if (!B.first) return; let n = 0; let bare = 0; let behind = 0; let octaves = 0;
+    for (const q of g.terrain.drawn) { if (!q.mesh.visible) continue; n++; const u = q.material.uniforms; if (!u.uHasTexture.value) { bare++; continue; } if (u.uUvScale.value < 0.999) { behind++; octaves -= Math.log2(u.uUvScale.value); } }
+    R.push([Math.round(performance.now() - B.first), n, bare, behind, +octaves.toFixed(1), g.elevation.queue.length + g.elevation.active, g.streamer.queue.length + g.streamer.active, g.settings.get('autoTier')[0] + (g.settings.get('bestGraphics') ? '+' : '')]); }, 100); });
+  const began = performance.now(); let done = false;
+  while (!done && performance.now() - began < LOAD * 1000) { await sleep(500); done = await page.evaluate(() => { const R = window.__bench.rows; const k = R.slice(-40); return k.length === 40 && k.every((r) => r[1] > 0 && !r[2] && !r[3] && !r[5]); }); }
+  const got = await page.evaluate(() => ({ rows: window.__bench.rows, first: window.__bench.first })); const { rows } = got;
+  // From when it holds to the end of what was watched.
+  const from = (ok) => { let t = null; for (let i = rows.length - 1; i >= 0 && ok(rows[i]); i--) t = rows[i][0]; return t; };
+  const once = (ok) => rows.find(ok)?.[0] ?? null;
+  const out = { machine: MACHINE, root: report.root, firstMs: Math.round(got.first), nothingBare: from((r) => r[1] && !r[2]), most: from((r) => r[1] && (r[2] + r[3]) / r[1] < 0.1), allSharp: from((r) => r[1] && !r[2] && !r[3]), allSharpOnce: once((r) => r[1] && !r[2] && !r[3]), heightsEmpty: from((r) => !r[5]), heightsEmptyOnce: once((r) => r[0] > 500 && !r[5]), end: rows.at(-1), MB: +(net.bytes / 1e6).toFixed(1), spoke, errors, load: [load0, os.loadavg()[0]] };
+  console.log(JSON.stringify(out)); writeFileSync(join(OUT, `load-${MACHINE}-${Date.now()}.json`), JSON.stringify({ ...out, rows })); await stop(0);
+}
 
 for (const scene of ALL) {
   if (scene !== 'arrive' && !SCENES.includes(scene)) continue;
@@ -265,7 +314,7 @@ for (const scene of ALL) {
     performance.mark('bench-sync');
     const B = window.__bench; const g = window.terraglide; B.hook = null; g.input.keys.clear();
     const keep = (l) => l.filter((x) => x[0] >= from);
-    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), helper: [g.worker, g.streamer?.worker, g.tileWorker].filter(Boolean).map((w) => ({ onPage: w.inline, proven: w.proven, when: w.__fellBack }))[0] ?? null, first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
+    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), autoLog: B.auto, over: 0, helper: [g.worker, g.streamer?.worker, g.tileWorker].filter(Boolean).map((w) => ({ onPage: w.inline, proven: w.proven, when: w.__fellBack }))[0] ?? null, first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
   }, mark);
   if (profileOn && PROFILE === scene) {
     const { profile } = await cdp.send('Profiler.stop'); profileOn = false; await cdp.detach().catch(() => {});
@@ -284,6 +333,7 @@ for (const scene of ALL) {
   if (scene === 'arrive' || scene === 'amalfi') for (let i = upto.length - 1; i >= 0; i--) { if (upto[i][1] === end[1] && upto[i][2] === end[2] && upto[i][3] === end[3]) under = upto[i][0]; else break; }
   const gpu = d.frames.map((f) => f[2]).filter((x) => x >= 0);
   const auto = []; for (const s of d.secs) { const l = `${s.tier}${s.best ? '+best' : ''} x${s.scale}`; if (!auto.length || auto[auto.length - 1][1] !== l) auto.push([Math.round((s.t - mark.from) / 1000), l]); }
+  report.autoLog = d.autoLog;
   const out = report.scenes[scene] = {
     fps: r1((gaps.length * 1000) / total), low1: r1(1000 / (slowest.reduce((a, b) => a + b, 0) / slowest.length)),
     medianMs: r1(med), p95Ms: r1(pct(gaps, 0.95)), worstMs: r1(Math.max(...gaps)), frames: gaps.length,
@@ -293,7 +343,7 @@ for (const scene of ALL) {
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
     firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
     auto, seconds: d.secs,
-    helper: d.helper, from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
+    over17Share: +(100 * gaps.filter((x) => x > 17.5).length / gaps.length).toFixed(1), over34Share: +(100 * gaps.filter((x) => x > 34).length / gaps.length).toFixed(1), helper: d.helper, from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
   };
   const { seconds, frameList, from, ...line } = out; console.log(MACHINE, scene, JSON.stringify(line));
 }

@@ -1,0 +1,198 @@
+## potato: first frame 7.7 s after the page opened, first ground drawn 14.9 s; samples 138652
+console: error: Failed to load resource: the server responded with a status of 404 (Not Found)
+         error: Failed to load resource: the server responded with a status of 406 (Not Acceptable)
+         error: Failed to load resource: the server responded with a status of 403 (Forbidden) | page errors: none
+
+ten longest tasks, page open to 27.7 s
+  1457 ms at 7.00 s: 82 formatAltitude src/core/units.js:111 | 50 (garbage collector) | 47 update src/game.js:1550 | 47 Game src/game.js:163 | 33 drawMap src/ui/mapRenderer.js:110 | 25 getExtension vendor/three/three.module.js:4165 | 20 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+   269 ms at 11.74 s: 77 applyBoneTransform vendor/three/three.core.js:24095 | 23 multiplyMatrices vendor/three/three.core.js:10407 | 16 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 13 applyMatrix4 vendor/three/three.core.js:8471 | 12 (garbage collector) | 10 getVertexPosition vendor/three/three.core.js:23989 | 9 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+   208 ms at 11.53 s: 21 wearBakedBody src/player/bakedBody.js:70 | 21 rigTheScan src/player/avatar.js:2399 | 20 makeScanFace src/player/avatar.js:2149 | 17 bodyPrint src/player/bakedBody.js:49 | 12 (program) | 9 applyMatrix4 vendor/three/three.core.js:17028 | 9 (anon) src/player/avatar.js:2373
+   193 ms at 14.72 s: 24 shape src/world/squareMesh.js:211 | 12 sampleFrom src/tiles/elevation.js:275 | 11 build src/world/terrain.js:1592 | 11 (garbage collector) | 9 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 9 visit src/world/terrain.js:861 | 8 entryAt src/tiles/elevation.js:348
+   175 ms at 14.51 s: 13 build src/world/terrain.js:1592 | 11 lay src/world/terrain.js:710 | 11 shape src/world/squareMesh.js:211 | 10 fillSquare src/tiles/elevation.js:863 | 9 sampleFrom src/tiles/elevation.js:275 | 8 draw src/world/terrain.js:1191 | 6 past src/world/terrain.js:1680
+   135 ms at 9.08 s: 120 toWeave src/player/avatar.js:1200 | 5 (program) | 4 (anon) src/player/avatar.js:4384 | 3 traverse vendor/three/three.core.js:12805 | 2 clone vendor/three/three.core.js:7680 | 1 get image vendor/three/three.core.js:7632 | 0 (anon) vendor/three/three.core.js:45576
+   132 ms at 15.69 s: 21 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 7 (program) | 6 WebGLRenderer.render vendor/three/three.module.js:17603 | 6 shaderSource src/world/depthBound.js:64 | 5 get src/core/settings.js:664 | 4 has src/world/bestGraphics.js:32 | 4 (garbage collector)
+   124 ms at 0.31 s: 122 (program)
+   115 ms at 0.08 s: 31 (anon) | 8 (program) | 0 (garbage collector)
+   106 ms at 21.59 s: 78 postMessage src/tiles/workerHost.js:142 | 8 (program) | 4 throwShadows src/world/groundPass.js:363 | 3 now < fresh src/geo/observed.js:87 | 3 visit src/world/terrain.js:861 | 3 draw src/world/groundPass.js:514 | 2 dot vendor/three/three.core.js:5525
+
+EVERY task over 50 ms: 175, together 14180 ms
+   115 ms at 0.08 s arrive: 31 (anon) | 8 (program) | 0 (garbage collector)
+    83 ms at 0.22 s arrive: 62 (program) | 6 (anon) | 5 InjectedScript | 4 get Temporal
+   124 ms at 0.31 s arrive: 122 (program)
+  1457 ms at 7.00 s arrive: 82 formatAltitude src/core/units.js:111 | 50 (garbage collector) | 47 update src/game.js:1550 | 47 Game src/game.js:163
+   104 ms at 8.46 s arrive: 104 (program)
+    72 ms at 8.60 s arrive: 10 set needsUpdate vendor/three/three.core.js:16883 | 9 movedProbes src/world/terrain.js:2061 | 5 needs src/world/groundPass.js:336 | 5 readGpu
+    79 ms at 8.72 s arrive: 7 entryAt src/tiles/elevation.js:348 | 6 outfit src/world/squareMesh.js:94 | 5 updateMatrixWorld vendor/three/three.core.js:12900 | 5 update src/game.js:1550
+    58 ms at 8.84 s arrive: 11 (garbage collector) | 5 shape src/world/squareMesh.js:211 | 4 request src/tiles/streamer.js:573 | 3 update src/game.js:1550
+    55 ms at 8.94 s arrive: 4 laySnow src/game.js:1066 | 4 resolve src/tiles/streamer.js:730 | 3 update vendor/three/three.module.js:4481 | 3 coverOf src/tiles/elevation.js:762
+   135 ms at 9.08 s arrive: 120 toWeave src/player/avatar.js:1200 | 5 (program) | 4 (anon) src/player/avatar.js:4384 | 3 traverse vendor/three/three.core.js:12805
+    73 ms at 11.35 s arrive: 6 parse vendor/three/loaders/GLTFLoader.js:429 | 6 (program) | 5 (anon) vendor/three/loaders/GLTFLoader.js:3054 | 5 (anon) vendor/three/loaders/GLTFLoader.js:4296
+   208 ms at 11.53 s arrive: 21 wearBakedBody src/player/bakedBody.js:70 | 21 rigTheScan src/player/avatar.js:2399 | 20 makeScanFace src/player/avatar.js:2149 | 17 bodyPrint src/player/bakedBody.js:49
+   269 ms at 11.74 s arrive: 77 applyBoneTransform vendor/three/three.core.js:24095 | 23 multiplyMatrices vendor/three/three.core.js:10407 | 16 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 13 applyMatrix4 vendor/three/three.core.js:8471
+   175 ms at 14.51 s arrive: 13 build src/world/terrain.js:1592 | 11 lay src/world/terrain.js:710 | 11 shape src/world/squareMesh.js:211 | 10 fillSquare src/tiles/elevation.js:863
+   193 ms at 14.72 s arrive: 24 shape src/world/squareMesh.js:211 | 12 sampleFrom src/tiles/elevation.js:275 | 11 build src/world/terrain.js:1592 | 11 (garbage collector)
+    84 ms at 14.94 s arrive: 10 sampleFrom src/tiles/elevation.js:275 | 9 visit src/world/terrain.js:861 | 6 entryAt src/tiles/elevation.js:348 | 6 update src/game.js:1550
+    51 ms at 15.03 s arrive: 11 entryAt src/tiles/elevation.js:348 | 5 visit src/world/terrain.js:861 | 4 sampleFrom src/tiles/elevation.js:275 | 4 GroundPass.mesh.onAfterRender src/world/groundPass.js:200
+   132 ms at 15.69 s arrive: 21 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 7 (program) | 6 WebGLRenderer.render vendor/three/three.module.js:17603 | 6 shaderSource src/world/depthBound.js:64
+    70 ms at 15.98 s arrive: 27 update src/player/avatar.js:4457 | 6 visit src/world/terrain.js:861 | 4 nearestFirst src/world/groundPass.js:137 | 3 setValueV2f vendor/three/three.module.js:5207
+    67 ms at 16.08 s arrive: 10 setProgram vendor/three/three.module.js:18328 | 8 (program) | 6 formatSpeed src/core/units.js:128 | 5 lookUnder src/world/terrain.js:2129
+    57 ms at 16.18 s arrive: 4 divide src/world/printedGround.js:139 | 3 lineBetween src/world/depthBound.js:185 | 3 build src/world/terrain.js:1592 | 3 settleHeights src/world/terrain.js:1832
+    63 ms at 16.36 s arrive: 5 shaderSource src/world/depthBound.js:64 | 3 nodeAt src/world/terrain.js:1859 | 3 underBarren src/tiles/streamer.js:636 | 3 getProgram vendor/three/three.module.js:18149
+    57 ms at 16.45 s arrive: 4 G.<computed> < useProgram vendor/three/three.module.js:10208 | 4 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 3 hang src/world/squareMesh.js:277 | 3 (program)
+    81 ms at 16.54 s arrive: 7 share src/world/printedGround.js:165 | 6 update src/world/terrain.js:462 | 5 wire src/world/groundPass.js:490 | 4 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+    67 ms at 16.64 s arrive: 6 visit src/world/terrain.js:861 | 6 G.<computed> < draw src/world/groundPass.js:514 | 5 entryAt src/tiles/elevation.js:348 | 4 (garbage collector)
+    54 ms at 16.73 s arrive: 7 fillSquare src/tiles/elevation.js:863 | 4 setValueM4 vendor/three/three.module.js:5359 | 3 (program) | 3 needs src/world/groundPass.js:336
+    53 ms at 16.79 s arrive: 4 visit src/world/terrain.js:861 | 3 disposeNode src/world/terrain.js:2225 | 3 setValueV1f vendor/three/three.module.js:5193 | 3 WebGLRenderer.render vendor/three/three.module.js:17603
+    52 ms at 17.01 s arrive: 4 evict src/world/terrain.js:2187 | 3 movedProbes src/world/terrain.js:2061 | 3 draw src/world/groundPass.js:514 | 3 (program)
+    97 ms at 17.08 s arrive: 36 (garbage collector) | 11 (program) | 6 build src/world/terrain.js:1592 | 6 show src/world/terrain.js:1465
+    53 ms at 17.20 s arrive: 9 shape src/world/squareMesh.js:211 | 5 (program) | 4 draw src/world/terrain.js:1191 | 3 Object3D vendor/three/three.core.js:11804
+    53 ms at 17.28 s arrive: 6 build src/world/terrain.js:1592 | 6 draw src/world/terrain.js:1191 | 3 seen src/world/groundPass.js:144 | 3 update src/game.js:1550
+    51 ms at 17.36 s arrive: 6 setProgram vendor/three/three.module.js:18328 | 4 fillSquare src/tiles/elevation.js:863 | 4 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 3 readyAt src/tiles/elevation.js:326
+    61 ms at 17.79 s arrive: 10 (garbage collector) | 4 build src/world/terrain.js:1592 | 4 visit src/world/terrain.js:861 | 3 draw src/world/groundPass.js:514
+    60 ms at 18.56 s arrive: 9 visit src/world/terrain.js:861 | 4 shaderSource src/world/depthBound.js:64 | 3 setValueV2f vendor/three/three.module.js:5207 | 3 WebGLProgram vendor/three/three.module.js:6646
+    70 ms at 20.56 s arrive: 23 (garbage collector) | 5 resolve src/tiles/streamer.js:730 | 3 (program) | 3 G.<computed> < draw src/world/groundPass.js:514
+    56 ms at 20.65 s arrive: 5 (program) | 5 drawMap src/ui/mapRenderer.js:110 | 4 draw src/world/groundPass.js:514 | 3 texStorage2D vendor/three/three.module.js:10702
+   106 ms at 21.59 s arrive: 78 postMessage src/tiles/workerHost.js:142 | 8 (program) | 4 throwShadows src/world/groundPass.js:363 | 3 now < fresh src/geo/observed.js:87
+    58 ms at 27.20 s arrive: 6 apply src/geo/ephemeris.js:160 | 5 visit src/world/terrain.js:861 | 4 setValueM4 vendor/three/three.module.js:5359 | 4 compose vendor/three/three.core.js:10874
+   113 ms at 46.69 s arrive: 47 (program) | 28 innerSerialize | 13 serialize | 12 isTypedArray
+   388 ms at 46.87 s sprint: 160 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 50 postMessage src/tiles/workerHost.js:142 | 10 fillSquare src/tiles/elevation.js:863 | 9 entryAt src/tiles/elevation.js:348
+   100 ms at 47.28 s sprint: 13 visit src/world/terrain.js:861 | 7 shape src/world/squareMesh.js:211 | 7 moveAxes src/player/controller.js:85 | 5 build src/world/terrain.js:1592
+    67 ms at 47.40 s sprint: 8 visit src/world/terrain.js:861 | 6 resolve src/tiles/streamer.js:730 | 5 draw src/world/groundPass.js:514 | 4 draw src/world/terrain.js:1191
+    71 ms at 47.48 s sprint: 8 shape src/world/squareMesh.js:211 | 5 (program) | 3 visit src/world/terrain.js:861 | 3 findBuiltAncestor src/world/terrain.js:1385
+    57 ms at 47.56 s sprint: 9 draw src/world/terrain.js:1191 | 6 visit src/world/terrain.js:861 | 5 fillSquare src/tiles/elevation.js:863 | 4 WebGLRenderer.renderBufferDirect vendor/three/three.module.js:17178
+    58 ms at 47.63 s sprint: 7 (garbage collector) | 6 fillSquare src/tiles/elevation.js:863 | 5 update src/world/terrain.js:462 | 4 readyAt src/tiles/elevation.js:326
+    56 ms at 47.69 s sprint: 5 draw src/world/groundPass.js:514 | 3 viewDistance src/world/terrain.js:794 | 3 Mesh vendor/three/three.core.js:23338 | 3 setProgram vendor/three/three.module.js:18328
+    56 ms at 47.76 s sprint: 7 draw src/world/terrain.js:1191 | 5 shape src/world/squareMesh.js:211 | 5 bilinear src/core/math.js:59 | 4 needs src/world/groundPass.js:336
+    56 ms at 47.83 s sprint: 7 ready src/world/groundPass.js:406 | 5 shape src/world/squareMesh.js:211 | 3 Object3D vendor/three/three.core.js:11804 | 3 entryAt src/tiles/elevation.js:348
+    71 ms at 47.91 s sprint: 7 ready src/world/groundPass.js:406 | 5 GroundPass.mesh.onAfterRender src/world/groundPass.js:200 | 4 draw src/world/groundPass.js:514 | 4 sampleFrom src/tiles/elevation.js:275
+    60 ms at 48.00 s sprint: 6 setValueM4 vendor/three/three.module.js:5359 | 5 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 5 fillSquare src/tiles/elevation.js:863 | 4 shape src/world/squareMesh.js:211
+    54 ms at 49.98 s sprint: 11 evict src/tiles/streamer.js:1106 | 5 G.<computed> < draw src/world/groundPass.js:514 | 4 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 3 frame
+   115 ms at 50.64 s sprint: 85 postMessage src/tiles/workerHost.js:142 | 3 request src/tiles/elevation.js:523 | 3 updateMatrixWorld vendor/three/three.core.js:12900 | 3 ready src/world/groundPass.js:406
+   105 ms at 51.99 s sprint: 72 postMessage src/tiles/workerHost.js:142 | 4 bindVertexArrayObject vendor/three/three.module.js:1651 | 3 bindTexture vendor/three/three.module.js:10560 | 3 keyFingerprint src/tiles/localAuto.js:72
+    52 ms at 52.87 s sprint: 8 applyMatrix4 vendor/three/three.core.js:8471 | 6 (garbage collector) | 4 childrenBarren src/tiles/streamer.js:662 | 3 bindFramebuffer vendor/three/three.module.js:10125
+    51 ms at 57.24 s sprint: 5 drawMap src/ui/mapRenderer.js:110 | 5 bindTexture vendor/three/three.module.js:10560 | 5 GroundPass.mesh.onAfterRender src/world/groundPass.js:200 | 4 nodeAt src/world/terrain.js:1859
+    60 ms at 57.89 s sprint: 14 postMessage src/tiles/workerHost.js:142 | 4 setValueM4 vendor/three/three.module.js:5359 | 3 drawMap src/ui/mapRenderer.js:110 | 3 trodden src/world/printedGround.js:124
+    51 ms at 58.08 s sprint: 6 trodden src/world/printedGround.js:124 | 3 childrenBarren src/tiles/streamer.js:662 | 3 ready src/world/groundPass.js:406 | 3 invalidateStale src/world/terrain.js:1982
+    53 ms at 58.19 s sprint: 9 copy vendor/three/three.core.js:8298 | 4 update src/game.js:1550 | 3 update src/world/weather.js:189 | 3 GroundPass.mesh.onBeforeRender src/world/groundPass.js:199
+    52 ms at 58.25 s sprint: 7 get altitudeAboveGround src/player/player.js:320 | 4 GroundPass.mesh.onAfterRender src/world/groundPass.js:200 | 3 get horizonColor src/world/sky.js:261 | 3 follow src/world/groundPass.js:235
+    51 ms at 58.72 s sprint: 5 childrenBarren src/tiles/streamer.js:662 | 3 loop src/game.js:1394 | 3 frame | 3 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+    52 ms at 59.57 s sprint: 4 (program) | 4 update src/game.js:1550 | 3 visit src/world/terrain.js:861 | 3 paint src/ui/mapRenderer.js:162
+    51 ms at 59.95 s sprint: 6 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 5 visit src/world/terrain.js:861 | 5 GroundPass.mesh.onAfterRender src/world/groundPass.js:200 | 4 setText src/ui/hud.js:272
+    57 ms at 60.05 s sprint: 5 drawMap src/ui/mapRenderer.js:110 | 5 trodden src/world/printedGround.js:124 | 3 give src/world/groundPass.js:461 | 3 flatten vendor/three/three.module.js:5104
+    57 ms at 60.41 s sprint: 6 shaderSource src/world/depthBound.js:64 | 5 setValueM4 vendor/three/three.module.js:5359 | 5 draw src/world/groundPass.js:514 | 3 request src/tiles/streamer.js:573
+    78 ms at 61.97 s sprint: 35 (garbage collector) | 4 setValueV3f vendor/three/three.module.js:5234 | 4 WebGLRenderer.clear vendor/three/three.module.js:16947 | 3 setValueM4 vendor/three/three.module.js:5359
+    56 ms at 62.55 s sprint: 7 draw src/world/groundPass.js:514 | 4 viewDistance src/world/terrain.js:794 | 4 evict src/tiles/streamer.js:1106 | 4 away src/tiles/streamer.js:1215
+    54 ms at 66.02 s sprint: 7 draw src/world/groundPass.js:514 | 5 GroundPass.mesh.onAfterRender src/world/groundPass.js:200 | 4 drawMap src/ui/mapRenderer.js:110 | 3 show src/world/terrain.js:1465
+    53 ms at 66.90 s sprint: 24 (program) | 10 serialize | 8 innerSerialize | 3 keep
+    50 ms at 66.96 s sprint: 6 WebGLRenderer.renderBufferDirect vendor/three/three.module.js:17178 | 4 (program) | 3 visit src/world/terrain.js:861 | 3 trodden src/world/printedGround.js:124
+   158 ms at 67.06 s glide: 23 fillSquare src/tiles/elevation.js:863 | 19 postMessage src/tiles/workerHost.js:142 | 9 (garbage collector) | 8 sampleFrom src/tiles/elevation.js:275
+    56 ms at 67.24 s glide: 8 updateMatrixWorld vendor/three/three.core.js:12900 | 4 pump src/tiles/elevation.js:559 | 4 toScreen src/ui/mapRenderer.js:345 | 3 drawWaypoints src/ui/mapRenderer.js:574
+    51 ms at 68.43 s glide: 4 lookUnder src/world/terrain.js:2129 | 4 ready src/world/groundPass.js:406 | 3 Object3D vendor/three/three.core.js:11804 | 3 readGroundSlope src/player/controller.js:227
+   270 ms at 68.49 s glide: 32 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 31 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 27 makeScanHand src/player/avatar.js:1687 | 26 getX vendor/three/three.core.js:17147
+    81 ms at 68.79 s glide: 4 draw src/world/groundPass.js:514 | 4 shape src/world/squareMesh.js:211 | 4 setValueM4 vendor/three/three.module.js:5359 | 3 rotX src/geo/ephemeris.js:147
+    60 ms at 68.89 s glide: 12 visit src/world/terrain.js:861 | 6 draw src/world/groundPass.js:514 | 4 (program) | 4 multiplyMatrices vendor/three/three.core.js:10407
+    86 ms at 68.98 s glide: 24 (garbage collector) | 11 sampleFrom src/tiles/elevation.js:275 | 5 drawMap src/ui/mapRenderer.js:110 | 5 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+   102 ms at 69.09 s glide: 7 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 6 fillSquare src/tiles/elevation.js:863 | 6 nodeAt src/world/terrain.js:1859 | 4 visit src/world/terrain.js:861
+    76 ms at 69.22 s glide: 5 nodeAt src/world/terrain.js:1859 | 4 intersectsBox vendor/three/three.core.js:25684 | 4 drawMap src/ui/mapRenderer.js:110 | 4 shape src/world/squareMesh.js:211
+    68 ms at 69.33 s glide: 7 visit src/world/terrain.js:861 | 5 draw src/world/groundPass.js:514 | 5 sampleFrom src/tiles/elevation.js:275 | 5 setValueV2f vendor/three/three.module.js:5207
+    72 ms at 69.42 s glide: 7 draw src/world/terrain.js:1191 | 5 G.<computed> < draw src/world/groundPass.js:514 | 4 readyAt src/tiles/elevation.js:326 | 4 setValueM4 vendor/three/three.module.js:5359
+    75 ms at 69.52 s glide: 6 edgeDrop src/world/squareMesh.js:183 | 5 visit src/world/terrain.js:861 | 5 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 4 fillSquare src/tiles/elevation.js:863
+    68 ms at 69.63 s glide: 7 (program) | 5 ready src/world/groundPass.js:406 | 5 sampleLine src/tiles/elevation.js:845 | 4 visit src/world/terrain.js:861
+    70 ms at 69.72 s glide: 4 draw src/world/groundPass.js:514 | 4 visit src/world/terrain.js:861 | 3 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 3 projectObject vendor/three/three.module.js:17825
+    74 ms at 69.80 s glide: 5 shaderSource src/world/depthBound.js:64 | 4 RegExp: ^[ \t]*#include +<([\w\d./]+)> < resolveIncludes vendor/three/three.module.js:6479 | 3 copyArray vendor/three/three.module.js:5153 | 3 bindTexture vendor/three/three.module.js:10560
+    60 ms at 69.90 s glide: 9 draw src/world/groundPass.js:514 | 6 visit src/world/terrain.js:861 | 3 sampleNorm src/tiles/elevation.js:235 | 3 drawMap src/ui/mapRenderer.js:110
+    76 ms at 69.98 s glide: 5 (program) | 4 G.<computed> < draw src/world/groundPass.js:514 | 4 fillSquare src/tiles/elevation.js:863 | 4 visit src/world/terrain.js:861
+    63 ms at 70.07 s glide: 7 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 6 visit src/world/terrain.js:861 | 4 ready src/world/groundPass.js:406 | 4 setValueM4 vendor/three/three.module.js:5359
+    52 ms at 70.16 s glide: 3 draw src/world/groundPass.js:514 | 3 bindTexture vendor/three/three.module.js:10560 | 3 draw src/world/terrain.js:1191 | 3 visit src/world/terrain.js:861
+    69 ms at 70.51 s glide: 5 fillSquare src/tiles/elevation.js:863 | 5 (garbage collector) | 5 needs src/world/groundPass.js:336 | 4 heightAt src/world/terrain.js:355
+    55 ms at 70.60 s glide: 5 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 4 bindTexture vendor/three/three.module.js:10560 | 3 clamp src/core/math.js:6 | 3 G.<computed> < render vendor/three/three.module.js:2268
+helper on the page: [{"onPage":false,"proven":true},{"onPage":false,"proven":true},{"onPage":false,"proven":true}]
+shaders          63 ms: 18 WebGLProgram vendor/three/three.module.js:6646 | 14 useProgram vendor/three/three.module.js:10208 | 11 getProgram vendor/three/three.module.js:18149 | 10 WebGLProgram.getUniforms vendor/three/three.module.js:7193 | 6 onFirstUse vendor/three/three.module.js:7094 | 2 acquireProgram vendor/three/three.module.js:7993
+texture uploads  13 ms: 7 texStorage2D vendor/three/three.module.js:10702 | 6 texSubImage2D vendor/three/three.module.js:10646
+draw calls       0 ms: 
+buffer uploads   0 ms: 
+garbage          283 ms: 283 (garbage collector)
+reading back     0 ms: 
+arrival, heaviest of all: 5696 (program)
+    498 visit src/world/terrain.js:861
+    466 draw src/world/groundPass.js:514
+    381 resolve src/tiles/streamer.js:730
+    381 update src/game.js:1550
+    316 G.<computed> < draw src/world/groundPass.js:514
+    283 (garbage collector)
+    277 postMessage src/tiles/workerHost.js:142
+    263 setValueM4 vendor/three/three.module.js:5359
+    238 toWeave src/player/avatar.js:1200
+    233 update src/ui/hud.js:299
+    231 nodeAt src/world/terrain.js:1859
+    221 ready src/world/groundPass.js:406
+    209 needs src/world/groundPass.js:336
+    191 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+    181 childrenBarren src/tiles/streamer.js:662
+    177 update src/world/terrain.js:462
+    170 show src/world/terrain.js:1465
+    158 bindTexture vendor/three/three.module.js:10560
+    156 WebGLRenderer.renderBufferDirect vendor/three/three.module.js:17178
+    156 GroundPass.mesh.onAfterRender src/world/groundPass.js:200
+    154 multiplyMatrices vendor/three/three.core.js:10407
+    145 setProgram vendor/three/three.module.js:18328
+    132 entryAt src/tiles/elevation.js:348
+    132 updateMatrixWorld vendor/three/three.core.js:12900
+
+single calls over 4 ms (when s, ms, call, what):
+  8.31  10  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH REAL_SNOW OPAQUE 72081
+  11.96  6  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 74310
+  11.99  16  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 1024x1024
+  15.78  10  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH REAL_SNOW OPAQUE 72081
+  16.04  6  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.07  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.08  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.11  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.17  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.18  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.22  4  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.22  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  47.23  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  49.58  5  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  68.65  9  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME DOUBLE_SIDED OPAQUE 73954
+  68.66  32  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 1024x1024
+  68.71  21  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 73933
+  in all until then: {"getProgramInfoLog":26,"texSubImage2D":22}
+
+after that: 1344 frames, 208 over 50 ms, in 87 of them the page itself took over 50 ms
+  glide at 68.5 s, page 266.9 ms of 300: 32 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 31 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 27 makeScanHand src/player/avatar.js:1687 | 26 getX vendor/three/three.core.js:17147 | 22 (program)
+  glide at 81.3 s, page 198.9 ms of 233: 160 postMessage src/tiles/workerHost.js:142 | 22 (program) | 8 G.<computed> < draw src/world/groundPass.js:514 | 5 fillTemplate src/tiles/providers.js:493 | 3 lay src/world/terrain.js:710
+  glide at 86.0 s, page 195.4 ms of 200: 158 postMessage src/tiles/workerHost.js:142 | 6 nodeAt src/world/terrain.js:1859 | 5 drawMap src/ui/mapRenderer.js:110 | 3 needs src/world/groundPass.js:336 | 3 visit src/world/terrain.js:861
+  glide at 77.8 s, page 191.5 ms of 217: 144 postMessage src/tiles/workerHost.js:142 | 21 (program) | 7 G.<computed> < draw src/world/groundPass.js:514 | 6 needs src/world/groundPass.js:336 | 4 draw src/world/groundPass.js:514
+  glide at 83.4 s, page 189.3 ms of 200: 154 postMessage src/tiles/workerHost.js:142 | 6 (program) | 3 G.<computed> < draw src/world/groundPass.js:514 | 3 viewDistance src/world/terrain.js:794 | 3 GroundPass.mesh.onBeforeRender src/world/groundPass.js:199
+  sprint at 50.6 s, page 112.2 ms of 133: 85 postMessage src/tiles/workerHost.js:142 | 18 (program) | 3 request src/tiles/elevation.js:523 | 3 updateMatrixWorld vendor/three/three.core.js:12900 | 3 ready src/world/groundPass.js:406
+  sprint at 52.0 s, page 101.7 ms of 117: 72 postMessage src/tiles/workerHost.js:142 | 9 (program) | 4 bindVertexArrayObject vendor/three/three.module.js:1651 | 3 bindTexture vendor/three/three.module.js:10560 | 3 keyFingerprint src/tiles/localAuto.js:72
+  sprint at 47.3 s, page 96.2 ms of 117: 18 (program) | 13 visit src/world/terrain.js:861 | 7 shape src/world/squareMesh.js:211 | 7 moveAxes src/player/controller.js:85 | 5 build src/world/terrain.js:1592
+  glide at 69.1 s, page 94 ms of 133: 23 (program) | 7 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 6 fillSquare src/tiles/elevation.js:863 | 6 nodeAt src/world/terrain.js:1859 | 4 visit src/world/terrain.js:861
+  glide at 69.0 s, page 85 ms of 117: 24 (garbage collector) | 19 (program) | 11 sampleFrom src/tiles/elevation.js:275 | 7 postMessage src/tiles/workerHost.js:142 | 5 drawMap src/ui/mapRenderer.js:110
+  glide at 68.8 s, page 78.4 ms of 100: 14 (program) | 4 draw src/world/groundPass.js:514 | 4 shape src/world/squareMesh.js:211 | 4 setValueM4 vendor/three/three.module.js:5359 | 3 rotX src/geo/ephemeris.js:147
+  glide at 73.3 s, page 75 ms of 83: 20 (garbage collector) | 5 (program) | 5 setProgram vendor/three/three.module.js:18328 | 4 intersectsBox vendor/three/three.core.js:25684 | 4 copyArray vendor/three/three.module.js:5153
+  sprint at 62.0 s, page 73.2 ms of 84: 35 (garbage collector) | 6 (program) | 4 setValueV3f vendor/three/three.module.js:5234 | 4 WebGLRenderer.clear vendor/three/three.module.js:16947 | 3 setValueM4 vendor/three/three.module.js:5359
+  glide at 70.0 s, page 73.1 ms of 100: 26 (program) | 4 G.<computed> < draw src/world/groundPass.js:514 | 4 fillSquare src/tiles/elevation.js:863 | 4 visit src/world/terrain.js:861 | 3 ready src/world/groundPass.js:406
+  (page only 46.8 ms) glide at 70.7 s, 84 ms: 33 (program) | 6 postMessage src/tiles/workerHost.js:142 | 5 G.<computed> < draw src/world/groundPass.js:514 | 3 readyAt src/tiles/elevation.js:326
+  (page only 49.3 ms) glide at 72.5 s, 84 ms: 27 (program) | 7 draw src/world/groundPass.js:514 | 4 visit src/world/terrain.js:861 | 3 asClip src/world/depthBound.js:144
+  (page only 46.2 ms) glide at 72.8 s, 84 ms: 27 (program) | 7 draw src/world/groundPass.js:514 | 6 drawMap src/ui/mapRenderer.js:110 | 5 postMessage src/tiles/workerHost.js:142
+  (page only 44.6 ms) glide at 73.9 s, 84 ms: 22 (program) | 11 postMessage src/tiles/workerHost.js:142 | 5 updateMatrixWorld vendor/three/three.core.js:12900 | 4 GroundPass.mesh.onBeforeRender src/world/groundPass.js:199
+  (page only 43.9 ms) glide at 77.4 s, 84 ms: 37 (program) | 4 draw src/world/groundPass.js:514 | 4 nearestFirst src/world/groundPass.js:137 | 3 drawMap src/ui/mapRenderer.js:110
+  (page only 39.4 ms) glide at 80.5 s, 84 ms: 29 (program) | 9 postMessage src/tiles/workerHost.js:142 | 3 draw src/world/groundPass.js:514 | 3 drawWaypoints src/ui/mapRenderer.js:574
+  together: 817 postMessage src/tiles/workerHost.js:142
+    573 (program)
+    201 visit src/world/terrain.js:861
+    175 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+    135 (garbage collector)
+    131 drawMap src/ui/mapRenderer.js:110
+    116 needs src/world/groundPass.js:336
+    99 draw src/world/groundPass.js:514
+    93 ready src/world/groundPass.js:406
+    89 evict src/world/terrain.js:2187
+    86 entryAt src/tiles/elevation.js:348
+    79 shape src/world/squareMesh.js:211
+    78 fillSquare src/tiles/elevation.js:863
+    77 drawWaypoints src/ui/mapRenderer.js:574
+    69 childrenBarren src/tiles/streamer.js:662
+garbage collections over 10 ms: 14 longest 33 ms
