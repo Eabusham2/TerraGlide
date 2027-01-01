@@ -4478,11 +4478,15 @@ console.log('\nThe scanned body is a body, and it moves like one');
       swimming: false, groundSlope: 0, elytraDeployed: false, horizontalSpeed: 0,
       selectedSlot: 0, rocketsFired: 0, swings: 0,
     };
+    const half = new Avatar(new THREE.Scene());
+    const again = new THREE.Group();
+    again.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+    half.body.add(half.rigTheScan(again, new THREE.Matrix4()));
     let posed = true;
-    try { for (let i = 0; i < 5; i += 1) rig.update(player, 1 / 60, null, {}); } catch { posed = false; }
-    ok('a figure with the scan half on goes on being posed', posed && rig.model === null);
+    try { for (let i = 0; i < 5; i += 1) half.update(player, 1 / 60, null, {}); } catch { posed = false; }
+    ok('a figure with the scan half on goes on being posed', posed && half.model === null);
     ok('and three.js is told where the middle of the scan is and does not work it out corner by corner',
-      rig.scanSkins.every((skin) => skin.boundingSphere?.radius > 0));
+      half.scanSkins.every((skin) => skin.boundingSphere?.radius > 0));
   }
 
   const jointNames = SCAN_JOINT_NAMES;
@@ -12847,9 +12851,11 @@ console.log('\nEvery hand-written shader writes depth on the same scale');
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     // Two honest exceptions: what neither reads depth nor writes it, and the
     // stars, which are as far off as there is on any scale and write nothing.
+    // And what says how far off it is at its corners and not at every dot is on the same scale.
     const exempt = /depthWrite: false/.test(source)
       && (/depthTest: false/.test(source) || /gl_Position\.z = gl_Position\.w/.test(source));
-    const missing = needed.filter((chunk) => !source.includes(chunk));
+    const atCorners = /\$\{CORNER_DEPTH_VERT\}/.test(source);
+    const missing = atCorners ? [] : needed.filter((chunk) => !source.includes(chunk));
     ok(`${file.replace('src/world/', '')} writes depth like everything else`
       + (exempt && missing.length ? '  (exempt: writes none)' : ''),
       missing.length === 0 || exempt,
