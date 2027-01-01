@@ -15443,6 +15443,592 @@ console.log('\nonly the ground right at the footprints pays for them');
   setLook({ best: false, snow: false });
 }
 
+console.log('\nshaders are made before they are drawn with');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Ahead } = await import('../src/world/ahead.js');
+  /** A renderer with a driver that makes a shader when it is told to have, and a clock that is set by hand. */
+  const stage = () => {
+    const made = new Map();
+    const waits = [];
+    const of = new WeakMap();
+    const finished = new Set();
+    const drawn = [];
+    const world = { clock: 1000, planes: 0, busy: false, programs: [], waits, finished, drawn, compiled: [] };
+    const gl = {
+      LINK_STATUS: 1, SYNC_STATUS: 2, SIGNALED: 3, SYNC_GPU_COMMANDS_COMPLETE: 4,
+      getProgramParameter: () => true,
+      isContextLost: () => false,
+      fenceSync: () => ({}),
+      getSyncParameter: () => (world.busy ? 0 : 3),
+      deleteSync() {},
+    };
+    const renderer = {
+      debug: { checkShaderErrors: true },
+      info: { programs: world.programs },
+      xr: { enabled: false },
+      clippingPlanes: [],
+      properties: { get: (what) => of.get(what) ?? of.set(what, {}).get(what) },
+      getContext: () => gl,
+      getRenderTarget: () => null,
+      setRenderTarget() {},
+      // As many planes as the last picture was cut off by: that is what three.js goes by.
+      render() { world.planes = renderer.clippingPlanes.length; },
+      compile(what) {
+        what.traverse((object) => {
+          const material = object.material;
+          if (!material) return;
+          const name = `${material.name}/${material.side}/${world.planes}/${Object.keys(material.defines ?? {}).join()}`;
+          world.compiled.push(name);
+          if (!made.has(name)) {
+            const program = {
+              name, type: material.type, program: {},
+              isReady: () => finished.has(name) || finished.has('all'),
+              getUniforms() { if (!this.isReady()) waits.push(name); },
+            };
+            made.set(name, program);
+            world.programs.push(program);
+          }
+          const own = renderer.properties.get(material);
+          (own.programs ??= new Map()).set(name, made.get(name));
+        });
+      },
+      renderBufferDirect: (camera, scene, geometry, material, object) => drawn.push([object.name, material.side, geometry.attributes.position.count]),
+    };
+    const scene = new THREE.Scene();
+    const thing = (name, more = {}) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(more));
+      mesh.name = mesh.material.name = name;
+      scene.add(mesh);
+      return mesh;
+    };
+    return { world, renderer, scene, thing, ahead: new Ahead(renderer, scene, new THREE.PerspectiveCamera()) };
+  };
+  const clockWas = performance.now;
+  const at = (world) => Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => world.clock });
+  try {
+    {
+      const { world, thing, ahead } = stage();
+      at(world);
+      thing('ground');
+      const later = thing('later');
+      later.visible = false;
+      let lifted = false;
+      ahead.opened.then(() => { lifted = true; });
+      ahead.start(() => {}, () => {});
+      ok('everything there is is sent for at once, what cannot be seen yet with it', world.compiled.length === 2);
+      ok('the loading screen waits for what there is to see', !ahead.behind(true) && !ahead.open);
+      world.finished.add('ground/0/0/');
+      ok('then a moment longer for the rest', !ahead.behind(true) && !ahead.drawnAt);
+      world.clock += 900;
+      ok('and no longer than that: the first frame is drawn behind it', ahead.behind(true) && !ahead.open && ahead.drawnAt > 0);
+      world.busy = true;
+      ahead.after();
+      world.clock += 100;
+      ok('which the graphics card is given time for', !ahead.behind(true) && !ahead.open);
+      world.busy = false;
+      ok('and then it goes', ahead.behind(true) && ahead.open);
+      await Promise.resolve();
+      ok('and whoever waited for that is told', lifted);
+      ok('with nothing waited for that the driver was not done with', world.waits.length === 0, world.waits.join());
+    }
+    {
+      const { world, thing, ahead } = stage();
+      at(world);
+      thing('ground');
+      ahead.start(() => {}, () => {});
+      world.clock += 19000;
+      const early = ahead.behind(true);
+      world.clock += 2000;
+      ahead.behind(true);
+      world.clock += 1000;
+      ok('a driver that never answers does not keep you out for ever', !early && ahead.behind(true));
+    }
+    {
+      const { world, thing, ahead } = stage();
+      at(world);
+      const ground = thing('ground');
+      world.finished.add('ground/0/0/');
+      ahead.open = true;
+      ahead.before(0);
+      ahead.after();
+      const friend = thing('friend');
+      ahead.before(0);
+      const out = friend.layers.mask === 0 && ground.layers.mask === 1;
+      ahead.after();
+      ok('what turns up is left out of the picture until its shader is there', out && friend.layers.mask === 1);
+      world.finished.add('friend/0/0/');
+      world.busy = true;
+      ahead.before(0);
+      const still = friend.layers.mask === 0;
+      ahead.after();
+      ok('and for a frame when asking about it costs nothing', still);
+      world.clock += 400;
+      ahead.before(0);
+      ok('but not for long', friend.layers.mask === 1);
+      ahead.after();
+      // A new material on something that is there already.
+      ground.material = new THREE.MeshBasicMaterial();
+      ground.material.name = 'painted';
+      ahead.before(0);
+      ok('what is in the picture already stays in it, whatever it costs', ground.layers.mask === 1);
+      ahead.after();
+    }
+    {
+      const { world, renderer, scene, thing, ahead } = stage();
+      at(world);
+      thing('ground');
+      const glass = thing('glass', { transparent: true, side: THREE.DoubleSide });
+      glass.visible = false;
+      world.finished.add('all');
+      ahead.open = true;
+      for (let i = 0; i < 60; i++) { ahead.before(5); ahead.after(); }
+      const moving = world.compiled.includes('glass/2/0/');
+      for (let i = 0; i < 90; i++) { ahead.before(40 + i); ahead.tryOut(renderer, scene, null); ahead.after(); }
+      ok('what is not to be seen yet is made while you stand still, and not while you move', !moving && world.compiled.includes('glass/2/0/'));
+      ok('and drawn once with nothing to see of it, from both sides', world.drawn.length === 2
+        && world.drawn.every(([name, , points]) => name === 'glass' && points === 3)
+        && world.drawn[0][1] === THREE.BackSide && world.drawn[1][1] === THREE.FrontSide && glass.material.side === THREE.DoubleSide, JSON.stringify(world.drawn));
+      const before = world.drawn.length;
+      for (let i = 0; i < 90; i++) { ahead.before(40 + i); ahead.tryOut(renderer, scene, null); ahead.after(); }
+      ok('once', world.drawn.length === before);
+    }
+    {
+      const { world, renderer, thing, ahead } = stage();
+      at(world);
+      const body = thing('body');
+      body.material.clippingPlanes = [new THREE.Plane()];
+      body.userData.sides = [THREE.FrontSide, THREE.DoubleSide];
+      ahead.start(() => {}, () => {});
+      ok('a shader for what is cut off by a plane is made for that plane, and for each side it is drawn from',
+        world.compiled.includes('body/0/1/') && world.compiled.includes('body/2/1/') && renderer.clippingPlanes.length === 0
+        && body.material.side === THREE.FrontSide, world.compiled.join(' '));
+    }
+    {
+      // Another look: a second set of shaders, made while the first goes on.
+      const { lookOf } = await import('../src/world/bestGraphics.js');
+      const { world, scene, ahead } = stage();
+      at(world);
+      const best = lookOf({ best: true, snow: true });
+      const { createTerrainMaterial, createSharedUniforms } = await import('../src/world/shaders.js');
+      const ground = new THREE.Mesh(new THREE.BoxGeometry(), createTerrainMaterial(createSharedUniforms()));
+      scene.add(ground);
+      const own = ground.material;
+      let also = 0;
+      const on = ahead.dressed(best, [], () => { also += 1; });
+      const sent = world.compiled.at(-1);
+      ok('another look is sent for and not put on', !on && also === 1 && /BEST_GRAPHICS/.test(sent ?? ''), sent);
+      ok('and what is worn stays what it was', ground.material === own && !('BEST_GRAPHICS' in (own.defines ?? {})));
+      ahead.dressed(best, [], () => { also += 1; });
+      ok('it is sent for once', also === 1);
+      world.finished.add('all');
+      ok('and is there when all of it is', ahead.dressed(best, [], () => {}) && world.waits.length === 0);
+      let gone = 0;
+      own.addEventListener('dispose', () => { gone += 1; });
+      ahead.undress();
+      ok('throwing the pattern away throws nothing away that is worn', gone === 0 && ahead.dressing === null);
+    }
+  } finally {
+    Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: clockWas });
+  }
+}
+
+console.log('\nthe picture of a trail is painted where somebody is treading');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Snow, Trail, roomFor } = await import('../src/world/snow.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  const SIZE = 1024;
+  /** Where a place on the ground is in the picture, in texels: trailSpot in the shader. */
+  const spot = (x, z, at) => {
+    const r = Math.hypot(x - at.x, z - at.y) + 6;
+    return [(0.5 + (0.5 * (x - at.x)) / r) * SIZE, (0.5 + (0.5 * (z - at.y)) / r) * SIZE];
+  };
+  {
+    const trail = new Trail(8);
+    const at = { x: 2, y: -1 };
+    trail.press(3, 1, 3.4, 1.9, 0.3, 0.09, 10, true, { x: 0.1, z: 0 });
+    trail.press(-40, 22, -40.2, 22.3, 0.06, 0.06, 10, false, null);
+    let inside = true;
+    let roomy = true;
+    for (const [i, boot] of [[0, false], [1, true]]) {
+      const [ax, az, bx, bz] = trail.ends.subarray(i * 4, i * 4 + 4);
+      const wide = trail.marks[i * 4 + 1] + roomFor(trail.marks[i * 4], 0, boot);
+      const [left, low, right, high] = trail.spotOf(i, 10, at, SIZE);
+      for (let k = 0; k <= 20; k++) {
+        for (let a = 0; a < 12; a++) {
+          // Everything it can have changed, short of what it is given for the texels themselves.
+          const x = ax + ((bx - ax) * k) / 20 + Math.cos((a / 6) * Math.PI) * wide;
+          const z = az + ((bz - az) * k) / 20 + Math.sin((a / 6) * Math.PI) * wide;
+          const [px, py] = spot(x, z, at);
+          if (px < left || px > right || py < low || py > high) inside = false;
+        }
+      }
+      if (right - left > SIZE / 6 || high - low > SIZE / 6) roomy = false;
+    }
+    ok('a mark is known to be in so much of the picture, all of it and not much more', inside && roomy);
+    ok('and in none of it once it has closed', trail.spotOf(0, 111, at, SIZE) === null && trail.spotOf(5, 10, at, SIZE) === null);
+  }
+
+  /** A renderer that says what was painted: all of the picture, or from where to where. */
+  const painter = () => {
+    const painted = [];
+    let target = null;
+    let ready = false;
+    const renderer = {
+      xr: { enabled: false }, autoClear: true, extensions: { has: () => true },
+      properties: { get: () => ({ currentProgram: { isReady: () => ready } }) },
+      getRenderTarget: () => target, setRenderTarget(next) { target = next; },
+      getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {},
+      compile() {}, clear() { painted.push(target.scissorTest ? target.scissor.toArray() : 'all'); }, render() {},
+      make() { ready = true; },
+    };
+    return { renderer, painted };
+  };
+  const snow = new Snow(createSharedUniforms(), { size: () => SIZE });
+  const { renderer, painted } = painter();
+  snow.on = true;
+  snow.you.x = 0;
+  snow.you.z = 0;
+  const frame = (dt = 1 / 60) => {
+    snow.clock += dt;
+    snow.frameTrail(renderer);
+    snow.draw(renderer);
+  };
+  snow.clock = 50;
+  frame();
+  ok('with nothing trodden nothing is painted, nor anything made for it', painted.length === 0 && !snow.target && snow.shared.uTrailAt.value.w === 0);
+  const leg = snow.trail.press(0, 0, 0, 0, 0.3, 0.09, snow.clock, true);
+  frame();
+  ok('the first print is not waited for while the shader for it is made', painted.length === 0 && Boolean(snow.target) && snow.shared.uTrailAt.value.w === 0);
+  renderer.make();
+  frame();
+  ok('and then all of the picture is painted', painted.join() === 'all');
+  painted.length = 0;
+  let worst = 0;
+  for (let i = 1; i <= 60; i++) {
+    snow.trail.stretch(leg, 0, -0.02 * i, 0.3, snow.clock + 1 / 60);
+    frame();
+    if (Array.isArray(painted.at(-1))) worst = Math.max(worst, painted.at(-1)[2] * painted.at(-1)[3]);
+  }
+  const whole = painted.filter((what) => what === 'all').length;
+  ok(`wading, it is painted every frame, all of it eight times a second and a part in between  (${whole} of ${painted.length})`,
+    painted.length === 60 && whole >= 7 && whole <= 9);
+  ok(`and that part is a small one  (${((worst / SIZE / SIZE) * 100).toFixed(1)}%)`, worst > 0 && worst < 0.04 * SIZE * SIZE);
+  const last = painted.filter(Array.isArray).at(-1);
+  const [x, y] = spot(0, -1.2, snow.shared.uTrailAt.value);
+  ok('the one the leg is in', x > last[0] && x < last[0] + last[2] && y > last[1] && y < last[1] + last[3]);
+  painted.length = 0;
+  for (let i = 0; i < 40; i++) frame();
+  const falling = painted.filter(Array.isArray).length;
+  ok('what has been waded through goes on falling in for a moment', falling > 20);
+  for (let i = 0; i < 60; i++) frame();
+  painted.length = 0;
+  for (let i = 0; i < 60; i++) frame();
+  ok('and then there is nothing to do but to close, which is slow', painted.length <= 9 && painted.every((what) => what === 'all'), painted.length);
+  painted.length = 0;
+  snow.moved({ x: 1000, z: 0 });
+  snow.you.x += 0;
+  frame();
+  ok('the world laid out again: all of it', painted.join() === 'all');
+  const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8');
+  ok('and none of it is painted with no print in view', /if \(this\.printed\.seen\) this\.snow\.draw\(this\.renderer\);/.test(game));
+}
+
+console.log('\nwaves are made where there is water to be seen');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Waves } = await import('../src/world/waves.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  const { setLook } = await import('../src/world/bestGraphics.js');
+  const { GroundPass } = await import('../src/world/groundPass.js');
+  const shared = createSharedUniforms();
+  const waves = new Waves(shared);
+  let drawn = 0;
+  const renderer = {
+    xr: { enabled: false }, autoClear: true, capabilities: { getMaxAnisotropy: () => 16 }, extensions: { has: () => true },
+    getRenderTarget: () => null, setRenderTarget() {}, render() { drawn += 1; },
+  };
+  setLook({ best: true, water: true, snow: true });
+  waves.update(renderer, 10, 12, new THREE.Vector3(5, 0, 5), true);
+  const first = drawn;
+  const was = shared.uWaveShift.value[0].x;
+  waves.update(renderer, 10, 12, new THREE.Vector3(9, 0, 5), false);
+  ok('with water in view they are painted, and with none they are not', first === 1 && drawn === 1);
+  ok('and where they have got to is known all the same', shared.uWaveShift.value[0].x !== was);
+  setLook({ best: false, snow: true });
+
+  const pass = new GroundPass(shared);
+  const square = (lowest, more = {}) => ({ inView: true, lowest, hem: lowest, material: { uniforms: { uMeasured: { value: 1 } } }, ...more });
+  const sea = (...squares) => { pass.squares = squares; return pass.seaInView(); };
+  ok('ground below the sea may have water on it, a mountain has none, and what is behind you does not count',
+    sea(square(-3)) && !sea(square(800)) && !sea(square(-3, { inView: false })) && sea(square(800), square(0)));
+}
+
+console.log('\nevery square of the ground is drawn by the least shader that holds what is on it');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { CLOSE, EVERYTHING, GroundPass, PARTS, SEA, SNOW, WOODS } = await import('../src/world/groundPass.js');
+  const { createSharedUniforms, squareUniforms } = await import('../src/world/shaders.js');
+  const { setLook } = await import('../src/world/bestGraphics.js');
+  const { settings } = await import('../src/core/settings.js');
+  setLook({ best: false, snow: true });
+
+  /** A graphics card that says what it is asked, and a driver that makes a shader when it is told to have. */
+  const stage = ({ aside = true, woods = null } = {}) => {
+    const log = [];
+    const world = { log, made: new Set(), refused: new Set(), compiled: [] };
+    const gl = new Proxy({
+      TEXTURE0: 100, LINK_STATUS: 7, TRIANGLES: 4, UNSIGNED_SHORT: 5123, UNSIGNED_INT: 5125,
+      createBuffer: () => ({}), createVertexArray: () => ({}), getParameter: () => null, getExtension: () => null,
+      getProgramParameter: (program) => !world.refused.has(program.name),
+      bufferSubData: () => log.push('points'),
+      bufferData: () => {},
+      drawElements: (mode, count, type, from) => log.push(['draw', world.using, count, from]),
+    }, { get: (own, name) => own[name] ?? (typeof name === 'string' && /^[A-Z]/.test(name) ? 1 : () => {}) });
+    const of = new WeakMap();
+    const properties = { get: (what) => of.get(what) ?? of.set(what, { __version: what.version, __webglTexture: {} }).get(what) };
+    const programOf = (material) => {
+      const name = Object.keys(material.defines).join(' ');
+      const map = {};
+      for (const id of ['uMap', 'modelMatrix', 'uUvOffset', 'uUvScale', 'uCellsLo', 'uCellsHi', 'uTileSpan', 'uDepthPush']) {
+        map[id] = { id, type: id === 'uMap' ? 0x8b5e : 0x1406, cache: [id === 'uMap' ? 0 : undefined], addr: id, setValue() {} };
+      }
+      return { name, program: { name }, isReady: () => world.made.has(name) || world.made.has('all'), getUniforms: () => ({ map, seq: Object.values(map) }), getAttributes: () => ({}) };
+    };
+    const renderer = {
+      xr: { isPresenting: false }, properties, info: { update() {} },
+      extensions: { has: (name) => aside && name === 'KHR_parallel_shader_compile' },
+      getContext: () => gl,
+      initTexture() {},
+      compile(mesh) { const own = properties.get(mesh.material); own.currentProgram ??= programOf(mesh.material); world.compiled.push(own.currentProgram.name); },
+      renderBufferDirect() {},
+      state: { useProgram: (program) => { world.using = program.name; log.push(['use', program.name]); }, bindTexture() {} },
+    };
+    const shared = createSharedUniforms();
+    shared.uSnowLine.value = 1500;
+    const pass = new GroundPass(shared, woods);
+    properties.get(pass.whole.material).currentProgram = programOf(pass.whole.material);
+    world.made.add(pass.whole.material.defines ? Object.keys(pass.whole.material.defines).join(' ') : '');
+    const camera = new THREE.PerspectiveCamera(70, 1.6, 0.15, 260000);
+    camera.position.set(0, 1000, 0);
+    camera.updateMatrixWorld();
+    const game = { renderer, scene: new THREE.Scene(), camera, perf: { fps: 60 }, ahead: { open: true } };
+    let serial = 0;
+    const photo = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    /** A square of ground, so far off and from so low to so high. */
+    const square = ({ x = -500, z = -9000, size = 1000, low = 700, high = 800, canopy = 0, measured = 1, push = 0, cells = 0xffffffff, grid = 33 } = {}) => {
+      const uniforms = squareUniforms();
+      uniforms.uMap.value = photo;
+      uniforms.uCanopy.value = canopy;
+      uniforms.uMeasured.value = measured;
+      uniforms.uDepthPush.value = push;
+      uniforms.uCellsLo.value = cells;
+      const mesh = { matrixWorld: new THREE.Matrix4().makeTranslation(x, 0, z), renderOrder: Math.round(Math.hypot(x, z) / 100) };
+      return {
+        x, z, size, grid, lowest: low, highest: high, hem: low, minY: low, maxY: high, inView: true, serial: serial++, edition: 1, card: null,
+        block: new Float32Array(8), whole: { array: new Uint16Array(60) }, material: { uniforms }, mesh,
+        geometry: { attributes: { uv: { array: new Float32Array(2) }, skirt: { array: new Float32Array(1) } } },
+      };
+    };
+    /** One frame, as the game goes about it. */
+    const frame = () => {
+      pass.follow(game);
+      pass.ready(renderer, camera);
+      pass.draw(renderer, game.scene, camera);
+    };
+    return { world, pass, shared, game, camera, square, frame, renderer };
+  };
+
+  {
+    const { pass } = stage();
+    const all = [[SEA, 'WITHOUT_SEA'], [WOODS, 'WITHOUT_WOODS'], [SNOW, 'WITHOUT_SNOW'], [CLOSE, 'FAR_OFF'], [PARTS, 'WHOLE']];
+    let right = true;
+    for (let parts = 0; parts <= EVERYTHING; parts++) {
+      const { defines, vertexShader, fragmentShader } = (parts === EVERYTHING ? pass.whole : pass.kindOf(parts)).material;
+      for (const [part, name] of all) {
+        if (name in defines === Boolean(parts & part)) right = false;
+        if (!`${vertexShader}${fragmentShader}`.includes(name)) right = false;
+      }
+    }
+    ok('each of them leaves out what it is made without, and nothing else', right);
+  }
+
+  {
+    const near = { within: (x) => x > 0 };
+    const { pass, shared, square, camera } = stage({ woods: near });
+    const eye = camera.matrixWorld.elements;
+    const needs = (square, nearest = 8000) => pass.needs(square, eye, nearest);
+    shared.uHasWood.value = 1;
+    pass.throwShadows();
+    ok('bare ground far off below the snow needs nothing', needs(square({ x: -2000 })) === 0);
+    ok('trees: where the photograph has them, and where they have been surveyed',
+      needs(square({ x: -2000, canopy: 0.3 })) === WOODS && needs(square({ x: 100 })) === WOODS);
+    shared.uWoodStrength.value = 0;
+    ok('and nowhere, switched off', needs(square({ x: 100, canopy: 0.3 })) === 0);
+    shared.uWoodStrength.value = 1;
+    ok('snow: on whatever reaches up to it, slopes turned away from the sun and all',
+      needs(square({ x: -2000, high: 1600 })) === SNOW && needs(square({ x: -2000, high: 1445 })) === SNOW && needs(square({ x: -2000, high: 1400 })) === 0);
+    ok('the sea: on what goes down to it', needs(square({ x: -2000, low: -1, high: 20 })) === SEA && needs(square({ x: -2000, low: -1, high: 20, measured: 0 })) === 0);
+    ok('close by: what is, and what has its corners too far apart for how near it is',
+      needs(square({ x: -50, z: -100, size: 100, low: 950, high: 990 }), 20) === CLOSE && needs(square({ x: -2000, size: 4000, grid: 5, z: -6000 }), 2000) === CLOSE);
+    ok('one that stands in for another, or is there in part, needs all there is',
+      needs(square({ push: 0.1 })) === EVERYTHING && needs(square({ cells: 7 })) === EVERYTHING);
+    // A shadow thrown a long way, late in the day.
+    shared.uCasterCount.value = 1;
+    shared.uCasterA.value[0].set(0, 900, -8000, 0.3);
+    shared.uCasterB.value[0].set(0, 901.8, -8000, 1);
+    shared.uSunDir.value.set(0, 0.1, 1).normalize();
+    pass.throwShadows();
+    ok('so does not one with nobody\'s shadow on it, but one with somebody\'s does',
+      needs(square({ x: -500, z: -8600, low: 800, high: 890 })) === CLOSE && needs(square({ x: -3500, z: -8600, low: 800, high: 890 })) === 0);
+  }
+
+  {
+    const { pass } = stage();
+    for (const parts of [0, SNOW, SNOW | WOODS, WOODS | SNOW | CLOSE]) pass.kindOf(parts).ready = true;
+    pass.kindOf(SEA).broken = true;
+    pass.fit();
+    let enough = true;
+    let least = true;
+    for (let needs = 0; needs <= EVERYTHING; needs++) {
+      const { parts, dear } = pass.fits[needs];
+      if ((parts & needs) !== needs) enough = false;
+      for (const kind of pass.kinds) if (kind?.ready && (kind.parts & needs) === needs && kind.dear < dear) least = false;
+    }
+    ok('no square is drawn by one that can do less than it needs', enough);
+    ok('and every one by the cheapest there is that can', least && pass.fits[0].parts === 0 && pass.fits[WOODS].parts === (WOODS | SNOW) && pass.fits[SEA] === pass.whole);
+  }
+
+  {
+    const { world, pass, camera, square, frame } = stage();
+    pass.squares = [square({ x: -2000 }), square({ x: -2000, z: -12000, canopy: 0.5 })];
+    frame();
+    pass.kept = '';
+    const moving = () => { camera.position.x += 5; camera.updateMatrixWorld(); frame(); };
+    for (let i = 0; i < 25; i++) moving();
+    const soon = world.compiled.length;
+    for (let i = 0; i < 20; i++) moving();
+    ok('one is made once it has been worth it for a while', soon === 0 && world.compiled.length === 1, `${soon} ${world.compiled.length}`);
+    const coming = pass.coming[0];
+    for (let i = 0; i < 10; i++) moving();
+    ok('and until it is there the whole one does', pass.fits[0] === pass.whole && !coming.ready);
+    world.made.add('all');
+    for (let i = 0; i < 40; i++) moving();
+    ok('nor is it used while the view moves, for the first frame with it is late', !coming.ready);
+    for (let i = 0; i < 15; i++) frame();
+    ok('but as soon as it stands still', coming.ready && pass.fits[coming.parts] === coming);
+    ok('and is drawn with', (world.log.length = 0, frame(), world.log.some(([what, name]) => what === 'use' && /WITHOUT_SEA/.test(name))));
+    pass.forget();
+    world.made.clear();
+    for (let i = 0; i < 3; i++) frame();
+    ok('with the graphics card reset it has to be there again first', !coming.ready && pass.fits[0] === pass.whole);
+  }
+  {
+    const { world, pass, game, camera, square, frame } = stage();
+    pass.squares = [square({ x: -2000 })];
+    world.made.add('all');
+    game.perf.fps = 30;
+    settings.set('fpsTarget', 60);
+    for (let i = 0; i < 160; i++) { camera.position.x += 5; camera.updateMatrixWorld(); frame(); }
+    ok('a game too slow as it is does not wait to stand still', pass.kinds.some((kind) => kind?.ready && kind !== pass.whole));
+  }
+  {
+    const { world, pass, square, frame } = stage();
+    pass.squares = [square({ x: -2000 })];
+    world.made.add('all');
+    world.refused = { has: (name) => /WITHOUT|WHOLE|FAR_OFF/.test(name) };
+    for (let i = 0; i < 120; i++) frame();
+    ok('one the driver would not have is never drawn with, nor asked for twice',
+      pass.fits[0] === pass.whole && new Set(world.compiled).size === world.compiled.length && world.compiled.length > 0);
+  }
+  {
+    const { world, pass, square, frame } = stage({ aside: false });
+    pass.squares = [square({ x: -2000 })];
+    world.made.add('all');
+    for (let i = 0; i < 120; i++) frame();
+    ok('where the driver cannot make one on the side none is made', world.compiled.length === 0);
+  }
+  {
+    // What there was the last time is there from the start the next.
+    const store = globalThis.localStorage;
+    const kept = new Map();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) } });
+    try {
+      const { world, pass, square, frame } = stage();
+      pass.squares = [square({ x: -2000 }), square({ x: -2000, high: 1700 })];
+      world.made.add('all');
+      for (let i = 0; i < 200; i++) frame();
+      pass.remember();
+      const had = pass.kinds.filter((kind) => kind?.ready && kind !== pass.whole).map((kind) => kind.parts).join();
+      const next = stage();
+      next.pass.send(next.renderer, next.game.scene, next.camera);
+      ok(`the ones there were are asked for all at once the next time  (${had})`, had.length > 0 && next.pass.coming.map((kind) => kind.parts).join() === had);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: store });
+    }
+  }
+
+  {
+    // Somebody has walked here: two of its cells are drawn by the shader for prints.
+    const { world, pass, shared, square, frame } = stage();
+    shared.uSnowLine.value = 900;
+    const trodden = square({ x: -50, z: -60, size: 100, low: 990, high: 998 });
+    const beside = square({ x: 2000, z: -9000, high: 720 });
+    trodden.parts = { seen: true, ground: 48, prints: 12, edition: 3, order: new Uint16Array(60) };
+    pass.squares = [beside, trodden];
+    world.made.add('all');
+    for (let i = 0; i < 60; i++) frame();
+    world.log.length = 0;
+    frame();
+    const draws = world.log.filter(([what]) => what === 'draw');
+    ok('ground with prints in it is drawn in two parts, the prints first, and the rest as it would have been',
+      draws.length === 3 && /SNOW_TRAIL/.test(draws[0][1]) && draws[0][2] === 12 && draws[0][3] === 96
+      && !/SNOW_TRAIL/.test(draws[1][1]) && draws.some(([, , count, from]) => count === 48 && from === 0) && draws.some(([, , count]) => count === 60), JSON.stringify(draws));
+    ok('and nothing is sent to the graphics card twice', !world.log.includes('points'));
+    trodden.edition += 1;
+    frame();
+    frame();
+    ok('but what has changed, once', world.log.filter((what) => what === 'points').length === 1);
+    trodden.parts.seen = false;
+    world.log.length = 0;
+    frame();
+    ok('with none of them in view it is drawn whole', world.log.filter(([what]) => what === 'draw').length === 2 && !world.log.some(([what, name]) => what === 'use' && /SNOW_TRAIL/.test(name)));
+  }
+  setLook({ best: false, snow: true });
+}
+
+console.log('\nhow far off ground is can be said at its corners');
+{
+  const { CORNER_DEPTH_VERT, FAR_M, cornersWillDo } = await import('../src/world/depthBound.js');
+  // three.js: log2(1 + w) * logDepthBufFC / 2, and that is the depth; a corner's is that by two less one, times w.
+  const curve = (w) => Math.log2(1 + w) / Math.log2(FAR_M + 1);
+  const [, scale] = /max\(gl_Position\.w, 0\.0\)\) \* ([\d.e+-]+)/.exec(CORNER_DEPTH_VERT);
+  const [, most] = /, ([\d.]+)\) - 1\.0\) \* gl_Position\.w/.exec(CORNER_DEPTH_VERT);
+  const corner = (w) => (Math.min(Math.log2(1 + Math.max(w, 0)) * scale, most) - 1) / 2 + 0.5;
+  ok('at a corner it is what it would be dot by dot', [0.2, 3, 80, 4000, 90000].every((w) => Math.abs(corner(w) - curve(w)) < 1e-7));
+  let worst = 0;
+  let under = 0;
+  for (const near of [51, 120, 900, 20000]) {
+    for (const part of [0.05, 0.02]) {
+      const cell = near * part * 0.999;
+      if (!cornersWillDo(near, cell)) continue;
+      for (let k = 0; k <= 50; k++) {
+        // Across the screen one over the distance goes evenly, and so does the depth.
+        const t = k / 50;
+        const far = near + cell;
+        const at = 1 / ((1 - t) / near + t / far);
+        const line = (1 - t) * corner(near) + t * corner(far);
+        const metres = 2 ** (line * Math.log2(FAR_M + 1)) - 1;
+        worst = Math.max(worst, (metres - at) / at);
+        under = Math.min(under, (metres - at) / at);
+      }
+    }
+  }
+  ok(`and between two corners a hair further off and never nearer, where that is done  (${(worst * 100).toFixed(3)}%)`, worst < 0.002 && under > -1e-6, `${worst} ${under}`);
+  ok('which is not close by, nor where the corners are far apart', !cornersWillDo(40, 0.5) && !cornersWillDo(1000, 60) && cornersWillDo(1000, 40));
+}
+
 console.log('\nthe grain has no pattern in it');
 {
   const { grainTexture } = await import('../src/world/grain.js');
