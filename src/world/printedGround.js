@@ -62,6 +62,8 @@ export class PrintedGround {
     /** The ground each mark near enough has any say in, as x, z, x, z, and how many of them there are. */
     this.reach = new Float64Array(0);
     this.near = 0;
+    /** And all of them together: most squares are nowhere near that, and are not asked about each. */
+    this.around = new Float64Array(4);
     this.frame = 0;
     /** Whether any of it is in view. */
     this.seen = false;
@@ -103,6 +105,9 @@ export class PrintedGround {
     const { x: midX, y: midZ } = snow.shared.uTrailAt.value;
     if (this.reach.length < size * 4) this.reach = new Float64Array(size * 4);
     this.near = 0;
+    const { around } = this;
+    around[0] = around[1] = Infinity;
+    around[2] = around[3] = -Infinity;
     for (let i = 0; i < size; i++) {
       const old = snow.trail.age(i, snow.clock);
       if (old >= 1) continue;
@@ -122,13 +127,18 @@ export class PrintedGround {
       this.reach[to + 2] = bx + far;
       this.reach[to + 3] = bz + far;
       this.near += 1;
+      if (ax - far < around[0]) around[0] = ax - far;
+      if (az - far < around[1]) around[1] = az - far;
+      if (bx + far > around[2]) around[2] = bx + far;
+      if (bz + far > around[3]) around[3] = bz + far;
     }
   }
 
   /** Whether any of that is in a square. */
   trodden({ mesh, size }) {
-    const { reach } = this;
+    const { reach, around } = this;
     const { x, z } = mesh.position;
+    if (around[2] <= x || around[0] >= x + size || around[3] <= z || around[1] >= z + size) return false;
     for (let i = 0; i < this.near * 4; i += 4) {
       if (reach[i + 2] > x && reach[i] < x + size && reach[i + 3] > z && reach[i + 1] < z + size) return true;
     }

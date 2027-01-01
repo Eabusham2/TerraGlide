@@ -1,8 +1,9 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LOOK, airUniforms, wearLook } from './bestGraphics.js';
+import { CELLS_VERT, CloudCells } from './cloudCells.js';
 import { GRAIN_GLSL, grainTexture } from './grain.js';
-import { WHOLE_VERT, drawInto, drawsHalfFloats, sendFor } from './offscreen.js';
+import { WHOLE_VERT, drawInto, drawMesh, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Clouds with a shape to them.
@@ -54,8 +55,12 @@ const ABOVE_HIGH_LAND_M = 400;
 const BASE_DRIFT = 4;
 /** How long after a jump it goes straight to where it belongs, while the land it is measured from comes in: seconds. */
 const ARRIVING_S = 15;
-/** How far off the last of them are drawn. */
+/** How far off the last of them are drawn, and the part of that at which there is nothing left to see of them. */
 const FAR_M = 90000;
+const GONE_AT = 0.95;
+/** How far under the flat underside, and how high over it, a line of sight is looked along for cloud. */
+const UNDER_M = 60;
+const highestOf = (tall) => tall * 1.3 + 60;
 /** The most steps along one line of sight. */
 const STEPS = 56;
 /** The most entries in the small picture. */
@@ -327,7 +332,7 @@ const WALK_FRAG = /* glsl */ `
     // and the top of it. The ground is drawn falling away with the planet, so
     // the layer does too: height goes up again with the distance squared.
     vec2 top = crossings(k, dir.y, from - highest);
-    vec2 base = crossings(k, dir.y, from + 60.0);
+    vec2 base = crossings(k, dir.y, from + ${UNDER_M.toFixed(1)});
     if (top.x > top.y) return;
     float t = max(0.0, top.x);
     float end = min(top.y, ${FAR_M.toFixed(1)});
@@ -410,7 +415,7 @@ const WALK_FRAG = /* glsl */ `
     float solid = 1.0 - through;
     if (solid < 0.002) return;
     if (through < 0.015) { got /= solid; solid = 1.0; }
-    float gone = 1.0 - smoothstep(${(FAR_M * 0.55).toFixed(1)}, ${(FAR_M * 0.95).toFixed(1)}, got.z / solid * 1000.0);
+    float gone = 1.0 - smoothstep(${(FAR_M * 0.55).toFixed(1)}, ${(FAR_M * GONE_AT).toFixed(1)}, got.z / solid * 1000.0);
     gl_FragColor = vec4(got, solid) * gone;
   }
 `;
@@ -473,12 +478,16 @@ const EVEN_FRAG = /* glsl */ `
 const LAY_VERT = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_vertex>
+  attribute float aCoats;
   varying vec2 vAt;
   varying float vCoat;
+  varying float vCoats;
   void main() {
     vAt = position.xy * 0.5 + 0.5;
     vCoat = float(gl_InstanceID);
-    gl_Position = vec4(position.xy, 0.0, 1.0);
+    vCoats = aCoats;
+    // No more of them than this part of the screen takes. See cloudCells.js.
+    gl_Position = vCoat < aCoats ? vec4(position.xy, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
     #include <logdepthbuf_vertex>
   }
 `;
@@ -493,7 +502,7 @@ const LAY_VERT = /* glsl */ `
  * further off, a slope going into a cloud takes the coats one after another and
  * is lost in it, with a grain to it where one coat ends that is too fine and too
  * even to look like anything. Where nothing is in the way the four come to
- * exactly the one.
+ * exactly the one, and where nothing can be one is all that is laid.
  */
 const COATS = 4;
 
@@ -502,6 +511,7 @@ const LAY_FRAG = /* glsl */ `
   #include <logdepthbuf_pars_fragment>
   varying vec2 vAt;
   varying float vCoat;
+  varying float vCoats;
   uniform sampler2D uEven;
   uniform sampler2D uEvenFar;
   /** From a place on the screen to one on those two: times, plus. */
@@ -519,7 +529,8 @@ const LAY_FRAG = /* glsl */ `
     vec2 wide = texture2D(uEvenFar, at).rg;
     float behind = wide.r / wide.g * 1000.0;
     float speck = grainAt(gl_FragCoord.xy) - 0.5;
-    behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(110.0, behind * 0.125);
+    bool all = vCoats < 1.5;
+    if (!all) behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(110.0, behind * 0.125);
     // uAhead is one metre long straight ahead, so this is how far ahead of the
     // camera it is, which is what the depth of everything else is measured by.
     vec3 ray = uAhead + uAcross * (vAt.x * 2.0 - 1.0) + uUpwards * (vAt.y * 2.0 - 1.0);
@@ -529,8 +540,9 @@ const LAY_FRAG = /* glsl */ `
     #else
       gl_FragDepth = 0.0;
     #endif
-    float coat = min(1.0, c.a) / ${COATS.toFixed(1)};
-    gl_FragColor = vec4(c.rgb / c.a, coat / (1.0 - vCoat * coat));
+    float coat = min(1.0, c.a);
+    if (!all) { coat /= ${COATS.toFixed(1)}; coat /= 1.0 - vCoat * coat; }
+    gl_FragColor = vec4(c.rgb / c.a, coat);
     #include <colorspace_fragment>
     gl_FragColor.rgb += dither(gl_FragCoord.xy);
   }
@@ -562,8 +574,10 @@ export class Clouds {
       uUpwards: { value: new THREE.Vector3() },
     };
     this.view = view;
+    /** Which part of the screen there is any point in drawing them on. */
+    this.cells = new CloudCells();
     this.walk = new THREE.ShaderMaterial({
-      vertexShader: WHOLE_VERT,
+      vertexShader: CELLS_VERT,
       fragmentShader: WALK_FRAG,
       depthTest: false,
       depthWrite: false,
@@ -582,7 +596,7 @@ export class Clouds {
     });
     this.evenOut = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      vertexShader: WHOLE_VERT,
+      vertexShader: CELLS_VERT,
       fragmentShader: EVEN_FRAG,
       depthTest: false,
       depthWrite: false,
@@ -614,10 +628,11 @@ export class Clouds {
         uGrain: { value: grainTexture() },
       },
     }));
-    const geometry = new THREE.InstancedBufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    geometry.instanceCount = COATS;
-    this.mesh = new THREE.Mesh(geometry, this.lay);
+    const once = this.cells.geometry();
+    this.walked = new THREE.Mesh(once, this.walk);
+    this.evened = new THREE.Mesh(once, this.evenOut);
+    this.walked.frustumCulled = this.evened.frustumCulled = false;
+    this.mesh = new THREE.Mesh(this.cells.geometry(COATS), this.lay);
     this.mesh.name = 'clouds';
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
@@ -656,7 +671,7 @@ export class Clouds {
   /** What they are drawn with, made ahead of the first time. See ahead.js. */
   send(renderer) {
     if (!this.map) sendFor(renderer, this.brushes().map, this.brushes().slice);
-    sendFor(renderer, this.walk, this.evenOut);
+    sendFor(renderer, this.walked, this.evened);
   }
 
   /** The two pictures, drawn once. */
@@ -733,11 +748,12 @@ export class Clouds {
    * @param {THREE.PerspectiveCamera} camera
    * @param {object} now cover and rain (nought to one), time (the weather's own
    *   clock), pinned (world/pinned.js), terrain, sunlight and sky (the light up
-   *   there, as light and not as colour)
+   *   there, as light and not as colour), things and sure (what else is solid and
+   *   may be up there, and whether that is all: see cloudCells.js)
    */
   update(renderer, camera, now) {
     const { shared } = this;
-    const { cover, rain, time, pinned, terrain, sunlight, sky } = now;
+    const { cover, rain, time, pinned, terrain, sunlight, sky, things = [], sure = false } = now;
     const some = LOOK.clouds && cover > 0.02;
     this.mesh.visible = some;
     shared.uCloudLayer.value.w = some ? 1 : 0;
@@ -811,13 +827,27 @@ export class Clouds {
     const shines = 0.4 * (1 + layer.blanket * (u.uThrough.value - 1));
     shared.uCloudSheen.value.setRGB(...sunlight.map((v, c) => v * shines + sky[c] * [0.7, 0.85, 1.1][c]));
     shared.uCloudShade.value = cloudShade(cover);
-    drawInto(renderer, this.small, this.walk);
-    drawInto(renderer, this.even, this.evenOut);
+    if (renderer.xr?.isPresenting) this.cells.whole();
+    else {
+      const sees = (this.sees ??= {});
+      sees.eye = uFrom.value;
+      sees.floor = this.base - UNDER_M;
+      sees.roof = this.base + highestOf(layer.tall);
+      sees.far = FAR_M * GONE_AT;
+      sees.bend = u.uBend.value;
+      sees.entry = u.uPixel.value;
+      this.cells.sort(this.view, sees, terrain.drawn ?? [], things, sure);
+    }
+    this.mesh.visible = this.cells.some;
+    if (!this.cells.some) return;
+    drawMesh(renderer, this.small, this.walked);
+    drawMesh(renderer, this.even, this.evened);
   }
 
   dispose() {
     for (const thing of [this.map, this.billows, this.small, this.even, this.walk, this.evenOut, this.lay]) thing?.dispose();
     this.mesh.geometry.dispose();
+    this.walked.geometry.dispose();
     this.mesh.parent?.remove(this.mesh);
   }
 }

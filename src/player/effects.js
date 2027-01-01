@@ -230,6 +230,7 @@ export function litLikeTheWorld(material, shared) {
       shader.uniforms.uCloudTime = shared.uCloudTime;
       shader.uniforms.uCloudCover = shared.uCloudCover;
       shader.uniforms.uCloudHeight = shared.uCloudHeight;
+      shader.uniforms.uCloudDice = shared.uCloudDice;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vCloudWorld;')
         // After project_vertex, because `transformed` is final by then — it has

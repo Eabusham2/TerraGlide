@@ -2445,10 +2445,11 @@ export class Avatar {
       geometry.applyMatrix4(into.copy(place).multiply(mesh.matrixWorld));
       if (!wearBakedBody(geometry, baked, mesh.geometry)) this.weighScan(geometry, mesh.material?.map);
       const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
-      skinned.frustumCulled = false;   // it is one figure, and it deforms
       // three.js sorts what it draws by how far the middle of it is, and would put every
-      // corner through the bones to find that: a quarter of a second on a slow machine.
-      skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1);
+      // corner through the bones to find that: a quarter of a second on a slow machine. It
+      // deforms, but not to further off than this, however the arms and legs are held: so
+      // somebody behind you is not drawn. You are always in your own.
+      skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 2.5);
       // Always carrying the cut, which in third person is set to cut nothing,
       // so switching view does not recompile the material.
       this.scanClip ??= new THREE.Plane(_clipNone, 1e9);

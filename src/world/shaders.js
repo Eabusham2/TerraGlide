@@ -4,6 +4,7 @@ import { WORLD_RADIUS } from '../geo/mercator.js';
 import {
   AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LAND_LIGHT_GLSL, airUniforms, bestUniforms, landLightUniforms, wearLook, whenBest,
 } from './bestGraphics.js';
+import { CLOUD_NOISE_GLSL, cloudDice } from './cloudNoise.js';
 import { CLOUD_SHAPE_GLSL, cloudSharedUniforms, cloudUniforms } from './clouds.js';
 import { CORNER_DEPTH_VERT, EARLY_FRAG_PARS, EARLY_VERT, EARLY_VERT_PARS, NO_PROMISE, depthLine, earlyDefines } from './depthBound.js';
 import { NO_SNOW_M } from '../geo/snowCover.js';
@@ -43,20 +44,6 @@ const HAZE_SCALE_HEIGHT = { mars: 11000, titan: 21000, venus: 15900 }[BODY.sky] 
  * Needs uSunDir, uCloudTime, uCloudCover and uCloudHeight declared by whoever
  * includes it.
  */
-const CLOUD_NOISE_GLSL = /* glsl */ `
-  float cloudHash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  }
-
-  float cloudNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(cloudHash(i), cloudHash(i + vec2(1.0, 0.0)), u.x),
-               mix(cloudHash(i + vec2(0.0, 1.0)), cloudHash(i + vec2(1.0, 1.0)), u.x), u.y);
-  }
-`;
-
 const CLOUD_SHADOW_ONLY_GLSL = /* glsl */ `
   ${whenBest(`${CLOUD_SHAPE_GLSL}\n  uniform float uCloudShade;`, 'clouds')}
   float cloudShadow(vec3 world) {
@@ -233,6 +220,7 @@ export function inTheSameAir(shader, shared, { photograph = false } = {}) {
     uCloudTime: shared.uCloudTime,
     uCloudCover: shared.uCloudCover,
     uCloudHeight: shared.uCloudHeight,
+    uCloudDice: shared.uCloudDice,
   });
   // Lit by the scene and already under the cloud: the people. See litLikeTheWorld.
   const clouded = shader.fragmentShader.includes('float cloudShadow(');
@@ -1306,6 +1294,7 @@ export function createTerrainMaterial(shared, own = squareUniforms(), told = [])
       uCloudTime: shared.uCloudTime,
       uCloudCover: shared.uCloudCover,
       uCloudHeight: shared.uCloudHeight,
+      uCloudDice: shared.uCloudDice,
       ...airUniforms(shared),
       ...landLightUniforms(shared),
       ...waterUniforms(shared),
@@ -1440,6 +1429,8 @@ export function createSharedUniforms() {
     uCloudTime: { value: 0 },
     uCloudCover: { value: 0.4 },
     uCloudHeight: { value: 2100 },
+    /** The throws the deck's lumps are made of. See cloudNoise.js. */
+    uCloudDice: { value: cloudDice() },
     /** Players' shadows, written each frame by PlayerShadows. See PLAYER_SHADOW_GLSL. */
     uCasterA: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
     uCasterB: { value: Array.from({ length: MAX_PLAYER_SHADOWS }, () => new THREE.Vector4()) },
