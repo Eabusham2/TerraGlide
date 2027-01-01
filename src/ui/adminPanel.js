@@ -1,5 +1,5 @@
 import { BODIES } from '../geo/bodies.js';
-import { MAX_HEALTH } from '../net/protocol.js';
+import { MAX_HEALTH, identify } from '../net/protocol.js';
 import { escapeHtml } from './worldmap.js';
 
 /**
@@ -32,6 +32,9 @@ function ago(seconds) {
   if (seconds < 172800) return `${Math.round(seconds / 3600)} h`;
   return `${Math.round(seconds / 86400)} days`;
 }
+
+/** "[guest] Alex" as /unban takes it, with no space in it. */
+const unbanName = (shown) => String(shown).replace(/^\[guest\] /, 'guest:').replace(/^\[crazy game\] /, 'cg:');
 
 export class AdminPanel {
   /**
@@ -79,6 +82,9 @@ export class AdminPanel {
             <label class="admin-line">Welcome message
               <span><input name="motd" type="text" maxlength="200" /><button type="submit" class="mini">Save</button></span>
             </label>
+            <label class="admin-line admin-crazy" hidden>CrazyGames game ID, from its developer portal. Players there sign in with their CrazyGames account once it is set
+              <span><input name="crazygamesGameId" type="text" maxlength="64" spellcheck="false" /><button type="submit" class="mini">Save</button></span>
+            </label>
           </form>
           <form class="admin-say" data-form="say" autocomplete="off">
             <label class="admin-line">Announce to everyone
@@ -97,6 +103,8 @@ export class AdminPanel {
           <div class="admin-players"></div>
           <h3>Bans</h3>
           <div class="admin-bans"></div>
+          <div class="admin-reports-box" hidden><h3>Reports, newest first</h3>
+          <div class="admin-reports"></div></div>
           <h3>Anti-cheat, newest first</h3>
           <div class="admin-cheats"></div>
         </div>
@@ -220,7 +228,10 @@ export class AdminPanel {
         return;
       }
       case 'settings':
-        this.session.admin('settings', { motd: String(data.get('motd') ?? '') });
+        this.session.admin('settings', {
+          motd: String(data.get('motd') ?? ''),
+          ...(this.state?.server?.crazygamesGameId !== undefined ? { crazygamesGameId: String(data.get('crazygamesGameId') ?? '').trim() } : {}),
+        });
         this.say('Saved');
         return;
       case 'say': {
@@ -242,7 +253,7 @@ export class AdminPanel {
 
   act(action, name) {
     const reason = this.element.querySelector('.admin-reason')?.value.trim() ?? '';
-    const me = this.session.you?.name ?? '';
+    const me = this.session.you?.handle ?? '';
     switch (action) {
       case 'close':
         this.close();
@@ -311,7 +322,7 @@ export class AdminPanel {
     summary.innerHTML = server
       ? `<div class="online-server">
           <strong>${escapeHtml(server.name)}</strong>
-          <em>${server.online} of ${server.max} online · ${server.accounts} accounts · up ${ago(server.upS)}</em>
+          <em>${server.online}${server.max > 0 ? ` of ${server.max}` : ''} online · ${server.accounts} accounts · up ${ago(server.upS)}</em>
           ${Object.keys(server.explored ?? {}).length ? `<em>Explored squares: ${Object.entries(server.explored)
             .map(([world, n]) => `${escapeHtml(BODIES[world]?.name ?? world)} ${Number(n).toLocaleString()}`).join(' · ')}</em>` : ''}
         </div>`
@@ -321,6 +332,8 @@ export class AdminPanel {
       this.settingsForm.elements.pvp.checked = !!server.pvp;
       this.settingsForm.elements.signups.checked = !!server.signups;
       this.settingsForm.elements.motd.value = server.motd ?? '';
+      this.element.querySelector('.admin-crazy').hidden = server.crazygamesGameId === undefined;
+      this.settingsForm.elements.crazygamesGameId.value = server.crazygamesGameId ?? '';
     }
     this.renderNote();
     this.renderLists();
@@ -342,16 +355,17 @@ export class AdminPanel {
       players.innerHTML = bans.innerHTML = seen.innerHTML = '';
       return;
     }
-    const me = this.session.you?.name ?? '';
+    const me = this.session.you?.key ?? '';
     const confirming = this.confirming && performance.now() < this.confirming.until ? this.confirming.name : null;
     players.innerHTML = state.players.length ? `<ul class="players-list admin-list">${state.players.map((p) => {
-      const name = escapeHtml(p.name);
-      const self = p.name === me;
+      const who = identify(p);
+      const name = escapeHtml(who.handle);
+      const self = who.key === me;
       const score = p.score > 0
         ? `<span class="admin-score${p.score >= state.kickAt / 2 ? ' high' : ''}" title="Anti-cheat score; a kick at ${state.kickAt}">AC ${p.score}</span>`
         : '';
       return `<li>
-        <span class="players-name">${name}${p.admin ? ' <em>admin</em>' : ''}${self ? ' <em>you</em>' : ''}</span>
+        <span class="players-name">${escapeHtml(who.shown)}${p.admin ? ' <em>admin</em>' : ''}${self ? ' <em>you</em>' : ''}</span>
         <span class="players-where">${escapeHtml(BODIES[p.world]?.name ?? p.world)} · ${p.dead ? 'dead' : `${p.health}/${MAX_HEALTH}`}</span>
         ${score}
         <span class="admin-actions">
@@ -361,7 +375,7 @@ export class AdminPanel {
           ${p.score > 0 ? `<button type="button" class="mini" data-action="record" data-name="${name}">Record</button>
           <button type="button" class="mini" data-action="pardon" data-name="${name}">Pardon</button>` : ''}
           ${self ? '' : `<button type="button" class="mini" data-action="kick" data-name="${name}">Kick</button>
-          <button type="button" class="mini danger" data-action="ban" data-name="${name}">${confirming === p.name ? 'Confirm ban' : 'Ban'}</button>`}
+          <button type="button" class="mini danger" data-action="ban" data-name="${name}">${confirming === who.handle ? 'Confirm ban' : 'Ban'}</button>`}
         </span>
       </li>`;
     }).join('')}</ul>` : '<p class="online-hint">Nobody else is on.</p>';
@@ -370,8 +384,19 @@ export class AdminPanel {
         <span class="players-where">${b.kind === 'anticheat'
           ? `anti-cheat · ${ago(b.leftS)} left`
           : `by ${escapeHtml(b.by || 'an admin')}`}${b.reason ? ` · ${escapeHtml(b.reason)}` : ''}</span>
-        <span class="admin-actions"><button type="button" class="mini" data-action="unban" data-name="${escapeHtml(b.name)}">Unban</button></span>
+        <span class="admin-actions"><button type="button" class="mini" data-action="unban" data-name="${escapeHtml(unbanName(b.name))}">Unban</button></span>
       </li>`).join('')}</ul>` : '<p class="online-hint">Nobody is banned.</p>';
+    const reports = Array.isArray(state.reports) ? state.reports : null;
+    this.element.querySelector('.admin-reports-box').hidden = !reports;
+    if (reports) {
+      this.element.querySelector('.admin-reports').innerHTML = reports.length
+        ? `<ul class="players-list admin-list">${reports.map((r) => `<li>
+            <span class="players-name">${escapeHtml(r.about)}</span>
+            <span class="players-where">${ago((Date.now() - r.at) / 1000)} ago, by ${escapeHtml(r.by)}${r.reason ? ` · ${escapeHtml(r.reason)}` : ''}</span>
+            ${(r.said ?? []).length ? `<pre class="admin-log">${r.said.map((l) => escapeHtml(`${l.kind === 'chat' ? '' : `${l.kind}: `}${l.text}`)).join('\n')}</pre>` : ''}
+          </li>`).join('')}</ul>`
+        : '<p class="online-hint">Nobody has reported anybody.</p>';
+    }
     seen.innerHTML = state.log.length
       ? `<pre class="admin-log">${state.log.map((line) => escapeHtml(line)).join('\n')}</pre>`
       : '<p class="online-hint">The anti-cheat has seen nothing.</p>';

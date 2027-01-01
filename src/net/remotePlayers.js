@@ -5,7 +5,7 @@ import { WORLD_RADIUS } from '../geo/mercator.js';
 import { Avatar } from '../player/avatar.js';
 import { RocketTrail } from '../player/effects.js';
 import { HOTBAR } from '../player/player.js';
-import { FLAG, readSnapshotRow } from './protocol.js';
+import { FLAG, identify, readSnapshotRow } from './protocol.js';
 
 /**
  * Everybody else, in the world.
@@ -108,7 +108,8 @@ export function cleanPlayer(entry) {
   if (!Number.isSafeInteger(id)) return null;
   return {
     id,
-    name: String(entry.name ?? '').slice(0, 32),
+    ...identify(entry),
+    voice: entry.voice !== false,
     colour: cleanColour(entry.colour),
     world: String(entry.world ?? '').slice(0, 24),
     admin: !!entry.admin,
@@ -290,7 +291,7 @@ export class RemotePlayers {
     const entry = cleanPlayer(raw);
     if (!entry) return null;
     let p = this.players.get(entry.id);
-    if (p && p.name !== entry.name) {
+    if (p && p.key !== entry.key) {
       // A new account behind an old number: none of the old one's motion.
       p.snapshots.length = 0;
     }
@@ -310,6 +311,11 @@ export class RemotePlayers {
       this.players.set(entry.id, p);
     }
     p.name = entry.name;
+    p.badge = entry.badge;
+    p.key = entry.key;
+    p.shown = entry.shown;
+    p.handle = entry.handle;
+    p.voice = entry.voice;
     p.colour = entry.colour;
     p.world = entry.world;
     p.admin = !!entry.admin;
@@ -341,9 +347,9 @@ export class RemotePlayers {
     return this.players.get(id) ?? null;
   }
 
-  byName(name) {
-    const wanted = String(name).toLowerCase();
-    for (const p of this.players.values()) if (p.name.toLowerCase() === wanted) return p;
+  byKey(key) {
+    const wanted = String(key).toLowerCase();
+    for (const p of this.players.values()) if (p.key === wanted) return p;
     return null;
   }
 
@@ -585,7 +591,7 @@ export class RemotePlayers {
     p.tag.classList.toggle('party', party);
     p.tag.style.opacity = String(clamp(1.15 - p.distance / range, 0.35, 1));
     const name = p.tag.firstChild;
-    if (name.textContent !== p.name) name.textContent = p.name;
+    if (name.textContent !== p.shown) name.textContent = p.shown;
     // A heart drawn by the stylesheet and a count beside it: the heart glyph
     // itself is one a minimal font set does not have.
     const hearts = String(Math.ceil((p.health ?? 20) / 2));

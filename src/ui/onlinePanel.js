@@ -1,8 +1,8 @@
-import { BOOT, hostedServer, normaliseServer, relaunch, serverId } from '../core/boot.js';
-import { PUBLIC_SERVER } from '../net/publicServer.js';
+import { BOOT, hostedServer, mainServer, normaliseServer, relaunch, serverId } from '../core/boot.js';
 import { BODY } from '../geo/bodies.js';
 import { NAME_PATTERN, PASSWORD_MAX, PASSWORD_MIN, nameProblem, passwordProblem } from '../net/protocol.js';
 import { escapeHtml } from './worldmap.js';
+import { HAS_ACCOUNTS, HAS_LINKS, HAS_VOICE, PLATFORM, saves } from '../core/platform.js';
 
 /**
  * Playing online: where to connect, and who you are when you get there.
@@ -26,7 +26,7 @@ const RECENT_KEY = 'terraglide.servers';
 
 function recentServers() {
   try {
-    const list = JSON.parse(globalThis.localStorage?.getItem(RECENT_KEY) ?? '[]');
+    const list = JSON.parse(saves()?.getItem(RECENT_KEY) ?? '[]');
     return Array.isArray(list) ? list.filter((s) => typeof s === 'string').slice(0, 6) : [];
   } catch {
     return [];
@@ -36,7 +36,7 @@ function recentServers() {
 export function rememberServer(server) {
   try {
     const list = [server, ...recentServers().filter((s) => s !== server)].slice(0, 6);
-    globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list));
+    saves()?.setItem(RECENT_KEY, JSON.stringify(list));
   } catch {
     /* fine */
   }
@@ -50,7 +50,8 @@ export class OnlinePanel {
   constructor(root, session) {
     this.session = session;
     this.open = false;
-    this.mode = 'login';
+    /** 'guest', 'login' or 'signup'; null until one is picked. See renderJoin. */
+    this.mode = null;
     /** Set by the game: open the admin panel. */
     this.onAdmin = null;
     /** The server asked for the admin access code with the name being made. See renderJoin. */
@@ -152,15 +153,22 @@ export class OnlinePanel {
   }
 
   renderLocal() {
+    if (!HAS_LINKS) {
+      return `
+        <p class="online-intro">You are playing alone: everything you explore is kept in your own save.
+          Online, you fly with everybody else, in the same world.</p>
+        <div class="online-public"><button type="button" class="primary" data-action="public">Play online</button></div>
+        ${this.error ? `<p class="online-error">${escapeHtml(this.error)}</p>` : ''}`;
+    }
     const recent = recentServers();
-    const publicServer = normaliseServer(PUBLIC_SERVER);
+    const publicServer = mainServer();
     return `
       <p class="online-intro">You are playing locally: everything you explore is kept in this browser.
         Join a server to fly with other people — your local save stays exactly as it is,
         and nothing you do online is written into it.</p>
       ${publicServer ? `<div class="online-public">
         <button type="button" class="primary" data-action="public">Play on the public server</button>
-        <span>Everybody's discoveries on one map, parties and friends, voice. ${escapeHtml(serverId(publicServer))}</span>
+        <span>Everybody's discoveries on one map, parties and friends${HAS_VOICE ? ', voice' : ''}. ${escapeHtml(serverId(publicServer))}</span>
       </div>
       <p class="online-or">or join another server</p>` : ''}
       <form data-form="join" class="online-form">
@@ -183,7 +191,10 @@ export class OnlinePanel {
     const info = s.net.info;
     const where = escapeHtml(info?.name ?? serverId(s.server));
     const connecting = status === 'connecting' || status === 'idle' || ((status === 'closed' || status === 'failed') && !info);
-    const signup = this.mode === 'signup';
+    const guests = !!info?.features?.includes('guest');
+    // Nobody signed in here before: the quickest way in first.
+    const mode = !HAS_ACCOUNTS ? 'guest' : this.mode === 'guest' && !guests ? 'login' : this.mode ?? (guests ? 'guest' : 'login');
+    const signup = mode === 'signup';
     const head = `
       <div class="online-server">
         <strong>${where}</strong>
@@ -197,12 +208,30 @@ export class OnlinePanel {
         ${detail}
         <div class="online-actions"><button type="button" data-action="local">Play locally instead</button></div>`;
     }
-    return `${head}
+    const local = '<div class="online-actions"><button type="button" data-action="local">Play locally instead</button></div>';
+    const error = this.error ? `<p class="online-error">${escapeHtml(this.error)}</p>` : '';
+    const tabs = !HAS_ACCOUNTS ? '' : `
       <div class="online-tabs">
-        <button type="button" data-action="tab-login" class="${signup ? '' : 'active'}">Sign in</button>
+        ${guests ? `<button type="button" data-action="tab-guest" class="${mode === 'guest' ? 'active' : ''}">Play as a guest</button>` : ''}
+        <button type="button" data-action="tab-login" class="${mode === 'login' ? 'active' : ''}">Sign in</button>
         <button type="button" data-action="tab-signup" class="${signup ? 'active' : ''}"
           ${info && !info.signups ? 'disabled title="This server is not taking new accounts"' : ''}>Make an account</button>
-      </div>
+      </div>`;
+    if (mode === 'guest') {
+      return `${head}${tabs}
+      <form data-form="guest" class="online-form">
+        <label>Name
+          <input name="name" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Leave it blank for a made-up one"
+            pattern="${NAME_PATTERN.source.slice(1, -1)}" value="${escapeHtml(this.name ?? s.net.guest?.name ?? '')}" />
+        </label>
+        <p class="online-hint">No password. Any name no other guest in the game has, 3–16 letters, numbers or _.
+          You can explore, chat and play with everybody; what you explore is not kept for next time and does not
+          count towards the world's total.</p>
+        <button type="submit" class="primary" ${this.busy ? 'disabled' : ''}>${this.busy ? 'One moment…' : 'Play'}</button>
+      </form>
+      ${error}${local}`;
+    }
+    return `${head}${tabs}
       <form data-form="${signup ? 'signup' : 'login'}" class="online-form">
         <label>Username
           <input name="name" type="text" maxlength="16" autocomplete="username" spellcheck="false"
@@ -216,8 +245,7 @@ export class OnlinePanel {
         ${signup ? '<p class="online-hint">3–16 letters, numbers or _. Other players use it to /tpa you. You get a colour of your own.</p>' : ''}
         <button type="submit" class="primary" ${this.busy ? 'disabled' : ''}>${this.busy ? 'One moment…' : signup ? 'Make account and play' : 'Sign in'}</button>
       </form>
-      ${this.error ? `<p class="online-error">${escapeHtml(this.error)}</p>` : ''}
-      <div class="online-actions"><button type="button" data-action="local">Play locally instead</button></div>`;
+      ${error}${local}`;
   }
 
   renderSignedIn() {
@@ -230,14 +258,15 @@ export class OnlinePanel {
         <span>${escapeHtml(s.net.info?.motd ?? '')}</span>
         <em>${others + 1} online · you are on ${escapeHtml(BODY.name)}</em>
       </div>
-      <p class="online-you"><i style="--player:${escapeHtml(you.colour)}"></i>
-        Signed in as <strong>${escapeHtml(you.name)}</strong>${you.adminRole ? ' (admin)' : ''}
+      <p class="online-you">${PLATFORM?.avatar && you.badge === PLATFORM.id ? `<img src="${escapeHtml(PLATFORM.avatar)}" alt="" width="24" height="24" />` : ''}<i style="--player:${escapeHtml(you.colour)}"></i>
+        ${s.isGuest ? 'Playing as' : 'Signed in as'} <strong>${escapeHtml(you.shown)}</strong>${you.adminRole ? ' (admin)' : ''}
         ${you.adminRole ? '<button type="button" class="mini" data-action="admin">Admin panel</button>' : ''}</p>
-      <p class="online-hint">Invite someone: <code>${escapeHtml(inviteLink(s.net.info))}</code>
+      ${s.isGuest ? this.renderGuest() : ''}
+      ${HAS_LINKS ? `<p class="online-hint">Invite someone: <code>${escapeHtml(inviteLink(s.net.info))}</code>
         <button type="button" class="mini" data-action="copy-invite">copy</button></p>
       ${onlyHere(inviteLink(s.net.info)) ? `<p class="online-note">That address only works on this computer. Friends on your
-        network need this machine's own address, and friends elsewhere a tunnel or a host — HOSTING.md shows both.</p>` : ''}
-      <details class="online-password"${this.passwordNote ? ' open' : ''}>
+        network need this machine's own address, and friends elsewhere a tunnel or a host — HOSTING.md shows both.</p>` : ''}` : ''}
+      ${you.badge ? '' : `<details class="online-password"${this.passwordNote ? ' open' : ''}>
         <summary>Change password</summary>
         <form data-form="password" class="online-form">
           <input name="username" type="text" autocomplete="username" value="${escapeHtml(you.name)}" hidden />
@@ -250,10 +279,22 @@ export class OnlinePanel {
           <button type="submit">Change password</button>
         </form>
         ${this.passwordNote ? `<p class="${this.passwordNote.ok ? 'online-note' : 'online-error'}">${escapeHtml(this.passwordNote.text)}</p>` : ''}
-      </details>
+      </details>`}
       <div class="online-actions">
-        <button type="button" data-action="signout">Sign out</button>
+        ${HAS_ACCOUNTS ? `<button type="button" data-action="signout">${s.isGuest ? 'Stop being a guest' : 'Sign out'}</button>` : ''}
         <button type="button" data-action="local">Back to playing locally</button>
+      </div>`;
+  }
+
+  /** What a guest can do about being one. */
+  renderGuest() {
+    return `
+      <p class="online-note">You are a guest: what you explore is not kept for next time, and does not count towards
+        the world's total. ${HAS_ACCOUNTS ? 'An account keeps it, with what you have explored so far.' : PLATFORM?.login ? 'Logged in, it is kept and it counts.' : ''}</p>
+      <div class="online-actions">
+        ${HAS_ACCOUNTS ? '<button type="button" class="primary" data-action="make-account">Make an account</button>' : ''}
+        ${PLATFORM?.login && this.session.net.has(PLATFORM.id) ? `<button type="button" class="primary" data-action="platform-login">${escapeHtml(PLATFORM.loginLabel ?? 'Log in')}</button>` : ''}
+        <button type="button" data-action="rename">Pick another name</button>
       </div>`;
   }
 
@@ -266,12 +307,28 @@ export class OnlinePanel {
         this.element.querySelector('input[name=server]').value = button.dataset.server;
         break;
       case 'public': {
-        const server = normaliseServer(PUBLIC_SERVER);
+        const server = mainServer();
         if (!server) break;
         rememberServer(server);
         relaunch({ mode: 'online', server, reason: 'Joining the public server' });
         break;
       }
+      case 'make-account':
+      case 'rename':
+        this.mode = action === 'rename' ? 'guest' : 'signup';
+        this.error = '';
+        this.session.net.askAgain();
+        this.render();
+        break;
+      case 'platform-login':
+        // The server is asked again once the platform knows who it is.
+        Promise.resolve().then(() => PLATFORM.login()).then((ok) => ok && this.session?.net.reopen(), () => {});
+        break;
+      case 'tab-guest':
+        this.mode = 'guest';
+        this.error = '';
+        this.render();
+        break;
       case 'tab-login':
         this.mode = 'login';
         this.error = '';
@@ -331,6 +388,15 @@ export class OnlinePanel {
       return;
     }
     const name = String(data.get('name') ?? '').trim();
+    if (kind === 'guest') {
+      this.name = name;
+      const problem = name ? nameProblem(name) : null;
+      this.busy = !problem;
+      this.error = problem ?? '';
+      this.render();
+      if (!problem) this.session.net.joinAsGuest(name);
+      return;
+    }
     const password = String(data.get('password') ?? '');
     this.name = name;
     const problem = nameProblem(name) ?? (kind === 'signup' ? passwordProblem(password) : null);

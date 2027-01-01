@@ -1,6 +1,7 @@
 import { Emitter } from '../core/events.js';
 import { BOOT, serverId } from '../core/boot.js';
 import { PROTOCOL_VERSION } from './protocol.js';
+import { PLATFORM, saves } from '../core/platform.js';
 
 /**
  * The connection to a server: one WebSocket, kept open.
@@ -21,6 +22,8 @@ import { PROTOCOL_VERSION } from './protocol.js';
  */
 
 const TOKEN_KEY = 'terraglide.session.';
+/** Who this browser is as a guest on a server: { token, name }. */
+const GUEST_KEY = 'terraglide.guest.';
 /** Backoff between reconnects: a second, doubling, never more than this. */
 const MAX_BACKOFF_MS = 15000;
 const PING_EVERY_MS = 2000;
@@ -28,7 +31,7 @@ const PING_EVERY_MS = 2000;
 /** The session this browser keeps for a server, if it has one: what a page signs back in with. */
 export function savedToken(server) {
   try {
-    return globalThis.localStorage?.getItem(TOKEN_KEY + serverId(server)) ?? null;
+    return saves()?.getItem(TOKEN_KEY + serverId(server)) ?? null;
   } catch {
     return null;
   }
@@ -46,6 +49,8 @@ function cleanInfo(info) {
     signups: info.signups !== false,
     joinCode: !!info.joinCode,
     pvp: !!info.pvp,
+    /** What this server takes that an older one does not: see the server's publicInfo. */
+    features: Array.isArray(info.features) ? info.features.filter((f) => typeof f === 'string').slice(0, 32) : [],
     worlds: Array.isArray(info.worlds) ? info.worlds.filter((w) => typeof w === 'string').slice(0, 32) : [],
     lan: Array.isArray(info.lan) ? info.lan.filter((a) => typeof a === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(a)).slice(0, 8) : [],
   };
@@ -76,11 +81,37 @@ export class NetClient extends Emitter {
   set token(value) {
     try {
       const key = TOKEN_KEY + serverId(this.server);
-      if (value) globalThis.localStorage?.setItem(key, value);
-      else globalThis.localStorage?.removeItem(key);
+      if (value) saves()?.setItem(key, value);
+      else saves()?.removeItem(key);
     } catch {
       /* private mode: you will be asked for the password next time */
     }
+  }
+
+  /** Who this browser is there as a guest, or null. */
+  get guest() {
+    try {
+      const saved = JSON.parse(saves()?.getItem(GUEST_KEY + serverId(this.server)) ?? 'null');
+      return saved && typeof saved === 'object'
+        ? { token: String(saved.token ?? ''), name: String(saved.name ?? '') } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  set guest(value) {
+    try {
+      const key = GUEST_KEY + serverId(this.server);
+      if (value) saves()?.setItem(key, JSON.stringify(value));
+      else saves()?.removeItem(key);
+    } catch {
+      /* a new guest next time */
+    }
+  }
+
+  /** Does the server know about this? Nothing newer is sent to one that does not say so. */
+  has(feature) {
+    return !!this.info?.features.includes(feature);
   }
 
   /** Milliseconds on the server's clock, now. */
@@ -191,8 +222,8 @@ export class NetClient extends Emitter {
           // A sign-in typed while the connection was down goes now.
           this.send(this.queued);
           this.queued = null;
-        } else if (this.token && !this.signedIn) this.send({ t: 'resume', token: this.token });
-        else this.emit('needsAuth', m);
+        } else if (this.signedIn) this.emit('needsAuth', m);
+        else this.signIn(m);
         break;
       case 'pong': {
         const now = Date.now();
@@ -212,11 +243,28 @@ export class NetClient extends Emitter {
       case 'auth':
         if (m.ok) {
           this.signedIn = true;
-          if (m.token) this.token = m.token;
+          this.asking = false;
+          // A guest's is another kind of token, kept apart: signing out of an
+          // account must not leave somebody a guest who never was one.
+          if (m.you?.tag === 'guest') this.guest = { token: String(m.token ?? ''), name: String(m.you.name ?? '') };
+          else {
+            if (m.token) this.token = m.token;
+            this.guest = null;
+          }
           this.setStatus('signedIn');
         } else if (m.expired) {
           this.token = null;
           this.emit('needsAuth', m);
+        } else if (m.from === 'platform') {
+          // The platform says who they are and the server could not check it,
+          // or does not take that yet: in as a guest meanwhile.
+          this.joinAsGuest();
+          return;
+        } else if (m.from === 'guest' && PLATFORM?.lobby && !this.nameless) {
+          // The name they had is somebody else's now. Any other will do.
+          this.nameless = true;
+          this.send({ t: 'guest', token: this.guest?.token ?? '', platform: PLATFORM.id });
+          return;
         }
         break;
       case 'kick':
@@ -232,9 +280,74 @@ export class NetClient extends Emitter {
     this.emit(m.t, m);
   }
 
+  /**
+   * Whoever this browser is there already: an account it is signed in to, a
+   * platform's player, a guest who was here before. Otherwise it is asked.
+   */
+  async signIn(m) {
+    const ws = this.ws;
+    if (this.asking) {
+      this.emit('needsAuth', m);
+      return;
+    }
+    if (PLATFORM?.signIn && this.has('crazygames')) {
+      const token = await Promise.resolve().then(() => PLATFORM.signIn()).catch(() => null);
+      if (this.ws !== ws || this.signedIn) return;
+      if (token) {
+        this.send({ t: 'platform', platform: PLATFORM.id, token, guest: this.guest?.token ?? '' });
+        return;
+      }
+    }
+    if (this.token) this.send({ t: 'resume', token: this.token });
+    else if (this.has('guest') && (this.guest || PLATFORM?.lobby)) this.joinAsGuest();
+    else this.emit('needsAuth', m);
+  }
+
+  /** In as a guest: with a name asked for, or the one from before, or whatever the server gives. */
+  joinAsGuest(name = null) {
+    const was = this.guest;
+    this.nameless = false;
+    this.asking = false;
+    this.sendOrQueue({
+      t: 'guest', token: was?.token ?? '', name: name ?? was?.name ?? '', ...(PLATFORM?.id ? { platform: PLATFORM.id } : {}),
+    });
+  }
+
+  /**
+   * Back to the question of who you are, without leaving the server: a guest
+   * picking another name, or making an account. What they were as a guest is
+   * kept until they are somebody else.
+   */
+  askAgain() {
+    this.asking = true;
+    this.reopen();
+  }
+
+  /** Sign in afresh, as whoever the platform now says this is. */
+  reopen() {
+    this.signedIn = false;
+    this.wanted = true;
+    this.kicked = null;
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      ws.onclose = null;
+      ws.onmessage = null;
+      try {
+        ws.close(1000, 'signing in again');
+      } catch {
+        /* already gone */
+      }
+    }
+    clearInterval(this.pinger);
+    clearTimeout(this.retryTimer);
+    this.connect();
+  }
+
   /** `adminCode` only for a name the server keeps for an admin: see the server's Accounts.signup. */
   signup(name, password, code, adminCode = '') {
-    this.sendOrQueue({ t: 'signup', name, password, code, ...(adminCode ? { adminCode } : {}) });
+    // What was explored as a guest comes along.
+    this.sendOrQueue({ t: 'signup', name, password, code, ...(adminCode ? { adminCode } : {}), ...(this.guest?.token ? { guest: this.guest.token } : {}) });
   }
 
   login(name, password) {
@@ -255,6 +368,7 @@ export class NetClient extends Emitter {
   logout() {
     this.send({ t: 'logout' });
     this.token = null;
+    this.guest = null;
   }
 }
 

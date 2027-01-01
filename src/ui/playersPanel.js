@@ -4,7 +4,8 @@ import { formatDistance } from '../core/units.js';
 import { BOOT } from '../core/boot.js';
 import { BODIES } from '../geo/bodies.js';
 import { bearing, haversine } from '../geo/mercator.js';
-import { MAX_HEALTH, TPA_TIMEOUT_S } from '../net/protocol.js';
+import { MAX_HEALTH, TPA_TIMEOUT_S, identify } from '../net/protocol.js';
+import { HAS_LINKS, HAS_VOICE } from '../core/platform.js';
 import { escapeHtml } from './worldmap.js';
 
 /**
@@ -42,7 +43,7 @@ export class PlayersPanel {
     this.element.innerHTML = `
       <div class="players-dynamic"></div>
       <form class="players-add" autocomplete="off">
-        <input type="text" name="who" maxlength="16" placeholder="A player's name" spellcheck="false" list="players-names" />
+        <input type="text" name="who" maxlength="32" placeholder="A player's name" spellcheck="false" list="players-names" />
         <datalist id="players-names"></datalist>
         <button type="submit" class="mini" data-add="friend">Add friend</button>
         <button type="submit" class="mini" data-add="party">Invite to party</button>
@@ -124,17 +125,26 @@ export class PlayersPanel {
       case 'close':
         return this.close();
       case 'tpa':
-        if (p) this.session.chat(`/tpa ${p.name}`);
+        if (p) this.session.chat(`/tpa ${p.handle}`);
         return;
       case 'tpahere':
-        if (p) this.session.chat(`/tpahere ${p.name}`);
+        if (p) this.session.chat(`/tpahere ${p.handle}`);
         return;
       case 'msg':
-        if (p) this.onWhisper?.(p.name);
+        if (p) this.onWhisper?.(p.handle);
         return;
       case 'mute':
-        if (p && this.voice) this.voice.mute(p.id, !this.voice.isMuted(p.id));
+        if (p) this.session.mute(p, !this.session.isMuted(p));
         this.render();
+        return;
+      case 'unmute': {
+        const who = this.session.mutes.get(button.dataset.key);
+        if (who) this.session.mute(who, false);
+        return this.render();
+      }
+      case 'report':
+        // The reason is typed in the chat, where the whole of it can be seen.
+        if (p) this.onReport?.(p.handle);
         return;
       case 'accept':
       case 'deny':
@@ -200,38 +210,39 @@ export class PlayersPanel {
         where = `${formatDistance(d, units)} <i class="players-arrow" style="transform:rotate(${deg.toFixed(0)}deg)"></i>`;
       } else where = 'landing…';
       const hearts = p.dead ? 'dead' : `<i class="heart-icon"></i>${Math.ceil((p.health ?? MAX_HEALTH) / 2)}`;
-      const overlay = session.overlays.get(p.name.toLowerCase());
+      const overlay = session.overlays.get(p.key);
       return `
         <li style="--player:${escapeHtml(p.colour)}">
           <i class="players-dot"></i>
-          <span class="players-name">${escapeHtml(p.name)}${p.admin ? ' <em>admin</em>' : ''}${p.talking && !p.dead ? ' <em class="players-talking">talking</em>' : ''}</span>
+          <span class="players-name">${escapeHtml(p.shown)}${p.admin ? ' <em>admin</em>' : ''}${p.talking && !p.dead ? ' <em class="players-talking">talking</em>' : ''}</span>
           <span class="players-where">${where}</span>
           <span class="players-hearts">${hearts}</span>
           <span class="players-buttons">
-            <button type="button" class="mini" data-action="tpa" data-id="${p.id}" title="Ask to teleport to ${escapeHtml(p.name)}">TPA</button>
-            <button type="button" class="mini" data-action="tpahere" data-id="${p.id}" title="Ask ${escapeHtml(p.name)} to teleport to you">Bring</button>
+            <button type="button" class="mini" data-action="tpa" data-id="${p.id}" title="Ask to teleport to ${escapeHtml(p.shown)}">TPA</button>
+            <button type="button" class="mini" data-action="tpahere" data-id="${p.id}" title="Ask ${escapeHtml(p.shown)} to teleport to you">Bring</button>
             <button type="button" class="mini" data-action="msg" data-id="${p.id}" title="Whisper">Msg</button>
-            ${session.isFriend(p.name) || session.friends.outgoing.some((f) => f.key === p.name.toLowerCase()) ? '' : `<button type="button" class="mini" data-action="friend-add" data-name="${escapeHtml(p.name)}" title="Ask ${escapeHtml(p.name)} to be friends">Friend</button>`}
-            ${session.inParty(p.name) || (session.party && !session.partyLeader) ? '' : `<button type="button" class="mini" data-action="party-invite" data-name="${escapeHtml(p.name)}" title="Invite ${escapeHtml(p.name)} to your party">Party</button>`}
-            ${this.voice && here ? `<button type="button" class="mini${this.voice.isMuted(p.id) ? ' on' : ''}" data-action="mute" data-id="${p.id}" title="Stop hearing ${escapeHtml(p.name)} on voice">${this.voice.isMuted(p.id) ? 'Unmute' : 'Mute'}</button>` : ''}
+            ${session.isGuest || p.badge === 'guest' || session.isFriend(p) || session.friends.outgoing.some((f) => f.key === p.key) ? '' : `<button type="button" class="mini" data-action="friend-add" data-name="${escapeHtml(p.handle)}" title="Ask ${escapeHtml(p.shown)} to be friends">Friend</button>`}
+            ${session.inParty(p) || (session.party && !session.partyLeader) ? '' : `<button type="button" class="mini" data-action="party-invite" data-name="${escapeHtml(p.handle)}" title="Invite ${escapeHtml(p.shown)} to your party">Party</button>`}
+            <button type="button" class="mini${session.isMuted(p) ? ' on' : ''}" data-action="mute" data-id="${p.id}" title="Stop seeing what ${escapeHtml(p.shown)} says, and hearing them">${session.isMuted(p) ? 'Unmute' : 'Mute'}</button>
+            ${session.net.has('report') ? `<button type="button" class="mini" data-action="report" data-id="${p.id}" title="Tell whoever runs the server about ${escapeHtml(p.shown)}">Report</button>` : ''}
           </span>
-          ${here || mapped.has(p.name.toLowerCase()) ? `<label class="players-tick"><input type="checkbox" data-watch="trail" data-key="${escapeHtml(p.name.toLowerCase())}" ${overlay?.showTrail ? 'checked' : ''}/> trail</label>
-          <label class="players-tick"><input type="checkbox" data-watch="explored" data-key="${escapeHtml(p.name.toLowerCase())}" ${overlay?.showExplored ? 'checked' : ''}/> discovered</label>` : ''}
+          ${here || mapped.has(p.key) ? `<label class="players-tick"><input type="checkbox" data-watch="trail" data-key="${escapeHtml(p.key)}" ${overlay?.showTrail ? 'checked' : ''}/> trail</label>
+          <label class="players-tick"><input type="checkbox" data-watch="explored" data-key="${escapeHtml(p.key)}" ${overlay?.showExplored ? 'checked' : ''}/> discovered</label>` : ''}
         </li>`;
     }).join('');
-    const online = new Set(list.map((p) => p.name.toLowerCase()));
+    const online = new Set(list.map((p) => p.key));
     const offline = session.atlas.filter((a) => !online.has(a.key));
     const requests = [...session.requests.values()].map((r) => {
       const left = Math.max(0, Math.ceil((r.expiresIn ?? TPA_TIMEOUT_S) - (performance.now() - r.at) / 1000));
       return `<li class="players-request">
-        <b style="--player:${escapeHtml(r.from.colour)}">${escapeHtml(r.from.name)}</b>
+        <b style="--player:${escapeHtml(r.from.colour)}">${escapeHtml(r.from.shown)}</b>
         ${r.kind === 'tpa' ? 'wants to come to you' : 'wants you to come to them'} · ${left}s
         <button type="button" class="mini primary" data-action="accept" data-id="${r.id}">Accept</button>
         <button type="button" class="mini" data-action="deny" data-id="${r.id}">Deny</button>
       </li>`;
     }).join('');
     const names = this.element.querySelector('#players-names');
-    const nameList = list.map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join('');
+    const nameList = list.map((p) => `<option value="${escapeHtml(p.handle)}"></option>`).join('');
     if (names.innerHTML !== nameList) names.innerHTML = nameList;
     const html = `
       <div class="panel-head">
@@ -245,8 +256,9 @@ export class PlayersPanel {
         ${this.renderFriends()}
         <h3>Online</h3>
         <p class="players-you" style="--player:${escapeHtml(session.you?.colour ?? '#ccc')}">
-          <i class="players-dot"></i> ${escapeHtml(session.you?.name ?? '')} (you) · ${escapeHtml(BODIES[BOOT.world].name)}</p>
-        ${rows ? `<ul class="players-list">${rows}</ul>` : '<p class="players-empty">Nobody else is online yet. Send them an invite from the Online panel.</p>'}
+          <i class="players-dot"></i> ${escapeHtml(session.you?.shown ?? '')} (you) · ${escapeHtml(BODIES[BOOT.world].name)}</p>
+        ${rows ? `<ul class="players-list">${rows}</ul>` : `<p class="players-empty">Nobody else is online yet.${HAS_LINKS ? ' Send them an invite from the Online panel.' : ''}</p>`}
+        ${this.renderMuted()}
         <h3>Discoveries on ${escapeHtml(BODIES[BOOT.world].name)}</h3>
         <label class="players-tick everyone"><input type="checkbox" data-watch="explored" data-key="*" ${session.watchingAll.explored ? 'checked' : ''}/>
           Show everyone's discoveries on the map</label>
@@ -255,13 +267,14 @@ export class PlayersPanel {
         ${offline.length ? `<ul class="players-list offline">${offline.map((a) => {
           const overlay = session.overlays.get(a.key);
           return `<li style="--player:${escapeHtml(a.colour)}"><i class="players-dot"></i>
-            <span class="players-name">${escapeHtml(a.name)}</span><span class="players-where">offline</span>
+            <span class="players-name">${escapeHtml(identify(a).shown)}</span><span class="players-where">offline</span>
             <label class="players-tick"><input type="checkbox" data-watch="trail" data-key="${escapeHtml(a.key)}" ${overlay?.showTrail ? 'checked' : ''}/> trail</label>
             <label class="players-tick"><input type="checkbox" data-watch="explored" data-key="${escapeHtml(a.key)}" ${overlay?.showExplored ? 'checked' : ''}/> discovered</label></li>`;
         }).join('')}</ul>` : ''}
         <p class="players-help">Type <code>/tpa name</code>, <code>/tpahere name</code>, <code>/tpaccept</code>, <code>/tpdeny</code> in chat
           (<kbd>${escapeHtml(keybinds.labelFor('chat'))}</kbd>) — or use the buttons. Requests last ${TPA_TIMEOUT_S} seconds.
-          Friends: <code>/friend add name</code>. Parties: <code>/party invite name</code>, <code>/pc message</code> to talk to the party.</p>
+          Friends: <code>/friend add name</code>. Parties: <code>/party invite name</code>, <code>/pc message</code> to talk to the party.
+          <code>/mute name</code> hides what somebody says; <code>/report name why</code> tells whoever runs the server.</p>
       </div>`;
     // Only when something changed, and keeping the scroll where it was.
     if (html === this.lastHtml) return;
@@ -273,12 +286,22 @@ export class PlayersPanel {
     if (next) next.scrollTop = scroll;
   }
 
+  /** Who you have muted and is not in the list above to be unmuted there. */
+  renderMuted() {
+    const here = new Set(this.session.players().map((p) => p.key));
+    const away = [...this.session.mutes.values()].filter((m) => !here.has(m.key));
+    if (!away.length) return '';
+    return `<h3>Muted</h3><ul class="players-list offline">${away.slice(-20).map((m) => `<li>
+      <span class="players-name">${escapeHtml(m.shown)}</span><span class="players-where">offline</span>
+      <span class="players-buttons"><button type="button" class="mini" data-action="unmute" data-key="${escapeHtml(m.key)}">Unmute</button></span></li>`).join('')}</ul>`;
+  }
+
   /** Your party: who, where, the tick for teleporting together, its waypoints. */
   renderParty(me, units) {
     const session = this.session;
     const invites = [...session.partyInvites.values()].map((invite) => `
       <li class="players-request">
-        <b style="--player:${escapeHtml(invite.from.colour)}">${escapeHtml(invite.from.name)}</b> invites you to their party
+        <b style="--player:${escapeHtml(invite.from.colour)}">${escapeHtml(invite.from.shown)}</b> invites you to their party
         <button type="button" class="mini primary" data-action="party-accept" data-id="${invite.id}">Join</button>
         <button type="button" class="mini" data-action="party-deny" data-id="${invite.id}">No thanks</button>
       </li>`).join('');
@@ -287,11 +310,11 @@ export class PlayersPanel {
       return `<h3>Party</h3>
         ${invites ? `<ul class="players-list">${invites}</ul>` : ''}
         <p class="players-empty">Not in a party. Press <b>Party</b> next to someone — or type a name below — to start one:
-          voice that reaches your party anywhere, waypoints of your own, and teleporting together.</p>`;
+          ${HAS_VOICE ? 'voice that reaches your party anywhere, ' : 'a chat and '}waypoints of your own, and teleporting together.</p>`;
     }
-    const mine = session.you?.name?.toLowerCase();
+    const mine = session.you?.key;
     const leading = party.leader === mine;
-    const remote = new Map(session.players().map((p) => [p.name.toLowerCase(), p]));
+    const remote = new Map(session.players().map((p) => [p.key, p]));
     const members = party.members.map((m) => {
       const p = remote.get(m.key);
       let where = m.online ? `on ${escapeHtml(BODIES[m.world]?.name ?? m.world)}` : 'offline';
@@ -302,17 +325,17 @@ export class PlayersPanel {
         ? leading ? '' : `<label class="players-tick"><input type="checkbox" data-together ${m.together ? 'checked' : ''}/> teleport with the party</label>`
         : leading
           // Only somebody who is on can be handed the party (the server's promote).
-          ? `${m.online ? `<button type="button" class="mini" data-action="party-leader" data-name="${escapeHtml(m.name)}">Make leader</button>` : ''}
-             <button type="button" class="mini" data-action="party-kick" data-name="${escapeHtml(m.name)}">Remove</button>`
+          ? `${m.online ? `<button type="button" class="mini" data-action="party-leader" data-name="${escapeHtml(m.handle)}">Make leader</button>` : ''}
+             <button type="button" class="mini" data-action="party-kick" data-name="${escapeHtml(m.handle)}">Remove</button>`
           : '';
       return `<li style="--player:${escapeHtml(m.colour)}">
         <i class="players-dot"></i>
-        <span class="players-name">${escapeHtml(m.name)}${m.leader ? ' <em>leader</em>' : ''}${m.together && m.key !== mine ? ' <em>comes along</em>' : ''}</span>
+        <span class="players-name">${escapeHtml(m.shown)}${m.leader ? ' <em>leader</em>' : ''}${m.together && m.key !== mine ? ' <em>comes along</em>' : ''}</span>
         <span class="players-where">${where}</span>
         <span class="players-buttons">${buttons}</span>
       </li>`;
     }).join('');
-    const invited = party.invited.map((w) => `<li class="players-invited"><span class="players-name">${escapeHtml(w.name)}</span><span class="players-where">invited</span></li>`).join('');
+    const invited = party.invited.map((w) => `<li class="players-invited"><span class="players-name">${escapeHtml(w.shown)}</span><span class="players-where">invited</span></li>`).join('');
     const marks = session.partyWaypoints().map((w) => `
       <li style="--player:${escapeHtml(w.colour)}">
         <i class="players-dot square"></i>
@@ -323,7 +346,7 @@ export class PlayersPanel {
     return `<h3>Party <span class="players-count">${party.members.length} of 8</span></h3>
       ${invites ? `<ul class="players-list">${invites}</ul>` : ''}
       <ul class="players-list party">${members}${invited}</ul>
-      ${settings.get('voiceMode') === 'off' || !settings.get('partyVoice')
+      ${HAS_VOICE && (settings.get('voiceMode') === 'off' || !settings.get('partyVoice'))
         ? `<p class="players-note">A party talks over the radio: you hear each other anywhere, on any world.
           ${settings.get('voiceMode') === 'off' ? 'Your voice is off.' : 'Party voice is off.'}
           <button type="button" class="mini" data-action="voice-on">Turn it on</button></p>`
@@ -338,27 +361,32 @@ export class PlayersPanel {
 
   /** Friends, and the requests either way. */
   renderFriends() {
+    // A guest is nobody tomorrow, and friends are for keeps.
+    if (this.session.isGuest) {
+      return `<h3>Friends</h3>
+        <p class="players-empty">Guests cannot keep friends. Online (<kbd>${escapeHtml(keybinds.labelFor('online'))}</kbd>) has how to sign in, and keeps what you have explored.</p>`;
+    }
     const { friends, incoming, outgoing } = this.session.friends;
     const asking = incoming.map((w) => `
       <li class="players-request">
-        <b style="--player:${escapeHtml(w.colour)}">${escapeHtml(w.name)}</b> wants to be friends
-        <button type="button" class="mini primary" data-action="friend-accept" data-name="${escapeHtml(w.name)}">Accept</button>
-        <button type="button" class="mini" data-action="friend-deny" data-name="${escapeHtml(w.name)}">Deny</button>
+        <b style="--player:${escapeHtml(w.colour)}">${escapeHtml(w.shown)}</b> wants to be friends
+        <button type="button" class="mini primary" data-action="friend-accept" data-name="${escapeHtml(w.handle)}">Accept</button>
+        <button type="button" class="mini" data-action="friend-deny" data-name="${escapeHtml(w.handle)}">Deny</button>
       </li>`).join('');
     const rows = friends.slice().sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)).map((w) => `
       <li style="--player:${escapeHtml(w.colour)}" class="${w.online ? '' : 'offline'}">
         <i class="players-dot"></i>
-        <span class="players-name">${escapeHtml(w.name)}</span>
+        <span class="players-name">${escapeHtml(w.shown)}</span>
         <span class="players-where">${w.online ? `on ${escapeHtml(BODIES[w.world]?.name ?? w.world)}` : 'offline'}</span>
         <span class="players-buttons">
-          ${w.online ? `<button type="button" class="mini" data-action="friend-tpa" data-name="${escapeHtml(w.name)}">TPA</button>` : ''}
-          ${w.online && !this.session.inParty(w.name) ? `<button type="button" class="mini" data-action="party-invite" data-name="${escapeHtml(w.name)}">Party</button>` : ''}
-          <button type="button" class="mini" data-action="friend-remove" data-name="${escapeHtml(w.name)}">Remove</button>
+          ${w.online ? `<button type="button" class="mini" data-action="friend-tpa" data-name="${escapeHtml(w.handle)}">TPA</button>` : ''}
+          ${w.online && !this.session.inParty(w) ? `<button type="button" class="mini" data-action="party-invite" data-name="${escapeHtml(w.handle)}">Party</button>` : ''}
+          <button type="button" class="mini" data-action="friend-remove" data-name="${escapeHtml(w.handle)}">Remove</button>
         </span>
       </li>`).join('');
     const pending = outgoing.map((w) => `
-      <li class="offline"><span class="players-name">${escapeHtml(w.name)}</span><span class="players-where">asked</span>
-        <span class="players-buttons"><button type="button" class="mini" data-action="friend-remove" data-name="${escapeHtml(w.name)}">Take back</button></span></li>`).join('');
+      <li class="offline"><span class="players-name">${escapeHtml(w.shown)}</span><span class="players-where">asked</span>
+        <span class="players-buttons"><button type="button" class="mini" data-action="friend-remove" data-name="${escapeHtml(w.handle)}">Take back</button></span></li>`).join('');
     const online = friends.filter((f) => f.online).length;
     return `<h3>Friends <span class="players-count">${online} of ${friends.length} online</span></h3>
       ${asking ? `<ul class="players-list">${asking}</ul>` : ''}
@@ -427,7 +455,7 @@ export class RequestPrompts {
           ? `<em>from ${escapeHtml(BODIES[r.from.world]?.name ?? r.from.world)}</em>` : '';
         return `
         <div class="tp-prompt${r.kind === 'party' ? ' party' : ''}" data-prompt="${r.kind}:${r.id}" style="--player:${escapeHtml(r.from.colour)}">
-          <div class="tp-text"><b>${escapeHtml(r.from.name)}</b> ${text} ${elsewhere}</div>
+          <div class="tp-text"><b>${escapeHtml(r.from.shown)}</b> ${text} ${elsewhere}</div>
           <div class="tp-bar"><i></i></div>
           <div class="tp-buttons">
             <button type="button" class="primary" data-answer="yes" data-kind="${r.kind}" data-id="${r.id}">${r.kind === 'party' ? 'Join' : 'Accept'}${i === 0 ? ` <kbd>${yes}</kbd>` : ''}</button>

@@ -40,6 +40,7 @@ function cleanStatus(body) {
     name: typeof body.name === 'string' ? body.name.slice(0, 80) : '',
     online: count(body.online),
     max: count(body.max),
+    features: Array.isArray(body.features) ? body.features.filter((f) => typeof f === 'string').slice(0, 32) : [],
     friends,
   };
 }

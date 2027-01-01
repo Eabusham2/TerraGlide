@@ -115,7 +115,7 @@ function dropPrefUnsent(key) {
 function shownPrefs() {
   return Object.fromEntries(SOCIAL_PREFS.map((key) => [key, prefValue(key)]));
 }
-import { FLAG, SPEED_MODE_COOLDOWN_S, encodeState, nameKey } from './protocol.js';
+import { FLAG, SPEED_MODE_COOLDOWN_S, encodeState, identify, nameKey, splitHandle } from './protocol.js';
 
 /**
  * Playing on a server, from the page's side.
@@ -196,6 +196,14 @@ export class OnlineSession extends Emitter {
     this.party = null;
     /** Party invitations waiting for an answer, by party id. */
     this.partyInvites = new Map();
+    /**
+     * Who you have muted on this server, by key: nothing they say, ask or
+     * invite reaches you, and nobody is told. Kept in this browser.
+     */
+    this.mutesKey = `muted.${serverId(BOOT.server)}`;
+    const muted = readJSON(this.mutesKey, {});
+    this.mutes = new Map(Object.entries(muted && typeof muted === 'object' ? muted : {})
+      .filter(([, who]) => who && typeof who === 'object').map(([key, who]) => [key, identify({ ...who, key })]));
     this.swingBit = 0;
     this.bind();
   }
@@ -260,7 +268,12 @@ export class OnlineSession extends Emitter {
     });
     net.on('snap', (m) => this.remote.snapshot(Number(m.T), m.p ?? []));
     net.on('hurt', (m) => this.remote.flash(m.id));
-    net.on('chat', (m) => this.emit('chat', m));
+    net.on('chat', (raw) => {
+      const m = { ...raw };
+      for (const side of ['from', 'to']) if (raw[side]) m[side] = { ...raw[side], ...identify(raw[side]) };
+      if (m.from && this.isMuted(m.from)) return;
+      this.emit('chat', m);
+    });
     net.on('teleport', (m) => this.onTeleport(m));
     net.on('travelled', (m) => {
       this.emit('travelling', m);
@@ -276,7 +289,7 @@ export class OnlineSession extends Emitter {
     });
     net.on('died', (m) => {
       const stats = m.stats && Number.isFinite(m.stats.kills) ? { kills: m.stats.kills, deaths: m.stats.deaths } : null;
-      const how = { cause: m.cause, by: m.by?.name ?? null, message: typeof m.message === 'string' ? m.message.slice(0, 200) : '', stats };
+      const how = { cause: m.cause, by: m.by ? identify(m.by).shown : null, message: typeof m.message === 'string' ? m.message.slice(0, 200) : '', stats };
       // Usually dead already, by the hit that did it (see DeathScreen.update).
       if (this.game.player.dead) this.game.deathScreen?.update(how);
       else this.game.player.die(how);
@@ -298,7 +311,7 @@ export class OnlineSession extends Emitter {
     }));
     net.on('tpreq', (raw) => {
       const m = cleanRequest(raw, 'from');
-      if (!m) return;
+      if (!m || this.isMuted(m.from)) return;
       // One request from anyone at a time: a new one replaces theirs.
       for (const [id, r] of this.requests) {
         if (r.from.id === m.from.id) this.endRequest(id, 'replaced');
@@ -339,7 +352,8 @@ export class OnlineSession extends Emitter {
         // With your own ground in it, as your new ground goes in while you fly
         // (game.js): past a day's share (the server's SHARED_PER_DAY) it is not
         // on the server's copy, and everybody's figure read less than yours.
-        this.shared.merge(exploration.cells);
+        // A guest's is not everybody's, there or here.
+        if (!this.isGuest) this.shared.merge(exploration.cells);
       }
       this.shared.mergeCells(m.cells);
       this.emit('overlays');
@@ -374,7 +388,7 @@ export class OnlineSession extends Emitter {
       this.atlas = m.players ?? [];
       for (const entry of this.atlas) {
         const overlay = this.overlay(entry.key);
-        overlay.name = entry.name;
+        overlay.name = identify(entry).shown;
         overlay.colour = entry.colour;
       }
       this.emit('atlas', this.atlas);
@@ -438,7 +452,7 @@ export class OnlineSession extends Emitter {
     net.on('partyInvite', (m) => {
       const from = cleanWho(m.from);
       const id = Number(m.party);
-      if (!from || !Number.isSafeInteger(id)) return;
+      if (!from || !Number.isSafeInteger(id) || this.isMuted(from)) return;
       const expiresIn = Number(m.expiresIn);
       this.partyInvites.set(id, { id, from, expiresIn: expiresIn > 0 && expiresIn <= 600 ? expiresIn : 60, at: performance.now() });
       this.emit('partyInvite', this.partyInvites.get(id));
@@ -529,10 +543,10 @@ export class OnlineSession extends Emitter {
   overlay(key) {
     let overlay = this.overlays.get(key);
     if (!overlay) {
-      const remote = this.remote.byName(key);
+      const remote = this.remote.byKey(key);
       overlay = {
         key,
-        name: remote?.name ?? key,
+        name: remote?.shown ?? key,
         colour: remote?.colour ?? '#9aa4b2',
         explored: null,
         legs: null,
@@ -608,7 +622,7 @@ export class OnlineSession extends Emitter {
       this.emit('authFailed', m);
       return;
     }
-    this.you = { ...m.you, id: Number(m.you?.id) };
+    this.you = { ...m.you, ...identify(m.you), id: Number(m.you?.id) };
     this.rules = m.rules ?? {};
     // A new sign-in, perhaps after a dropped connection: the server's lists
     // start again from nothing, so ours do too. The roster follows.
@@ -688,20 +702,21 @@ export class OnlineSession extends Emitter {
 
   /* ------------------------------------------------- friends and parties */
 
-  isFriend(name) {
-    const key = String(name ?? '').toLowerCase();
+  /** Friend and party members are told apart by key; an account's is its name. */
+  isFriend(who) {
+    const key = keyFor(who);
     return this.friends.friends.some((f) => f.key === key);
   }
 
   /** Is this player — by name, or a remote player — in your party? */
   inParty(who) {
     if (!this.party) return false;
-    const key = String(typeof who === 'object' ? who?.name : who ?? '').toLowerCase();
+    const key = keyFor(who);
     return this.party.members.some((m) => m.key === key);
   }
 
   get partyLeader() {
-    return !!this.party && this.party.leader === this.you?.name?.toLowerCase();
+    return !!this.party && this.party.leader === this.you?.key;
   }
 
   /** Friend and party actions from the panel: their own message, not chat - see the server's onSocial. */
@@ -717,7 +732,7 @@ export class OnlineSession extends Emitter {
   answerParty(id, accept) {
     const invite = this.partyInvites.get(id);
     if (!invite) return;
-    this.partyCommand(accept ? 'accept' : 'deny', invite.from.name);
+    this.partyCommand(accept ? 'accept' : 'deny', invite.from.handle);
   }
 
   /** A waypoint for the whole party, here or wherever the map says. */
@@ -754,6 +769,7 @@ export class OnlineSession extends Emitter {
       altitude: Number.isFinite(m.alt) ? m.alt : undefined,
       yaw: Number.isFinite(m.yaw) ? m.yaw : undefined,
     });
+    if (m.reason === 'rtp') this.lastRtpAt = performance.now();
     if (m.reason === 'respawn') this.game.player.revive();
     this.arrive(m.tid);
   }
@@ -764,7 +780,7 @@ export class OnlineSession extends Emitter {
       // East, up, north, into the frame.
       player.knock(m.kb[0], m.kb[1], -m.kb[2]);
     }
-    player.setHealth(m.health, { cause: m.cause, by: m.by?.name ?? null, crit: !!m.crit });
+    player.setHealth(m.health, { cause: m.cause, by: m.by ? identify(m.by).shown : null, crit: !!m.crit });
     this.emit('hit', m);
   }
 
@@ -867,6 +883,11 @@ export class OnlineSession extends Emitter {
     this.net.send({ t: 'chat', text: `/travel ${world}` });
   }
 
+  /** Whether the server would take a random teleport now, as far as this page knows. */
+  get rtpReady() {
+    return this.signedIn && performance.now() - (this.lastRtpAt ?? -Infinity) >= (Number(this.rules.rtpCooldownS) || 0) * 1000;
+  }
+
   randomTeleport() {
     this.net.send({ t: 'rtp' });
   }
@@ -878,7 +899,7 @@ export class OnlineSession extends Emitter {
   answer(id, accept) {
     const request = this.requests.get(id);
     if (!request) return;
-    this.net.send({ t: 'chat', text: `/${accept ? 'tpaccept' : 'tpdeny'} ${request.from.name}` });
+    this.net.send({ t: 'chat', text: `/${accept ? 'tpaccept' : 'tpdeny'} ${request.from.handle}` });
   }
 
   /** Online players on this world and elsewhere, for the panel and the maps. */
@@ -898,7 +919,67 @@ export class OnlineSession extends Emitter {
 
   /** The signed-in account, as the server keys it. */
   get accountKey() {
-    return this.you?.name ? nameKey(this.you.name) : null;
+    return this.you?.key || null;
+  }
+
+  /* ------------------------------------------------------ mute and report */
+
+  isMuted(who) {
+    return this.mutes.has(keyFor(who));
+  }
+
+  /** Mute somebody, or hear them again. Nobody else knows. */
+  mute(who, on = true) {
+    if (!who?.key || who.key === this.you?.key) return;
+    if (on) this.mutes.set(who.key, identify({ name: who.name, tag: who.badge, key: who.key }));
+    else this.mutes.delete(who.key);
+    // The newest few hundred: guests come and go.
+    while (this.mutes.size > 300) this.mutes.delete(this.mutes.keys().next().value);
+    writeJSON(this.mutesKey, Object.fromEntries([...this.mutes].map(([key, m]) => [key, { name: m.name, tag: m.badge }])));
+    if (on) {
+      for (const [id, r] of this.requests) if (r.from.key === who.key) this.endRequest(id, 'muted');
+      for (const [id, invite] of this.partyInvites) {
+        if (invite.from.key !== who.key) continue;
+        this.partyInvites.delete(id);
+        this.emit('partyInviteEnd', { id, reason: 'muted' });
+      }
+    }
+    this.emit('mute', { key: who.key, muted: on });
+    this.emit('roster');
+  }
+
+  /** Somebody in a list by what was typed: a name, or guest:name. An account before anybody else by that name. */
+  named(list, typed) {
+    const { tag, name } = splitHandle(typed);
+    const wanted = nameKey(name);
+    if (!wanted) return null;
+    const mine = [...list].filter((p) => !tag || p.badge === tag);
+    return mine.find((p) => nameKey(p.name) === wanted && !p.badge)
+      ?? mine.find((p) => nameKey(p.name) === wanted)
+      ?? (mine.filter((p) => nameKey(p.name).startsWith(wanted)).length === 1 ? mine.find((p) => nameKey(p.name).startsWith(wanted)) : null);
+  }
+
+  /** /mute and /unmute, which are this page's own. What to say about it. */
+  muteCommand(command, typed) {
+    const on = command === 'mute';
+    if (!typed) {
+      const names = [...this.mutes.values()].map((m) => m.shown);
+      return { kind: 'system', text: names.length ? `Muted: ${names.join(', ')}` : `Usage: /${command} <player>` };
+    }
+    const who = on ? this.named(this.players(), typed) : this.named(this.mutes.values(), typed);
+    if (!who) return { kind: 'error', text: on ? `Nobody called ${typed} is online` : `${typed} is not muted` };
+    this.mute(who, on);
+    return { kind: 'system', text: on ? `Muted ${who.shown}: you will not see what they say or hear them. /unmute ${who.handle} undoes it` : `Unmuted ${who.shown}` };
+  }
+
+  /** The page stops for something in front of it, or is back. See the server's onAway. */
+  away(on) {
+    if (this.net.has('away')) this.net.send({ t: 'away', on });
+  }
+
+  /** Playing as a guest, with nothing kept? */
+  get isGuest() {
+    return this.you?.badge === 'guest';
   }
 
   /** Sign out of this server and go back to playing locally. */
@@ -913,6 +994,11 @@ export class OnlineSession extends Emitter {
   }
 }
 
+/** A player's key, from the player or from a plain account name. */
+function keyFor(who) {
+  return String(typeof who === 'object' ? who?.key ?? who?.name ?? '' : who ?? '').toLowerCase();
+}
+
 /** A teleport request as the server sent it, made safe to show. */
 function cleanRequest(m, side) {
   const id = Number(m?.id);
@@ -925,7 +1011,7 @@ function cleanRequest(m, side) {
     kind: m.kind === 'tpahere' ? 'tpahere' : 'tpa',
     [side]: {
       id: whoId,
-      name: String(who.name ?? '').slice(0, 32),
+      ...identify(who),
       colour: cleanColour(who.colour),
       world: String(who.world ?? '').slice(0, 24),
     },
@@ -942,7 +1028,7 @@ function cleanWho(w) {
   const id = Number(w.id);
   return {
     key,
-    name: String(w.name ?? key).slice(0, 32),
+    ...identify({ name: w.name ?? key, tag: w.tag, key }),
     colour: cleanColour(w.colour),
     online: !!w.online,
     world: String(w.world ?? '').slice(0, 24),

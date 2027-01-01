@@ -1,3 +1,4 @@
+import { closeSlot, openSlot } from '../core/ads.js';
 import { WheelSteps } from './wheel.js';
 import { cheats } from '../core/cheats.js';
 import { clamp } from '../core/math.js';
@@ -109,6 +110,7 @@ export class WorldMap {
           </div>`}
         </aside>
       </div>
+      <div class="ad-slot" hidden></div>
     `;
     root.appendChild(this.element);
 
@@ -437,9 +439,17 @@ export class WorldMap {
     this.element.querySelector('[data-drawn]').checked = settings.get('mapDrawnOnly');
     this.applyPermissions();
     this.updateCoverage();
+    // A strip along the bottom, when there is something to put in it. The
+    // map is resized to what is left by watchSize. See core/ads.js.
+    const slot = this.element.querySelector('.ad-slot');
+    slot.hidden = !openSlot('map', slot);
   }
 
   close() {
+    if (this.open) {
+      closeSlot('map');
+      this.element.querySelector('.ad-slot').hidden = true;
+    }
     this.open = false;
     this.pointer = null;
     this.element.hidden = true;

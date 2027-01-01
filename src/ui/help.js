@@ -1,3 +1,4 @@
+import { HAS_LINKS } from '../core/platform.js';
 import { PAD_BINDS, PAD_STICKS } from '../camera/gamepad.js';
 import { ONLINE } from '../core/boot.js';
 import { keybinds } from '../core/keybinds.js';
@@ -143,9 +144,9 @@ export class HelpCard {
           over: the ground stays bare rather than being made up.
         </p>
         <p class="help-note">
-          On a touch screen the on-screen stick and buttons appear by themselves. To play with no internet
+          On a touch screen the on-screen stick and buttons appear by themselves.${HAS_LINKS ? ` To play with no internet
           at all, download <a href="./terraglide.html" download>terraglide.html</a> — one file, opens by
-          double-clicking, no server needed.
+          double-clicking, no server needed.` : ''}
         </p>
       </div>`;
   }

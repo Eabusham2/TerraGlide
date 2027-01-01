@@ -18,9 +18,11 @@ import { BODIES_WITH_ELEVATION, PARTIAL_ELEVATION, PLANETARY_SOURCES } from '../
  * turn up on your map of Earth.
  */
 export class TravelPanel {
-  constructor(root, { session = null, canLeave = () => true } = {}) {
+  constructor(root, { session = null, canLeave = () => true, before = (go) => go() } = {}) {
     this.session = session;
     this.canLeave = canLeave;
+    /** Called with the leaving itself, to do first whatever comes between worlds: see Game.pauseFor. */
+    this.before = before;
     this.open = false;
     this.element = document.createElement('div');
     this.element.className = 'panel travel-panel';
@@ -65,8 +67,10 @@ export class TravelPanel {
       return;
     }
     this.close();
-    if (ONLINE && this.session) this.session.travel(world);
-    else relaunch({ world, reason: `Travelling to ${BODIES[world].name}` });
+    this.before(() => {
+      if (ONLINE && this.session) this.session.travel(world);
+      else relaunch({ world, reason: `Travelling to ${BODIES[world].name}` });
+    });
   }
 
   /**
@@ -81,14 +85,14 @@ export class TravelPanel {
       if (!out.has(world)) out.set(world, { count: 0, party: [], friends: [] });
       return out.get(world);
     };
-    const me = s.you?.name?.toLowerCase();
+    const me = s.you?.key;
     for (const p of s.players()) if (p.world) entry(p.world).count += 1;
     if (me) entry(BODY.id).count += 1;
     for (const m of s.party?.members ?? []) {
       if (m.key !== me && m.online && m.world) entry(m.world).party.push(m);
     }
     for (const f of s.friends?.friends ?? []) {
-      if (f.online && f.world && !s.inParty(f.name)) entry(f.world).friends.push(f);
+      if (f.online && f.world && !s.inParty(f)) entry(f.world).friends.push(f);
     }
     return out;
   }
@@ -97,17 +101,17 @@ export class TravelPanel {
   partyLine() {
     const party = ONLINE ? this.session?.party : null;
     if (!party) return '';
-    const me = this.session.you?.name?.toLowerCase();
+    const me = this.session.you?.key;
     const others = party.members.filter((m) => m.key !== me);
     if (!others.length) return '';
     if (this.session.partyLeader) {
-      const coming = others.filter((m) => m.together && m.online).map((m) => escapeHtml(m.name));
+      const coming = others.filter((m) => m.together && m.online).map((m) => escapeHtml(m.shown));
       return coming.length
         ? `<p class="travel-party">Your party travels with you: ${coming.join(', ')}.</p>`
         : '<p class="travel-party">Nobody in your party has ticked "teleport with the party": you go alone.</p>';
     }
     const leader = party.members.find((m) => m.leader);
-    return `<p class="travel-party">You go on your own. ${escapeHtml(leader?.name ?? 'Your leader')} leads the party, and brings whoever ticked "teleport with the party" wherever they go.</p>`;
+    return `<p class="travel-party">You go on your own. ${escapeHtml(leader?.shown ?? 'Your leader')} leads the party, and brings whoever ticked "teleport with the party" wherever they go.</p>`;
   }
 
   render() {
@@ -139,7 +143,7 @@ export class TravelPanel {
       // Who is there, online: a count, and the names you know.
       const who = where.get(body.id);
       const known = who ? [...who.party.map((m) => ['party', m]), ...who.friends.map((f) => ['friend', f])]
-        .map(([tie, p]) => `<b class="tie-${tie}" style="--player:${escapeHtml(p.colour)}">${escapeHtml(p.name)}</b>`) : [];
+        .map(([tie, p]) => `<b class="tie-${tie}" style="--player:${escapeHtml(p.colour)}">${escapeHtml(p.shown)}</b>`) : [];
       const people = who?.count ? `<p class="travel-people">${who.count} online here${known.length ? ` — ${known.join(', ')}` : ''}</p>` : '';
       return `
         <li class="travel-card${here ? ' here' : ''}" data-sky="${body.sky}">

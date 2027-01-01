@@ -18,7 +18,8 @@
  */
 
 import { BODIES } from '../src/geo/bodies.js';
-import { FLAG, TPA_COOLDOWN_S, nameKey } from '../src/net/protocol.js';
+import { FLAG, TPA_COOLDOWN_S, handleOf, nameKey, splitHandle, taggedName } from '../src/net/protocol.js';
+import { isGuestKey } from './guests.mjs';
 import { MAX_WAYPOINTS, radiusOf } from './records.mjs';
 
 export const MAX_FRIENDS = 100;
@@ -94,9 +95,14 @@ export class Social {
   /** Name and colour for a key, online or not. */
   who(key) {
     const online = this.game.byKey.get(key);
-    const account = this.game.accounts.get(key);
+    const account = this.game.accounts.get(key) ?? this.game.guests.get(key);
+    const known = { name: online?.name ?? account?.name ?? key, tag: online?.tag ?? account?.tag ?? null };
     return {
       key,
+      ...(known.tag ? { tag: known.tag } : {}),
+      /** As it is said, and as it is typed to mean them. */
+      shown: taggedName(known),
+      handle: handleOf(known),
       name: online?.name ?? account?.name ?? key,
       colour: online?.colour ?? account?.colour ?? '#9aa4b2',
       online: !!online,
@@ -107,8 +113,12 @@ export class Social {
 
   /** An account by name, online or off, for friend requests. */
   account(name) {
-    const key = nameKey(String(name ?? ''));
+    const typed = splitHandle(String(name ?? ''));
+    const key = nameKey(typed.name);
     if (!key) return null;
+    if (typed.tag) {
+      return this.game.accounts.onPlatform(typed.tag, typed.name)?.key ?? this.game.findPlayer(name)?.key ?? null;
+    }
     // The account of exactly that name first. Asking who is online first
     // took "Ben" to mean Benji whenever Benji was on and Ben was not - so
     // removing Ben removed Benji.
@@ -118,10 +128,15 @@ export class Social {
 
   /** Somebody in one of your lists by name: the exact one, else the only one it begins. */
   inList(list, name) {
-    const key = nameKey(String(name ?? ''));
+    const typed = splitHandle(String(name ?? ''));
+    const key = nameKey(typed.name);
     if (!key) return null;
-    if (list.includes(key)) return key;
-    const starts = list.filter((k) => k.startsWith(key));
+    if (!typed.tag && list.includes(key)) return key;
+    const named = (k) => nameKey(this.who(k).name);
+    const mine = typed.tag ? list.filter((k) => this.who(k).tag === typed.tag) : list;
+    const whole = mine.filter((k) => named(k) === key);
+    if (whole.length) return whole.length === 1 ? whole[0] : null;
+    const starts = mine.filter((k) => named(k).startsWith(key));
     return starts.length === 1 ? starts[0] : null;
   }
 
@@ -145,19 +160,22 @@ export class Social {
     const key = this.account(name);
     if (!key) return this.game.tell(player, `No account called ${String(name ?? '').slice(0, 32)}`, 'error');
     if (key === player.key) return this.game.tell(player, 'You are already your own friend', 'error');
+    // Friends are kept, and a guest is not.
+    if (isGuestKey(player.key)) return this.game.tell(player, 'Guests cannot keep friends - sign in to', 'error');
+    if (isGuestKey(key)) return this.game.tell(player, `${this.who(key).shown} is a guest, and guests cannot keep friends`, 'error');
     const mine = this.social(player.key);
     const theirs = this.social(key);
     const them = this.who(key);
-    if (mine.friends.includes(key)) return this.game.tell(player, `${them.name} is already your friend`, 'error');
+    if (mine.friends.includes(key)) return this.game.tell(player, `${them.shown} is already your friend`, 'error');
     // They asked first: this is the answer.
-    if (mine.incoming.includes(key)) return this.acceptFriend(player, them.name);
+    if (mine.incoming.includes(key)) return this.acceptFriend(player, them.handle);
     if (Date.now() - (theirs.denied[player.key] ?? -Infinity) < DENIED_MS) {
-      return this.game.tell(player, `${them.name} said no not long ago — ask again later`, 'error');
+      return this.game.tell(player, `${them.shown} said no not long ago — ask again later`, 'error');
     }
     if (mine.friends.length >= MAX_FRIENDS) return this.game.tell(player, `That is ${MAX_FRIENDS} friends — remove one first`, 'error');
     // Said here rather than as a request they could never accept.
     if (theirs.friends.length >= MAX_FRIENDS) {
-      return this.game.tell(player, `${them.name} has as many friends as there is room for`, 'error');
+      return this.game.tell(player, `${them.shown} has as many friends as there is room for`, 'error');
     }
     // They take every request without being asked (Settings → Online): friends
     // at once, and both told - them when they are next on, if they are not.
@@ -168,7 +186,7 @@ export class Social {
     }
     // Asked already: once is a request, the twelfth is spam.
     if (mine.outgoing.includes(key) && theirs.incoming.includes(player.key)) {
-      return this.game.tell(player, `Already asked — waiting for ${them.name} to answer`, 'error');
+      return this.game.tell(player, `Already asked — waiting for ${them.shown} to answer`, 'error');
     }
     if (!mine.outgoing.includes(key)) mine.outgoing.push(key);
     if (!theirs.incoming.includes(key) && !theirs.incoming.includes(player.key)) theirs.incoming.push(player.key);
@@ -176,9 +194,9 @@ export class Social {
     theirs.incoming = theirs.incoming.slice(-MAX_PENDING);
     this.save(player.key);
     this.save(key);
-    this.game.tell(player, `Friend request sent to ${them.name}${them.online ? '' : ' — they will see it when they are next on'}`);
+    this.game.tell(player, `Friend request sent to ${them.shown}${them.online ? '' : ' — they will see it when they are next on'}`);
     const online = this.game.byKey.get(key);
-    if (online) this.game.tell(online, `${player.name} wants to be friends — /friend accept ${player.name} or /friend deny ${player.name}`, 'friend');
+    if (online) this.game.tell(online, `${player.shown} wants to be friends — /friend accept ${player.handle} or /friend deny ${player.handle}`, 'friend');
     this.sendFriends(player.key);
     this.sendFriends(key);
   }
@@ -203,12 +221,12 @@ export class Social {
     this.save(player.key);
     this.save(key);
     const them = this.who(key);
-    this.game.tell(player, `You and ${them.name} are friends`, 'friend');
+    this.game.tell(player, `You and ${them.shown} are friends`, 'friend');
     const online = this.game.byKey.get(key);
-    if (online) this.game.tell(online, `${player.name} accepted — you are friends`, 'friend');
+    if (online) this.game.tell(online, `${player.shown} accepted — you are friends`, 'friend');
     else {
       // Away: told when they are back, not never.
-      theirs.notices.push({ text: `${player.name} accepted your friend request — you are friends`, kind: 'friend' });
+      theirs.notices.push({ text: `${player.shown} accepted your friend request — you are friends`, kind: 'friend' });
       this.save(key);
     }
     this.sendFriends(player.key);
@@ -227,7 +245,7 @@ export class Social {
     theirs.outgoing = theirs.outgoing.filter((k) => k !== player.key);
     this.save(player.key);
     this.save(key);
-    this.game.tell(player, `Turned down ${this.who(key).name}`);
+    this.game.tell(player, `Turned down ${this.who(key).shown}`);
     this.sendFriends(player.key);
     this.sendFriends(key);
   }
@@ -245,7 +263,7 @@ export class Social {
     theirs.incoming = theirs.incoming.filter((k) => k !== player.key);
     this.save(player.key);
     this.save(key);
-    this.game.tell(player, `${this.who(key).name} is off your friends list`);
+    this.game.tell(player, `${this.who(key).shown} is off your friends list`);
     this.sendFriends(player.key);
     this.sendFriends(key);
   }
@@ -255,7 +273,7 @@ export class Social {
     if (!s.friends.length && !s.incoming.length) return this.game.tell(player, 'No friends yet — /friend add <name>');
     const parts = s.friends.map((k) => {
       const w = this.who(k);
-      return w.online ? `${w.name} (on ${BODIES[w.world]?.name ?? w.world})` : `${w.name} (offline)`;
+      return w.online ? `${w.shown} (on ${BODIES[w.world]?.name ?? w.world})` : `${w.shown} (offline)`;
     });
     const asking = s.incoming.map((k) => this.who(k).name);
     this.game.tell(player, `Friends: ${parts.join(', ') || 'none yet'}${asking.length ? ` · asking: ${asking.join(', ')}` : ''}`);
@@ -310,11 +328,11 @@ export class Social {
     const asker = this.who(fromKey);
     const taker = this.who(toKey);
     const takerOnline = this.game.byKey.get(toKey);
-    if (takerOnline) this.game.tell(takerOnline, `${asker.name} is your friend now — you accept friend requests automatically`, 'friend');
-    else theirs.notices.push({ text: `${asker.name} became your friend while you were away — you accept friend requests automatically`, kind: 'friend' });
+    if (takerOnline) this.game.tell(takerOnline, `${asker.shown} is your friend now — you accept friend requests automatically`, 'friend');
+    else theirs.notices.push({ text: `${asker.shown} became your friend while you were away — you accept friend requests automatically`, kind: 'friend' });
     const askerOnline = this.game.byKey.get(fromKey);
-    if (askerOnline) this.game.tell(askerOnline, `You and ${taker.name} are friends — they accept requests automatically`, 'friend');
-    else mine.notices.push({ text: `${taker.name} accepted your friend request — you are friends`, kind: 'friend' });
+    if (askerOnline) this.game.tell(askerOnline, `You and ${taker.shown} are friends — they accept requests automatically`, 'friend');
+    else mine.notices.push({ text: `${taker.shown} accepted your friend request — you are friends`, kind: 'friend' });
     this.save(fromKey);
     this.save(toKey);
     this.sendFriends(fromKey);
@@ -360,7 +378,7 @@ export class Social {
       this.game.send(player.client, {
         t: 'partyInvite',
         party: party.id,
-        from: { id: from?.id ?? null, key: by, name: this.who(by).name, colour: this.who(by).colour, world: this.game.worldOf(by) },
+        from: { id: from?.id ?? null, key: by, name: this.who(by).name, tag: this.who(by).tag, colour: this.who(by).colour, world: this.game.worldOf(by) },
         expiresIn: Math.max(1, Math.round((invite.expires - now) / 1000)),
       });
     }
@@ -372,7 +390,7 @@ export class Social {
       this.sendFriends(key);
       if (quiet) continue;
       if (this.social(key).prefs.notify) {
-        this.game.tell(friend, `${player.name} is online${player.world !== 'earth' ? ` — on ${BODIES[player.world].name}` : ''}`, 'friend');
+        this.game.tell(friend, `${player.shown} is online${player.world !== 'earth' ? ` — on ${BODIES[player.world].name}` : ''}`, 'friend');
       }
     }
   }
@@ -391,7 +409,7 @@ export class Social {
       const friend = this.game.byKey.get(key);
       if (!friend) continue;
       this.sendFriends(key);
-      if (this.social(key).prefs.notify) this.game.tell(friend, `${player.name} went offline`, 'friend');
+      if (this.social(key).prefs.notify) this.game.tell(friend, `${player.shown} went offline`, 'friend');
     }
   }
 
@@ -466,7 +484,7 @@ export class Social {
     if (to === player) return this.game.tell(player, 'You are always in your own party', 'error');
     let party = this.partyFor(player.key);
     if (party && party.leader !== player.key) return this.game.tell(player, 'Only the party leader can invite', 'error');
-    if (party?.members.includes(to.key)) return this.game.tell(player, `${to.name} is already in your party`, 'error');
+    if (party?.members.includes(to.key)) return this.game.tell(player, `${to.shown} is already in your party`, 'error');
     if (party && party.members.length + party.invites.size >= MAX_PARTY) {
       return this.game.tell(player, `A party is ${MAX_PARTY} at most`, 'error');
     }
@@ -476,33 +494,33 @@ export class Social {
     const now = this.game.now();
     const last = player.lastInviteAt?.get(to.key) ?? -Infinity;
     if (now - last < TPA_COOLDOWN_S * 1000) {
-      return this.game.tell(player, `Wait ${Math.ceil(TPA_COOLDOWN_S - (now - last) / 1000)} s before inviting ${to.name} again`, 'error');
+      return this.game.tell(player, `Wait ${Math.ceil(TPA_COOLDOWN_S - (now - last) / 1000)} s before inviting ${to.shown} again`, 'error');
     }
     (player.lastInviteAt ??= new Map()).set(to.key, now);
     party.invites.set(to.key, { by: player.key, expires: now + PARTY_INVITE_S * 1000 });
     this.game.send(to.client, {
       t: 'partyInvite',
       party: party.id,
-      from: { id: player.id, key: player.key, name: player.name, colour: player.colour, world: player.world },
+      from: { id: player.id, key: player.key, name: player.name, colour: player.colour, world: player.world, ...(player.tag ? { tag: player.tag } : {}) },
       expiresIn: PARTY_INVITE_S,
     });
     this.sendParty(party);
     // A friend who said yes in advance.
     const theirs = this.social(to.key);
     if (theirs.prefs.autoParty && theirs.friends.includes(player.key)) {
-      this.game.tell(to, `Joined ${player.name}'s party (you accept party invites from friends)`, 'party');
-      return this.accept(to, player.name);
+      this.game.tell(to, `Joined ${player.shown}'s party (you accept party invites from friends)`, 'party');
+      return this.accept(to, player.handle);
     }
-    this.game.tell(to, `${player.name} invited you to their party — /party accept or /party deny — ${PARTY_INVITE_S} s`, 'party');
-    this.game.tell(player, `Invited ${to.name}. They have ${PARTY_INVITE_S} s to answer`, 'party');
+    this.game.tell(to, `${player.shown} invited you to their party — /party accept or /party deny — ${PARTY_INVITE_S} s`, 'party');
+    this.game.tell(player, `Invited ${to.shown}. They have ${PARTY_INVITE_S} s to answer`, 'party');
   }
 
   /** The invitation to `key` from `name`'s party, or the newest. */
   findInvite(key, name) {
     const invites = this.invitesTo(key);
     if (!name) return invites.sort((a, b) => b[1].invites.get(key).expires - a[1].invites.get(key).expires)[0] ?? null;
-    const wanted = nameKey(name);
-    return invites.find(([by]) => by === wanted) ?? invites.find(([by]) => by.startsWith(wanted)) ?? null;
+    const wanted = this.game.pickKey(invites.map(([by]) => by), name);
+    return invites.find(([by]) => by === wanted) ?? null;
   }
 
   accept(player, name) {
@@ -523,7 +541,7 @@ export class Social {
     party.idleSince = null;
     this.partyOf.set(player.key, party.id);
     this.game.send(player.client, { t: 'partyInviteEnd', party: party.id, reason: 'accepted' });
-    this.tellParty(party, `${player.name} joined the party`);
+    this.tellParty(party, `${player.shown} joined the party`);
     this.sendParty(party);
     this.game.saveServer();
   }
@@ -541,8 +559,8 @@ export class Social {
     const invitee = this.game.byKey.get(key);
     if (invitee) this.game.send(invitee.client, { t: 'partyInviteEnd', party: party.id, reason });
     const inviter = this.game.byKey.get(by);
-    if (inviter && reason === 'denied') this.game.tell(inviter, `${this.who(key).name} said no to the party`, 'party');
-    if (inviter && reason === 'expired') this.game.tell(inviter, `${this.who(key).name} did not answer the party invite`, 'party');
+    if (inviter && reason === 'denied') this.game.tell(inviter, `${this.who(key).shown} said no to the party`, 'party');
+    if (inviter && reason === 'expired') this.game.tell(inviter, `${this.who(key).shown} did not answer the party invite`, 'party');
     // A party of one that was only ever an invitation goes away again.
     if (party.members.length === 1 && party.invites.size === 0) this.disband(party, { quiet: !party.joined });
     else this.sendParty(party);
@@ -559,7 +577,7 @@ export class Social {
     this.removeMember(party, player.key);
     this.game.send(player.client, { t: 'party', party: null });
     if (!quiet) this.game.tell(player, 'You left the party', 'party');
-    if (this.parties.has(party.id)) this.tellParty(party, `${player.name} left the party`);
+    if (this.parties.has(party.id)) this.tellParty(party, `${player.shown} left the party`);
     this.game.saveServer();
   }
 
@@ -567,29 +585,27 @@ export class Social {
     const party = this.partyFor(player.key);
     if (!party) return this.game.tell(player, 'You are not in a party', 'error');
     if (party.leader !== player.key) return this.game.tell(player, 'Only the party leader can remove people', 'error');
-    const wanted = nameKey(String(name ?? ''));
-    const key = party.members.find((k) => k === wanted) ?? party.members.find((k) => k.startsWith(wanted) && wanted);
+    const key = this.game.pickKey(party.members, String(name ?? ''));
     if (!key || key === player.key) return this.game.tell(player, `${String(name ?? '').slice(0, 32)} is not in your party`, 'error');
     this.removeMember(party, key);
     const gone = this.game.byKey.get(key);
     if (gone) {
       this.game.send(gone.client, { t: 'party', party: null });
-      this.game.tell(gone, `${player.name} removed you from the party`, 'party');
+      this.game.tell(gone, `${player.shown} removed you from the party`, 'party');
     } else {
       // Told when they are next on, rather than finding the party simply gone.
-      this.social(key).notices.push({ text: `${player.name} removed you from the party while you were away`, kind: 'party' });
+      this.social(key).notices.push({ text: `${player.shown} removed you from the party while you were away`, kind: 'party' });
       this.social(key).notices = this.social(key).notices.slice(-MAX_NOTICES);
       this.save(key);
     }
-    if (this.parties.has(party.id)) this.tellParty(party, `${this.who(key).name} was removed from the party`);
+    if (this.parties.has(party.id)) this.tellParty(party, `${this.who(key).shown} was removed from the party`);
     this.game.saveServer();
   }
 
   promote(player, name) {
     const party = this.partyFor(player.key);
     if (!party) return this.game.tell(player, 'You are not in a party', 'error');
-    const wanted = nameKey(String(name ?? ''));
-    const key = party.members.find((k) => k === wanted) ?? party.members.find((k) => k.startsWith(wanted) && wanted);
+    const key = this.game.pickKey(party.members, String(name ?? ''));
     // The leader hands it over — or anybody, while the leader is away: a party
     // whose leader went offline for the evening could not invite,
     // gather or remove anybody until they came back.
@@ -597,9 +613,9 @@ export class Social {
     if (!key || key === party.leader) return this.game.tell(player, `${String(name ?? '').slice(0, 32)} is not in your party`, 'error');
     // Nor to somebody who is not on: a party handed to a member who is away
     // could not invite, gather or remove anybody until they came back.
-    if (!this.game.byKey.has(key)) return this.game.tell(player, `${this.who(key).name} is offline — hand the party to somebody who is on`, 'error');
+    if (!this.game.byKey.has(key)) return this.game.tell(player, `${this.who(key).shown} is offline — hand the party to somebody who is on`, 'error');
     party.leader = key;
-    this.tellParty(party, `${this.who(key).name} leads the party now`);
+    this.tellParty(party, `${this.who(key).shown} leads the party now`);
     this.sendParty(party);
     this.game.saveServer();
   }
@@ -613,7 +629,7 @@ export class Social {
     if (party.leader === key) {
       // The longest-standing member who is online, or simply the next.
       party.leader = party.members.find((k) => this.game.byKey.has(k)) ?? party.members[0];
-      this.tellParty(party, `${this.who(party.leader).name} leads the party now`);
+      this.tellParty(party, `${this.who(party.leader).shown} leads the party now`);
     }
     this.sendParty(party);
   }
@@ -656,6 +672,7 @@ export class Social {
   say(player, text) {
     const party = this.partyFor(player.key);
     if (!party) return this.game.tell(player, 'You are not in a party — /party invite <name>', 'error');
+    this.game.heardFrom(player, text, { kind: 'party', to: [...party.members] });
     for (const key of party.members) {
       const member = this.game.byKey.get(key);
       if (member) this.game.send(member.client, { t: 'chat', kind: 'party', from: this.game.speaker(player), text });
@@ -667,7 +684,7 @@ export class Social {
     if (!party) return this.game.tell(player, 'You are not in a party — /party invite <name>');
     const names = party.members.map((k) => {
       const w = this.who(k);
-      return `${w.name}${k === party.leader ? ' (leader)' : ''}${w.online ? '' : ' (offline)'}`;
+      return `${w.shown}${k === party.leader ? ' (leader)' : ''}${w.online ? '' : ' (offline)'}`;
     });
     this.game.tell(player, `Party: ${names.join(', ')}`, 'party');
   }
@@ -695,7 +712,7 @@ export class Social {
       if (!member) continue;
       if (member.dead) continue;
       if (this.game.inCombat(member)) {
-        this.game.tell(member, `${leader.name} teleported, but you are in a fight — you stayed`, 'party');
+        this.game.tell(member, `${leader.shown} teleported, but you are in a fight — you stayed`, 'party');
         continue;
       }
       n += 1;
@@ -704,7 +721,7 @@ export class Social {
       const lat = to.lat + (Math.cos(angle) * RING_M) / radius / DEG;
       const lon = to.lon + (Math.sin(angle) * RING_M) / (radius * Math.max(0.05, Math.cos(to.lat * DEG))) / DEG;
       this.game.teleport(member, { world, lat, lon, alt: to.alt ?? null, ceiling: to.ceiling, yaw: to.yaw, flying: !!to.flying }, 'party');
-      this.game.tell(member, `Teleported with ${leader.name}`, 'party');
+      this.game.tell(member, `Teleported with ${leader.shown}`, 'party');
     }
   }
 
@@ -756,19 +773,19 @@ export class Social {
     if (party.waypoints.length >= MAX_PARTY_WAYPOINTS) {
       return this.game.tell(player, `A party keeps ${MAX_PARTY_WAYPOINTS} waypoints at most — remove one`, 'error');
     }
-    const name = String(m.name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || `${player.name}'s mark`;
+    const name = String(m.name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
     const point = {
       id: party.nextMark++,
-      name,
+      name: this.game.clean(name) || `${player.name}'s mark`,
       world: typeof m.world === 'string' && Object.hasOwn(BODIES, m.world) ? m.world : player.world,
       lat: Math.round(lat * 1e6) / 1e6,
       lon: Math.round((((lon + 540) % 360) - 180) * 1e6) / 1e6,
-      by: player.name,
+      by: player.shown,
       colour: player.colour,
       at: this.game.now(),
     };
     party.waypoints.push(point);
-    this.tellParty(party, `${player.name} marked "${point.name}" for the party`);
+    this.tellParty(party, `${player.shown} marked "${point.name}" for the party`);
     this.sendParty(party);
     this.game.saveServer();
   }
@@ -782,7 +799,7 @@ export class Social {
     const index = party.waypoints.findIndex((w) => w.id === id || (wanted && w.name.toLowerCase() === wanted));
     if (index < 0) return this.game.tell(player, 'No party waypoint like that', 'error');
     const [gone] = party.waypoints.splice(index, 1);
-    this.tellParty(party, `${player.name} removed "${gone.name}"`);
+    this.tellParty(party, `${player.shown} removed "${gone.name}"`);
     this.sendParty(party);
     this.game.saveServer();
   }
@@ -840,7 +857,7 @@ export class Social {
         if (next) {
           party.leader = next;
           party.leaderAwaySince = null;
-          this.tellParty(party, `${this.who(party.leader).name} leads the party now — the leader has been away a while`);
+          this.tellParty(party, `${this.who(party.leader).shown} leads the party now — the leader has been away a while`);
           this.sendParty(party);
         }
       }
@@ -851,13 +868,24 @@ export class Social {
     }
   }
 
-  /** What is kept in server.json. Invitations are not: they last a minute. */
+  /** A guest gone for good is out of their party, and every invitation. */
+  forget(key) {
+    const party = this.partyFor(key);
+    if (party) this.removeMember(party, key);
+    for (const other of [...this.parties.values()]) {
+      for (const [invited, invite] of [...other.invites]) {
+        if (invited === key || invite.by === key) this.endInvite(invite.by, invited, 'over', other);
+      }
+    }
+  }
+
+  /** What is kept in server.json. Invitations are not: they last a minute. Nor guests, who do not outlast a restart. */
   toJSON() {
-    return [...this.parties.values()].map((p) => ({
+    return [...this.parties.values()].map((p) => ({ ...p, members: p.members.filter((k) => !isGuestKey(k)) })).filter((p) => p.members.length).map((p) => ({
       id: p.id,
-      leader: p.leader,
+      leader: p.members.includes(p.leader) ? p.leader : p.members[0],
       members: p.members,
-      together: [...p.together],
+      together: [...p.together].filter((k) => p.members.includes(k)),
       waypoints: p.waypoints,
       nextMark: p.nextMark,
     }));

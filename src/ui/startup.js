@@ -1,13 +1,13 @@
-import { BOOT, hostedServer, normaliseServer, relaunch, relaunched, serverId } from '../core/boot.js';
+import { BOOT, hostedServer, mainServer, relaunch, relaunched, serverId } from '../core/boot.js';
 import { keybinds } from '../core/keybinds.js';
 import { readJSON, writeJSON } from '../core/storage.js';
 import { BODY } from '../geo/bodies.js';
-import { PUBLIC_SERVER } from '../net/publicServer.js';
 import { savedToken } from '../net/client.js';
 import { ServerProbe } from '../net/serverStatus.js';
 import { rememberServer } from './onlinePanel.js';
 import { formatFriends, formatPing, formatPlayers, setSignal, signalLevel, signalMarkup } from './signal.js';
 import { escapeHtml } from './worldmap.js';
+import { PLATFORM } from '../core/platform.js';
 
 /**
  * Before the game is built: alone or with everybody.
@@ -37,7 +37,7 @@ const HELP_SEEN_KEY = 'seen-intro';
  * up yet.
  */
 export function mainLobby() {
-  return hostedServer() ?? normaliseServer(PUBLIC_SERVER) ?? null;
+  return hostedServer() ?? mainServer();
 }
 
 function forced() {
@@ -119,11 +119,40 @@ function introCards() {
  * @param {HTMLElement} root where the screen goes, above the boot screen
  */
 export function askHowToPlay(root) {
+  if (PLATFORM?.lobby) return straightIn();
   if (!shouldAsk()) return Promise.resolve(true);
   return new Promise((done) => {
     const screen = new StartupScreen(root, done);
     screen.show(readJSON(SEEN_KEY, false) ? 'choose' : 'intro');
   });
+}
+
+/** How long the main lobby has to answer before somebody plays alone instead. */
+const LOBBY_PATIENCE_MS = 4500;
+
+/**
+ * Nothing asked: into the main lobby, or alone when it is not there or does
+ * not take guests yet - so the game starts, whatever the server is doing.
+ */
+async function straightIn() {
+  if (relaunched()) return true;
+  const lobby = mainLobby();
+  const up = lobby ? await new Promise((done) => {
+    const probe = new ServerProbe(lobby, { timeout: LOBBY_PATIENCE_MS });
+    const settle = (answer) => {
+      clearTimeout(late);
+      probe.stop();
+      done(answer);
+    };
+    const late = setTimeout(() => settle(false), LOBBY_PATIENCE_MS);
+    probe.on('change', () => settle(probe.state === 'up' && !!probe.info?.features.includes('guest')
+      && !(probe.info.max > 0 && probe.info.online >= probe.info.max)));
+    probe.start();
+  }) : false;
+  const mode = up ? 'online' : 'local';
+  if (mode === BOOT.mode && (!up || BOOT.server === lobby)) return true;
+  relaunch({ mode, server: up ? lobby : undefined, reason: up ? 'Joining everybody online' : 'The main lobby is not answering, so you are playing alone for now' });
+  return false;
 }
 
 class StartupScreen {

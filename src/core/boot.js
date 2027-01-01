@@ -33,10 +33,13 @@
  *   2. the saved choice, written by relaunch().
  *   3. local, on Earth.
  *
- * Read with localStorage directly rather than through core/storage.js, because
+ * Read from the store directly (see platform.js) rather than through core/storage.js, because
  * storage.js asks this module which save it is reading — the dependency only
  * goes one way.
  */
+
+import { PUBLIC_SERVER } from '../net/publicServer.js';
+import { PLATFORM, saves } from './platform.js';
 
 const KEY = 'terraglide.boot';
 
@@ -48,7 +51,7 @@ export const WORLD_IDS = [
 
 function readSaved() {
   try {
-    const raw = globalThis.localStorage?.getItem(KEY);
+    const raw = saves()?.getItem(KEY);
     const value = raw ? JSON.parse(raw) : null;
     return value && typeof value === 'object' ? value : {};
   } catch {
@@ -58,7 +61,7 @@ function readSaved() {
 
 function writeSaved(value) {
   try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(value));
+    saves()?.setItem(KEY, JSON.stringify(value));
     return true;
   } catch {
     return false;
@@ -158,6 +161,11 @@ function resolve() {
       mode = 'online';
     }
   }
+  if (!pickedMode && !saved.chosen && PLATFORM?.lobby) {
+    // Straight into the main lobby: see straightIn in ui/startup.js.
+    server = mainServer();
+    mode = server ? 'online' : 'local';
+  }
   if (mode === 'online' && !server) mode = 'local';
   // The world this mode was last on, unless the address named one.
   if (!world) world = mode === saved.mode && WORLD_IDS.includes(saved.world) ? saved.world : worlds[mode];
@@ -195,6 +203,11 @@ export function hostedServer() {
   if (!hosted) return null;
   const page = String(globalThis.location?.href ?? '').replace(/[?#].*$/, '').replace(/\/index\.html$/i, '/');
   return normaliseServer(hosted === true ? page : hosted) || null;
+}
+
+/** The main lobby's socket address: the published game's, or the one a platform's page names. */
+export function mainServer() {
+  return normaliseServer(typeof PLATFORM?.lobby === 'string' ? PLATFORM.lobby : PUBLIC_SERVER) || null;
 }
 
 export const BOOT = resolve();

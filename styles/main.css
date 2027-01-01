@@ -1395,6 +1395,19 @@ input[type='checkbox'] {
   min-height: 0;
 }
 
+/* Under the map, nothing at all until something is put in it. */
+.ad-slot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+
+.ad-slot[hidden] {
+  display: none;
+}
+
 .worldmap-canvas-wrap {
   position: relative;
   min-width: 0;
