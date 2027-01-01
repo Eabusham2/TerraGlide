@@ -28,9 +28,11 @@ const SNOW = { lat: 46.6235, lon: 8.0365 };
 const AMALFI = { lat: 40.63, lon: 14.60 };
 const DATE = '2026-12-31T11:00:00Z';
 const HZ = 60;
-// Between the frames of a slowed run this Mac's graphics chip would idle and clock down, and its timer
-// then reads high. So it is kept busy: while the slowed chip would still be working, something heavy
-// is drawn into a small target, in the same context. --idle leaves that out.
+// Between the frames of a slowed run this Mac's graphics chip idles and clocks down, and its timer then
+// reads high. Measured on twelve views on Low (pace.mjs: one frame every 130 ms against ten in a row at full
+// clock): what it reads = 1.89 ms + 1.46 x what the frame costs, right to within 10 percent. That is turned
+// round here. Keeping the chip busy between frames did not help: it read the same, or higher.
+const READS = { more: 1.89, times: 1.46 };
 const args = process.argv.slice(2);
 const flag = (n, f) => { const i = args.indexOf(`--${n}`); return i >= 0 && args[i + 1] ? args[i + 1] : f; };
 const ROOT = resolve(flag('root', '.')); const OUT = resolve(flag('out', 'bench-out'));
@@ -140,7 +142,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     const readGpu = () => {
       while (asked.length && gl.getQueryParameter(asked[0].q, gl.QUERY_RESULT_AVAILABLE)) {
         const { q, f } = asked.shift();
-        if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; f[2] = ms; B.gpu = ms; B.gpuSeen++; }
+        if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; f[2] = ms; B.gpu = M.gpu ? Math.max(ms / 3, (ms - M.reads.more) / M.reads.times) : ms; B.gpuSeen++; }
         gl.deleteQuery(q);
       }
     };
@@ -210,7 +212,7 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
   };
   let game;
   Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; drive(g); } }; } });
-}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: !args.includes('--idle') }, DATE, SNOW, HZ });
+}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), reads: READS }, DATE, SNOW, HZ });
 
 const cdp = await context.newCDPSession(page);
 if (M.cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: M.cpu });
@@ -275,7 +277,7 @@ for (const scene of ALL) {
     fps: r1((gaps.length * 1000) / total), low1: r1(1000 / (slowest.reduce((a, b) => a + b, 0) / slowest.length)),
     medianMs: r1(med), p95Ms: r1(pct(gaps, 0.95)), worstMs: r1(Math.max(...gaps)), frames: gaps.length,
     overTwiceMedian: over.length, over50: over50.length, lostS: r1(gaps.filter((x) => x > 2 * med + 1 || (x > 50 && med < 50)).reduce((a, b) => a + b - med, 0) / 1000),
-    cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(pct(gpu, 0.5) * (M.gpu || 1)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuTimer: d.timer,
+    cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(M.gpu ? Math.max(pct(gpu, 0.5) / 3, (pct(gpu, 0.5) - READS.more) / READS.times) * M.gpu : pct(gpu, 0.5)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuTimer: d.timer,
     longTasks: d.long.length, longMs: Math.round(d.long.reduce((a, b) => a + b[1], 0)),
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
     firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),

@@ -1,0 +1,202 @@
+
+== low@1366x768x1 snow {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":341,"calls":246,"triangles":231942,"page":0.25,"timer":true,"missing":[]}
+    2.29 ms  ±3.34  whole frame
+    0.25 ms  ±0.29  nothing at all
+       0 ms  ±0  passes before it
+    2.13 ms  ±0.32  only ground
+    0.57 ms  ±0.07  all but ground
+    0.34 ms  ±0.09  only sky
+    2.32 ms  ±0.14  all but sky
+     0.3 ms  ±0.11  only edge wall
+    2.35 ms  ±0.18  all but edge wall
+    0.27 ms  ±0.06  only sea sheet
+     2.3 ms  ±0.17  all but sea sheet
+    0.52 ms  ±0.19  only player
+    2.26 ms  ±0.18  all but player
+    1.13 ms  ±0.09  whole frame, half the width and height
+    0.14 ms  ±0.18  only player, half the width and height
+    2.77 ms  ±0.79  ground: hidden ground painted too, as before
+    3.68 ms  ±1.12  ground: crowns looked for everywhere, as before
+     4.4 ms  ±0.19  ground: both as before
+    2.07 ms  ±0.48  ground: no depth written
+    1.95 ms  ±0.29  ground: no crowns
+    1.86 ms  ±0.48  ground: no snow
+    2.36 ms  ±0.15  ground: no sea
+    2.34 ms  ±0.62  ground: no haze
+    2.34 ms  ±0.66  ground: no cloud shadow
+    2.36 ms  ±0.52  ground: no hill sun
+    1.88 ms  ±0.25  ground: no snow, no sea
+    1.61 ms  ±0.39  ground: no snow, no sea, no crowns
+    1.52 ms  ±0.14  ground: plain photograph
+    1.38 ms  ±0.42  ground: plain photograph, no depth
+    0.87 ms  ±0.3  ground: one colour
+
+== low@1366x768x1 glide {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":360,"calls":259,"triangles":402752,"page":0.25,"timer":true,"missing":[]}
+    2.54 ms  ±3.27  whole frame
+   -0.04 ms  ±0.07  nothing at all
+       0 ms  ±0  passes before it
+    0.58 ms  ±0.27  only rest
+    2.33 ms  ±0.28  all but rest
+    2.05 ms  ±0.2  only ground
+    0.71 ms  ±0.18  all but ground
+    0.05 ms  ±0.12  only sky
+    2.47 ms  ±0.22  all but sky
+    0.04 ms  ±0.05  only edge wall
+    2.52 ms  ±0.11  all but edge wall
+   -0.03 ms  ±0.04  only sea sheet
+    2.47 ms  ±0.26  all but sea sheet
+    0.41 ms  ±0.12  only player
+    2.63 ms  ±0.68  all but player
+    1.28 ms  ±0.43  whole frame, half the width and height
+    0.12 ms  ±0.06  only player, half the width and height
+    3.15 ms  ±0.19  ground: hidden ground painted too, as before
+    3.41 ms  ±0.1  ground: crowns looked for everywhere, as before
+    4.65 ms  ±0.07  ground: both as before
+     2.3 ms  ±0.18  ground: no depth written
+    2.25 ms  ±0.11  ground: no crowns
+    1.97 ms  ±0.17  ground: no snow
+    2.54 ms  ±0.15  ground: no sea
+     2.5 ms  ±0.14  ground: no haze
+    2.51 ms  ±0.29  ground: no cloud shadow
+    2.52 ms  ±0.22  ground: no hill sun
+    2.08 ms  ±0.32  ground: no snow, no sea
+    1.63 ms  ±0.1  ground: no snow, no sea, no crowns
+    1.59 ms  ±0.37  ground: plain photograph
+    1.59 ms  ±0.17  ground: plain photograph, no depth
+    0.99 ms  ±0.17  ground: one colour
+
+== low@1366x768x1 amalfi {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":276,"calls":270,"triangles":414360,"page":0.27,"timer":true,"missing":[]}
+    1.69 ms  ±2.73  whole frame
+   -0.01 ms  ±0.07  nothing at all
+       0 ms  ±0  passes before it
+    0.54 ms  ±0.28  only rest
+    1.64 ms  ±0.35  all but rest
+    1.21 ms  ±0.05  only ground
+    0.69 ms  ±0.24  all but ground
+    0.04 ms  ±0.05  only sky
+    1.82 ms  ±0.17  all but sky
+    0.07 ms  ±0.05  only edge wall
+    1.87 ms  ±0.58  all but edge wall
+   -0.02 ms  ±0.07  only sea sheet
+    1.89 ms  ±0.26  all but sea sheet
+     0.5 ms  ±0.16  only player
+    1.65 ms  ±0.52  all but player
+    1.02 ms  ±0.12  whole frame, half the width and height
+     0.1 ms  ±0.18  only player, half the width and height
+    2.21 ms  ±0.29  ground: hidden ground painted too, as before
+    2.25 ms  ±0.24  ground: crowns looked for everywhere, as before
+    4.03 ms  ±0.14  ground: both as before
+    1.65 ms  ±0.31  ground: no depth written
+    1.58 ms  ±0.62  ground: no crowns
+    1.75 ms  ±0.46  ground: no snow
+    1.89 ms  ±0.24  ground: no sea
+    1.83 ms  ±0.4  ground: no haze
+    1.73 ms  ±0.27  ground: no cloud shadow
+    1.74 ms  ±0.41  ground: no hill sun
+    1.91 ms  ±0.21  ground: no snow, no sea
+    1.55 ms  ±0.26  ground: no snow, no sea, no crowns
+    1.47 ms  ±0.28  ground: plain photograph
+    1.34 ms  ±0.24  ground: plain photograph, no depth
+    1.06 ms  ±0.27  ground: one colour
+
+== high@1440x900x2 snow {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":738,"calls":536,"triangles":1262604,"page":0.97,"timer":true,"missing":[]}
+   17.47 ms  ±9.22  whole frame
+    1.88 ms  ±2.46  nothing at all
+    0.91 ms  ±0.18  passes before it
+   14.79 ms  ±2.63  only ground
+    6.41 ms  ±0.2  all but ground
+    2.71 ms  ±0.68  only sky
+   17.49 ms  ±0.17  all but sky
+    2.33 ms  ±0.34  only edge wall
+   17.58 ms  ±0.7  all but edge wall
+    2.31 ms  ±0.37  only sea sheet
+   17.36 ms  ±0.74  all but sea sheet
+    5.69 ms  ±0.09  only rest
+   14.06 ms  ±0.27  all but rest
+    3.47 ms  ±0.29  only player
+   19.08 ms  ±2.99  all but player
+    6.88 ms  ±0.7  whole frame, half the width and height
+    0.84 ms  ±0.27  only player, half the width and height
+   22.39 ms  ±0.31  ground: hidden ground painted too, as before
+   20.95 ms  ±0.7  ground: crowns looked for everywhere, as before
+   27.67 ms  ±1.27  ground: both as before
+   15.39 ms  ±0.47  ground: no depth written
+   16.27 ms  ±0.17  ground: no crowns
+   13.81 ms  ±0.48  ground: no snow
+   16.99 ms  ±0.43  ground: no sea
+   16.02 ms  ±0.29  ground: no haze
+   16.79 ms  ±0.37  ground: no cloud shadow
+   16.84 ms  ±0.26  ground: no hill sun
+   13.45 ms  ±0.2  ground: no snow, no sea
+   12.29 ms  ±1.09  ground: no snow, no sea, no crowns
+    8.96 ms  ±0.87  ground: plain photograph
+    8.55 ms  ±0.76  ground: plain photograph, no depth
+     7.3 ms  ±0.59  ground: one colour
+
+== high@1440x900x2 glide {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":686,"calls":477,"triangles":1620102,"page":0.78,"timer":true,"missing":[]}
+   16.69 ms  ±6.5  whole frame
+    0.02 ms  ±0.5  nothing at all
+    1.59 ms  ±1.23  passes before it
+    4.37 ms  ±0.37  only rest
+   12.92 ms  ±0.79  all but rest
+   13.01 ms  ±0.13  only ground
+    5.49 ms  ±0.22  all but ground
+    0.61 ms  ±0.48  only sky
+   17.11 ms  ±0.81  all but sky
+    0.46 ms  ±0.44  only edge wall
+   16.66 ms  ±0.51  all but edge wall
+    0.09 ms  ±0.26  only sea sheet
+   16.51 ms  ±0.35  all but sea sheet
+    2.34 ms  ±0.45  only player
+   17.88 ms  ±0.97  all but player
+    6.84 ms  ±0.38  whole frame, half the width and height
+    0.47 ms  ±0.15  only player, half the width and height
+   22.73 ms  ±0.95  ground: hidden ground painted too, as before
+   19.87 ms  ±1.79  ground: crowns looked for everywhere, as before
+   27.96 ms  ±0.49  ground: both as before
+   15.51 ms  ±0.54  ground: no depth written
+    15.7 ms  ±0.59  ground: no crowns
+   13.46 ms  ±0.79  ground: no snow
+   16.72 ms  ±1.67  ground: no sea
+   15.34 ms  ±1.09  ground: no haze
+      16 ms  ±1.08  ground: no cloud shadow
+   15.98 ms  ±1.51  ground: no hill sun
+   12.62 ms  ±0.6  ground: no snow, no sea
+   11.59 ms  ±0.61  ground: no snow, no sea, no crowns
+    8.38 ms  ±0.53  ground: plain photograph
+    8.16 ms  ±0.55  ground: plain photograph, no depth
+     6.5 ms  ±0.45  ground: one colour
+
+== high@1440x900x2 amalfi {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":585,"calls":580,"triangles":1877590,"page":1.07,"timer":true,"missing":[]}
+   12.83 ms  ±5.96  whole frame
+       0 ms  ±0.13  nothing at all
+    1.22 ms  ±0.95  passes before it
+    4.54 ms  ±0.63  only rest
+    9.46 ms  ±0.26  all but rest
+    9.02 ms  ±0.86  only ground
+    5.35 ms  ±0.35  all but ground
+    0.89 ms  ±0.22  only sky
+   12.86 ms  ±0.23  all but sky
+    0.26 ms  ±0.64  only edge wall
+   12.84 ms  ±1.12  all but edge wall
+    0.07 ms  ±0.39  only sea sheet
+   12.55 ms  ±0.38  all but sea sheet
+     2.2 ms  ±0.39  only player
+   13.55 ms  ±0.48  all but player
+     5.2 ms  ±0.38  whole frame, half the width and height
+    0.55 ms  ±0.25  only player, half the width and height
+   17.68 ms  ±1.08  ground: hidden ground painted too, as before
+   14.67 ms  ±0.24  ground: crowns looked for everywhere, as before
+   25.38 ms  ±0.98  ground: both as before
+   11.71 ms  ±0.24  ground: no depth written
+   11.79 ms  ±0.23  ground: no crowns
+   12.13 ms  ±0.34  ground: no snow
+   12.21 ms  ±0.37  ground: no sea
+   11.68 ms  ±0.35  ground: no haze
+   12.29 ms  ±0.47  ground: no cloud shadow
+   12.27 ms  ±0.1  ground: no hill sun
+   11.37 ms  ±0.33  ground: no snow, no sea
+   10.37 ms  ±0.29  ground: no snow, no sea, no crowns
+    8.25 ms  ±0.45  ground: plain photograph
+    7.72 ms  ±0.24  ground: plain photograph, no depth
+    6.41 ms  ±0.28  ground: one colour

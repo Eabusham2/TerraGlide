@@ -1,0 +1,199 @@
+{
+ "root": "fast",
+ "runs": {
+  "low@1366x768x1": {
+   "places": {
+    "snow": {
+     "timer": true,
+     "squares": 341,
+     "calls": 246,
+     "triangles": 231942,
+     "pageMsToSubmit": 0.29,
+     "missing": [],
+     "ms": {
+      "whole frame": 2.91,
+      "nothing at all": 0.3,
+      "passes before it": 0,
+      "one at a time, no gap": 5.05,
+      "every 60 ms": 6.6,
+      "every 130 ms": 6.61,
+      "every 130 ms, page busy 50 of them": 6.4,
+      "every 130 ms, chip burnt up to 20 ms before": 6.56
+     },
+     "spread": {
+      "whole frame": 2.7,
+      "nothing at all": 0.38,
+      "passes before it": 0,
+      "one at a time, no gap": 0.4,
+      "every 60 ms": 0.19,
+      "every 130 ms": 0.1,
+      "every 130 ms, page busy 50 of them": 0.08,
+      "every 130 ms, chip burnt up to 20 ms before": 0.09
+     }
+    },
+    "glide": {
+     "timer": true,
+     "squares": 360,
+     "calls": 259,
+     "triangles": 402752,
+     "pageMsToSubmit": 0.4,
+     "missing": [],
+     "ms": {
+      "whole frame": 3.74,
+      "nothing at all": 0.03,
+      "passes before it": 0,
+      "one at a time, no gap": 5.24,
+      "every 60 ms": 7.16,
+      "every 130 ms": 7.21,
+      "every 130 ms, page busy 50 of them": 7,
+      "every 130 ms, chip burnt up to 20 ms before": 7.09
+     },
+     "spread": {
+      "whole frame": 3.11,
+      "nothing at all": 0.1,
+      "passes before it": 0,
+      "one at a time, no gap": 0.31,
+      "every 60 ms": 0.15,
+      "every 130 ms": 0.08,
+      "every 130 ms, page busy 50 of them": 0.02,
+      "every 130 ms, chip burnt up to 20 ms before": 0.08
+     }
+    },
+    "amalfi": {
+     "timer": true,
+     "squares": 276,
+     "calls": 270,
+     "triangles": 414360,
+     "pageMsToSubmit": 0.25,
+     "missing": [],
+     "ms": {
+      "whole frame": 2.46,
+      "nothing at all": -0.01,
+      "passes before it": 0,
+      "one at a time, no gap": 4.8,
+      "every 60 ms": 5.38,
+      "every 130 ms": 5.48,
+      "every 130 ms, page busy 50 of them": 5.32,
+      "every 130 ms, chip burnt up to 20 ms before": 5.37
+     },
+     "spread": {
+      "whole frame": 2.27,
+      "nothing at all": 0.07,
+      "passes before it": 0,
+      "one at a time, no gap": 0.62,
+      "every 60 ms": 0.13,
+      "every 130 ms": 0.1,
+      "every 130 ms, page busy 50 of them": 0.09,
+      "every 130 ms, chip burnt up to 20 ms before": 0.11
+     }
+    }
+   },
+   "gpu": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 1366,
+    "high": 768,
+    "depthHint": true,
+    "tier": "low",
+    "best": false
+   },
+   "log": []
+  },
+  "low@1920x1080x1": {
+   "places": {
+    "snow": {
+     "timer": true,
+     "squares": 341,
+     "calls": 246,
+     "triangles": 231942,
+     "pageMsToSubmit": 0.5,
+     "missing": [],
+     "ms": {
+      "whole frame": 5.03,
+      "nothing at all": 0.47,
+      "passes before it": 0,
+      "one at a time, no gap": 5.95,
+      "every 60 ms": 9.35,
+      "every 130 ms": 9.38,
+      "every 130 ms, page busy 50 of them": 9.26,
+      "every 130 ms, chip burnt up to 20 ms before": 9.46
+     },
+     "spread": {
+      "whole frame": 2.99,
+      "nothing at all": 0.49,
+      "passes before it": 0,
+      "one at a time, no gap": 0.51,
+      "every 60 ms": 0.19,
+      "every 130 ms": 0.56,
+      "every 130 ms, page busy 50 of them": 0.08,
+      "every 130 ms, chip burnt up to 20 ms before": 0.16
+     }
+    },
+    "glide": {
+     "timer": true,
+     "squares": 360,
+     "calls": 259,
+     "triangles": 402752,
+     "pageMsToSubmit": 0.47,
+     "missing": [],
+     "ms": {
+      "whole frame": 5.61,
+      "nothing at all": -0.03,
+      "passes before it": 0,
+      "one at a time, no gap": 6.24,
+      "every 60 ms": 10.02,
+      "every 130 ms": 10.13,
+      "every 130 ms, page busy 50 of them": 9.91,
+      "every 130 ms, chip burnt up to 20 ms before": 9.99
+     },
+     "spread": {
+      "whole frame": 3.93,
+      "nothing at all": 0.09,
+      "passes before it": 0,
+      "one at a time, no gap": 0.17,
+      "every 60 ms": 0.07,
+      "every 130 ms": 0.09,
+      "every 130 ms, page busy 50 of them": 0.01,
+      "every 130 ms, chip burnt up to 20 ms before": 0.07
+     }
+    },
+    "amalfi": {
+     "timer": true,
+     "squares": 276,
+     "calls": 270,
+     "triangles": 414360,
+     "pageMsToSubmit": 0.28,
+     "missing": [],
+     "ms": {
+      "whole frame": 4.28,
+      "nothing at all": -0.11,
+      "passes before it": 0,
+      "one at a time, no gap": 5.16,
+      "every 60 ms": 7.88,
+      "every 130 ms": 7.9,
+      "every 130 ms, page busy 50 of them": 7.82,
+      "every 130 ms, chip burnt up to 20 ms before": 7.77
+     },
+     "spread": {
+      "whole frame": 2.82,
+      "nothing at all": 0.2,
+      "passes before it": 0,
+      "one at a time, no gap": 0.67,
+      "every 60 ms": 0.16,
+      "every 130 ms": 0.28,
+      "every 130 ms, page busy 50 of them": 0.1,
+      "every 130 ms, chip burnt up to 20 ms before": 0.24
+     }
+    }
+   },
+   "gpu": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 1920,
+    "high": 1080,
+    "depthHint": true,
+    "tier": "low",
+    "best": false
+   },
+   "log": []
+  }
+ }
+}
