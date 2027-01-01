@@ -247,7 +247,9 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     step();
   };
   let game;
-  Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; drive(g); } }; } });
+  // When the loading screen goes: what was drawn behind it is not counted.
+  let started = false; B.openAt = 0; Object.defineProperty(window, '__terraglideStarted', { configurable: true, get: () => started, set(v) { started = v; B.startedAt = performance.now(); if (!game?.ahead) B.openAt ||= B.startedAt; } });
+  Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; if (g.ahead?.opened) g.ahead.opened.then(() => { B.openAt ||= performance.now(); }); drive(g); } }; } });
 }, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), trace: TRACE, keep: Boolean(KEEP), reads: READS }, DATE, SNOW, HZ });
 
 const FIX = flag('fix', ''); // high+best or high: held there, not Auto
@@ -294,10 +296,10 @@ await page.goto(`${BASE}/index.html?local`, { waitUntil: 'commit' });
 let profileOn = false;
 const profStart = async () => { await cdp.send('Profiler.start'); profileOn = true; };
 if (PROFILE === 'arrive') await profStart();
-await page.waitForFunction(() => window.terraglide && window.__bench.frames.length > 0, null, { timeout: 180000 });
+await page.waitForFunction(() => window.terraglide && window.__bench.frames.length > 0 && window.__bench.openAt > 0, null, { timeout: 180000 });
 if (FIX) await page.evaluate((f) => { const S = window.terraglide.settings; const [tier, best] = f.split('+'); S.set('graphics', tier); S.set('bestGraphics', best === 'best'); }, FIX);
 if (args.includes('--nosnow')) await page.evaluate(() => window.terraglide.settings.set('realSnow', false));
-report.bootMs = Math.round(performance.now() - nav);
+report.bootMs = Math.round(performance.now() - nav); Object.assign(report, await page.evaluate(() => { const B = window.__bench; return { loadingScreenMs: Math.round(B.openAt), startedMs: Math.round(B.startedAt), hiddenFrames: B.frames.filter((f) => f[0] < B.openAt).length }; }));
 // --load N: only how the view fills in, every 100 ms, until all of it is there and has been for 4 s, or N seconds.
 if (LOAD) {
   await page.evaluate(() => { const B = window.__bench; const g = window.terraglide; const R = B.rows = []; setInterval(() => {
@@ -321,7 +323,7 @@ for (const scene of ALL) {
     g.input.keys.clear(); B.hook = null; B.scene = scene; delete B.yaw0; B.shot = undefined;
     if (scene === 'glide') await g.teleportTo(SNOW.lat, SNOW.lon, { reason: 'server', quiet: true, flying: true, altitude: 1300, yaw: 1 });
     if (scene === 'amalfi') await g.teleportTo(AMALFI.lat, AMALFI.lon, { reason: 'server', quiet: true, flying: false, yaw: 0 });
-    B.t0 = scene === 'arrive' ? 0 : performance.now(); B.hook = (0, eval)(hook);
+    B.t0 = scene === 'arrive' ? B.openAt : performance.now(); B.hook = (0, eval)(hook);
     return { from: B.t0, built: g.terrain.stats.built, frames: B.frames.length };
   }, { scene, hook: HOOKS[scene === 'arrive' && args.includes('--walkoff') ? 'walk' : scene], AMALFI, SNOW });
   if (PROFILE === scene && !profileOn) await profStart();
@@ -366,7 +368,7 @@ for (const scene of ALL) {
     cpuMs: r1(pct(d.frames.map((f) => f[1]), 0.5)), cpuP95Ms: r1(pct(d.frames.map((f) => f[1]), 0.95)), gpuMs: r1(M.gpu ? Math.max(pct(gpu, 0.5) / 3, (pct(gpu, 0.5) - READS.more) / READS.times) * M.gpu : pct(gpu, 0.5)), gpuRawMs: Math.round(pct(gpu, 0.5) * 100) / 100, gpuP90: r1(pct(gpu, 0.9)), gpuTimer: d.timer,
     longTasks: d.long.length, longMs: Math.round(d.long.reduce((a, b) => a + b[1], 0)),
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
-    firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
+    firstGroundS: scene === 'arrive' ? r1(Math.max(d.first, mark.from) / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
     auto, seconds: d.secs,
     over17Share: +(100 * gaps.filter((x) => x > 17.5).length / gaps.length).toFixed(1), over34Share: +(100 * gaps.filter((x) => x > 34).length / gaps.length).toFixed(1), helper: d.helper, from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
   };
@@ -376,7 +378,7 @@ if (TRACE) { report.slow = await page.evaluate(() => window.__slow); await brows
 report.said = [...new Set(said)].slice(0, 40); report.firstFrame = report.scenes.arrive.frameList[0]?.[0];
 report.net = net; report.errors = errors.slice(0, 10); report.load.push(os.loadavg()[0]);
 writeFileSync(join(OUT, `${MACHINE}${PROFILE ? `-profile-${PROFILE}` : ''}.json`), JSON.stringify(report));
-console.log(MACHINE, 'boot', report.bootMs, 'net', JSON.stringify({ hits: net.hits, misses: net.misses, failed: net.failed, MB: r1(net.bytes / 1e6) }), 'errors', errors.length, 'load', report.load.map(r1).join(' > '));
+console.log(MACHINE, 'loading screen', report.loadingScreenMs, 'started', report.startedMs, 'hidden frames', report.hiddenFrames); console.log(MACHINE, 'boot', report.bootMs, 'net', JSON.stringify({ hits: net.hits, misses: net.misses, failed: net.failed, MB: r1(net.bytes / 1e6) }), 'errors', errors.length, 'load', report.load.map(r1).join(' > '));
 if (report.profile) { for (const [k, v] of Object.entries(report.profile)) { console.log(`-- ${k}`); for (const l of v) console.log('  ', l.join('  ')); } }
 await stop(0);
 

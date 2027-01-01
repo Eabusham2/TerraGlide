@@ -1,0 +1,947 @@
+{
+ "root": "s7e",
+ "runs": {
+  "high+best@1440x900x2": {
+   "sets": {
+    "parts": {
+     "modes": [
+      "as it is",
+      "nothing falling",
+      "no clouds in the frame",
+      "no passes for the clouds",
+      "no clouds at all",
+      "no sky",
+      "no player",
+      "as it is, again",
+      "no ground",
+      "none of the rest",
+      "nothing but the ground",
+      "nothing at all",
+      "the picture of the trail painted all the same"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "as it is",
+       "frames": 280,
+       "gpu": 12.42,
+       "gpu90": 13.04,
+       "page": 4.1,
+       "late": 8.21,
+       "fps": 55.45
+      },
+      {
+       "name": "nothing falling",
+       "frames": 280,
+       "gpu": 12.5,
+       "gpu90": 13.42,
+       "page": 4.4,
+       "late": 10.71,
+       "fps": 54.19
+      },
+      {
+       "name": "no clouds in the frame",
+       "frames": 280,
+       "gpu": 12.38,
+       "gpu90": 12.99,
+       "page": 4.2,
+       "late": 10,
+       "fps": 54.55
+      },
+      {
+       "name": "no passes for the clouds",
+       "frames": 280,
+       "gpu": 12.34,
+       "gpu90": 12.94,
+       "page": 4.1,
+       "late": 8.57,
+       "fps": 55.26
+      },
+      {
+       "name": "no clouds at all",
+       "frames": 280,
+       "gpu": 12.4,
+       "gpu90": 13.11,
+       "page": 4.2,
+       "late": 9.64,
+       "fps": 54.73
+      },
+      {
+       "name": "no sky",
+       "frames": 280,
+       "gpu": 12.24,
+       "gpu90": 12.79,
+       "page": 4.2,
+       "late": 7.5,
+       "fps": 55.81
+      },
+      {
+       "name": "no player",
+       "frames": 280,
+       "gpu": 12.32,
+       "gpu90": 12.89,
+       "page": 4.1,
+       "late": 8.93,
+       "fps": 55.08
+      },
+      {
+       "name": "as it is, again",
+       "frames": 280,
+       "gpu": 12.37,
+       "gpu90": 13,
+       "page": 4.2,
+       "late": 8.57,
+       "fps": 55.27
+      },
+      {
+       "name": "no ground",
+       "frames": 280,
+       "gpu": 3.26,
+       "gpu90": 4.4,
+       "page": 2.7,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "none of the rest",
+       "frames": 262,
+       "gpu": 12.54,
+       "gpu90": 19.17,
+       "page": 4,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "nothing but the ground",
+       "frames": 252,
+       "gpu": 12.2,
+       "gpu90": 13.78,
+       "page": 4.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "nothing at all",
+       "frames": 252,
+       "gpu": 2.41,
+       "gpu90": 2.87,
+       "page": 2.4,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "the picture of the trail painted all the same",
+       "frames": 252,
+       "gpu": 14.92,
+       "gpu90": 15.57,
+       "page": 4.2,
+       "late": 17.06,
+       "fps": 51.26
+      }
+     ]
+    },
+    "trail": {
+     "modes": [
+      "painted every frame, as it is",
+      "not painted",
+      "painted after the frame",
+      "wiped and nothing else",
+      "only the newest prints on top, no smaller copies",
+      "only the newest prints on top",
+      "painted, no smaller copies",
+      "painted, two pictures in turn",
+      "painted, half as wide",
+      "painted, no ground drawn by the shader for prints",
+      "neither"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "painted every frame, as it is",
+       "frames": 280,
+       "gpu": 15.84,
+       "gpu90": 16.45,
+       "page": 4.2,
+       "late": 33.21,
+       "fps": 45.04
+      },
+      {
+       "name": "not painted",
+       "frames": 280,
+       "gpu": 13.29,
+       "gpu90": 13.87,
+       "page": 4,
+       "late": 14.64,
+       "fps": 52.34
+      },
+      {
+       "name": "painted after the frame",
+       "frames": 280,
+       "gpu": 15.93,
+       "gpu90": 16.76,
+       "page": 3.9,
+       "late": 24.29,
+       "fps": 48.28
+      },
+      {
+       "name": "wiped and nothing else",
+       "frames": 280,
+       "gpu": 13.53,
+       "gpu90": 14.1,
+       "page": 4,
+       "late": 16.43,
+       "fps": 51.53
+      },
+      {
+       "name": "only the newest prints on top, no smaller copies",
+       "frames": 280,
+       "gpu": 14.87,
+       "gpu90": 15.57,
+       "page": 4.2,
+       "late": 25,
+       "fps": 48
+      },
+      {
+       "name": "only the newest prints on top",
+       "frames": 280,
+       "gpu": 14.88,
+       "gpu90": 15.39,
+       "page": 4.1,
+       "late": 23.93,
+       "fps": 48.42
+      },
+      {
+       "name": "painted, no smaller copies",
+       "frames": 280,
+       "gpu": 14.81,
+       "gpu90": 15.47,
+       "page": 4.2,
+       "late": 25,
+       "fps": 48
+      },
+      {
+       "name": "painted, two pictures in turn",
+       "frames": 280,
+       "gpu": 15.82,
+       "gpu90": 16.39,
+       "page": 4.2,
+       "late": 31.43,
+       "fps": 45.65
+      },
+      {
+       "name": "painted, half as wide",
+       "frames": 280,
+       "gpu": 15.28,
+       "gpu90": 15.9,
+       "page": 5.2,
+       "late": 25,
+       "fps": 48
+      },
+      {
+       "name": "painted, no ground drawn by the shader for prints",
+       "frames": 280,
+       "gpu": 14.84,
+       "gpu90": 15.49,
+       "page": 4.2,
+       "late": 24.64,
+       "fps": 48.14
+      },
+      {
+       "name": "neither",
+       "frames": 274,
+       "gpu": 12.39,
+       "gpu90": 12.94,
+       "page": 3.8,
+       "late": 8.39,
+       "fps": 55.36
+      }
+     ]
+    },
+    "snow": {
+     "modes": [
+      "as it is",
+      "ground with no snow in it",
+      "snow: lumps as before",
+      "snow: no lumps",
+      "snow: no look round about",
+      "snow: no second look at the edges",
+      "snow: how close to look worked out at the corners",
+      "as it is, again",
+      "snow: no colour of its own",
+      "light: no hills between it and the sun",
+      "light: no shadow of a cloud",
+      "light: no shadow of a player",
+      "no crowns of trees",
+      "the photograph and nothing else"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "as it is",
+       "frames": 280,
+       "gpu": 12.25,
+       "gpu90": 13.43,
+       "page": 3.3,
+       "late": 1.07,
+       "fps": 59.36
+      },
+      {
+       "name": "ground with no snow in it",
+       "frames": 280,
+       "gpu": 9.39,
+       "gpu90": 9.76,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: lumps as before",
+       "frames": 280,
+       "gpu": 12.19,
+       "gpu90": 13.83,
+       "page": 3.3,
+       "late": 1.07,
+       "fps": 59.37
+      },
+      {
+       "name": "snow: no lumps",
+       "frames": 280,
+       "gpu": 11.62,
+       "gpu90": 12.6,
+       "page": 3.4,
+       "late": 0.71,
+       "fps": 59.57
+      },
+      {
+       "name": "snow: no look round about",
+       "frames": 280,
+       "gpu": 11.62,
+       "gpu90": 14.03,
+       "page": 3.4,
+       "late": 0.36,
+       "fps": 59.79
+      },
+      {
+       "name": "snow: no second look at the edges",
+       "frames": 253,
+       "gpu": 11.91,
+       "gpu90": 12.49,
+       "page": 3.4,
+       "late": 1.19,
+       "fps": 59.3
+      },
+      {
+       "name": "snow: how close to look worked out at the corners",
+       "frames": 252,
+       "gpu": 12.58,
+       "gpu90": 13.79,
+       "page": 3.3,
+       "late": 1.98,
+       "fps": 58.84
+      },
+      {
+       "name": "as it is, again",
+       "frames": 252,
+       "gpu": 12.06,
+       "gpu90": 12.68,
+       "page": 3.4,
+       "late": 1.98,
+       "fps": 58.84
+      },
+      {
+       "name": "snow: no colour of its own",
+       "frames": 252,
+       "gpu": 11.94,
+       "gpu90": 12.33,
+       "page": 3.4,
+       "late": 2.38,
+       "fps": 58.61
+      },
+      {
+       "name": "light: no hills between it and the sun",
+       "frames": 252,
+       "gpu": 11.61,
+       "gpu90": 12.08,
+       "page": 3.4,
+       "late": 1.98,
+       "fps": 58.83
+      },
+      {
+       "name": "light: no shadow of a cloud",
+       "frames": 252,
+       "gpu": 11.83,
+       "gpu90": 12.24,
+       "page": 3.4,
+       "late": 1.59,
+       "fps": 59.07
+      },
+      {
+       "name": "light: no shadow of a player",
+       "frames": 252,
+       "gpu": 11.63,
+       "gpu90": 12.03,
+       "page": 3.4,
+       "late": 1.19,
+       "fps": 59.29
+      },
+      {
+       "name": "no crowns of trees",
+       "frames": 252,
+       "gpu": 9.34,
+       "gpu90": 9.73,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "the photograph and nothing else",
+       "frames": 252,
+       "gpu": 6.29,
+       "gpu90": 6.63,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      }
+     ]
+    }
+   },
+   "is": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 2880,
+    "high": 1800,
+    "timer": true,
+    "tier": "high",
+    "best": true
+   },
+   "log": []
+  },
+  "high@1440x900x2": {
+   "sets": {
+    "parts": {
+     "modes": [
+      "as it is",
+      "nothing falling",
+      "no clouds in the frame",
+      "no passes for the clouds",
+      "no clouds at all",
+      "no sky",
+      "no player",
+      "as it is, again",
+      "no ground",
+      "none of the rest",
+      "nothing but the ground",
+      "nothing at all",
+      "the picture of the trail painted all the same"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "as it is",
+       "frames": 308,
+       "gpu": 8.56,
+       "gpu90": 8.94,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "nothing falling",
+       "frames": 308,
+       "gpu": 8.59,
+       "gpu90": 9.02,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no clouds in the frame",
+       "frames": 308,
+       "gpu": 8.57,
+       "gpu90": 8.93,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no passes for the clouds",
+       "frames": 308,
+       "gpu": 8.59,
+       "gpu90": 9.21,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no clouds at all",
+       "frames": 308,
+       "gpu": 8.65,
+       "gpu90": 9.2,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no sky",
+       "frames": 280,
+       "gpu": 8.46,
+       "gpu90": 8.84,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no player",
+       "frames": 280,
+       "gpu": 8.5,
+       "gpu90": 8.9,
+       "page": 3,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "as it is, again",
+       "frames": 280,
+       "gpu": 8.57,
+       "gpu90": 8.82,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no ground",
+       "frames": 280,
+       "gpu": 2.79,
+       "gpu90": 3.42,
+       "page": 3,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "none of the rest",
+       "frames": 280,
+       "gpu": 8.44,
+       "gpu90": 8.72,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "nothing but the ground",
+       "frames": 280,
+       "gpu": 8.31,
+       "gpu90": 8.54,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "nothing at all",
+       "frames": 280,
+       "gpu": 2.14,
+       "gpu90": 2.69,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "the picture of the trail painted all the same",
+       "frames": 280,
+       "gpu": 10.83,
+       "gpu90": 11.29,
+       "page": 3.7,
+       "late": 0,
+       "fps": 60.01
+      }
+     ]
+    },
+    "trail": {
+     "modes": [
+      "painted every frame, as it is",
+      "not painted",
+      "painted after the frame",
+      "wiped and nothing else",
+      "only the newest prints on top, no smaller copies",
+      "only the newest prints on top",
+      "painted, no smaller copies",
+      "painted, two pictures in turn",
+      "painted, half as wide",
+      "painted, no ground drawn by the shader for prints",
+      "neither"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "painted every frame, as it is",
+       "frames": 364,
+       "gpu": 13.06,
+       "gpu90": 20.23,
+       "page": 3.4,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "not painted",
+       "frames": 364,
+       "gpu": 10.18,
+       "gpu90": 10.59,
+       "page": 3.2,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "painted after the frame",
+       "frames": 354,
+       "gpu": 13.87,
+       "gpu90": 14.81,
+       "page": 3.6,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "wiped and nothing else",
+       "frames": 336,
+       "gpu": 10.3,
+       "gpu90": 10.68,
+       "page": 3.3,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "only the newest prints on top, no smaller copies",
+       "frames": 336,
+       "gpu": 11.71,
+       "gpu90": 12.15,
+       "page": 3.5,
+       "late": 0,
+       "fps": 60.01
+      },
+      {
+       "name": "only the newest prints on top",
+       "frames": 336,
+       "gpu": 11.57,
+       "gpu90": 12.26,
+       "page": 3.6,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "painted, no smaller copies",
+       "frames": 336,
+       "gpu": 11.54,
+       "gpu90": 12.17,
+       "page": 3.6,
+       "late": 0,
+       "fps": 60.01
+      },
+      {
+       "name": "painted, two pictures in turn",
+       "frames": 336,
+       "gpu": 12.92,
+       "gpu90": 20.47,
+       "page": 3.4,
+       "late": 0.3,
+       "fps": 59.82
+      },
+      {
+       "name": "painted, half as wide",
+       "frames": 336,
+       "gpu": 12.27,
+       "gpu90": 13.9,
+       "page": 4.2,
+       "late": 1.49,
+       "fps": 59.12
+      },
+      {
+       "name": "painted, no ground drawn by the shader for prints",
+       "frames": 336,
+       "gpu": 11.68,
+       "gpu90": 12.29,
+       "page": 3.7,
+       "late": 0.6,
+       "fps": 59.65
+      },
+      {
+       "name": "neither",
+       "frames": 336,
+       "gpu": 9.21,
+       "gpu90": 9.73,
+       "page": 3.1,
+       "late": 0,
+       "fps": 60
+      }
+     ]
+    },
+    "snow": {
+     "modes": [
+      "as it is",
+      "ground with no snow in it",
+      "snow: lumps as before",
+      "snow: no lumps",
+      "snow: no look round about",
+      "snow: no second look at the edges",
+      "snow: how close to look worked out at the corners",
+      "as it is, again",
+      "snow: no colour of its own",
+      "light: no hills between it and the sun",
+      "light: no shadow of a cloud",
+      "light: no shadow of a player",
+      "no crowns of trees",
+      "the photograph and nothing else"
+     ],
+     "lost": {},
+     "kinds": [
+      4,
+      31,
+      6,
+      12,
+      14
+     ],
+     "things": {
+      "sky": 1,
+      "clouds": 0,
+      "player": 39,
+      "ground": 1,
+      "falling": 0,
+      "rest": 2
+     },
+     "weather": "none",
+     "sinks": 1,
+     "error": 0,
+     "error2": 0,
+     "rows": [
+      {
+       "name": "as it is",
+       "frames": 280,
+       "gpu": 8.84,
+       "gpu90": 9.31,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "ground with no snow in it",
+       "frames": 280,
+       "gpu": 6.65,
+       "gpu90": 6.99,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: lumps as before",
+       "frames": 280,
+       "gpu": 8.95,
+       "gpu90": 9.29,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: no lumps",
+       "frames": 280,
+       "gpu": 8.59,
+       "gpu90": 8.84,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: no look round about",
+       "frames": 280,
+       "gpu": 7.95,
+       "gpu90": 8.27,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60.01
+      },
+      {
+       "name": "snow: no second look at the edges",
+       "frames": 280,
+       "gpu": 8.77,
+       "gpu90": 9.26,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: how close to look worked out at the corners",
+       "frames": 280,
+       "gpu": 9.33,
+       "gpu90": 9.77,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "as it is, again",
+       "frames": 279,
+       "gpu": 8.92,
+       "gpu90": 9.63,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "snow: no colour of its own",
+       "frames": 252,
+       "gpu": 8.3,
+       "gpu90": 8.7,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "light: no hills between it and the sun",
+       "frames": 252,
+       "gpu": 8.93,
+       "gpu90": 9.31,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60.01
+      },
+      {
+       "name": "light: no shadow of a cloud",
+       "frames": 252,
+       "gpu": 8.46,
+       "gpu90": 8.94,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "light: no shadow of a player",
+       "frames": 252,
+       "gpu": 8.56,
+       "gpu90": 8.89,
+       "page": 2.9,
+       "late": 0,
+       "fps": 60
+      },
+      {
+       "name": "no crowns of trees",
+       "frames": 252,
+       "gpu": 7.71,
+       "gpu90": 7.94,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60.01
+      },
+      {
+       "name": "the photograph and nothing else",
+       "frames": 252,
+       "gpu": 6.07,
+       "gpu90": 6.46,
+       "page": 2.8,
+       "late": 0,
+       "fps": 60
+      }
+     ]
+    }
+   },
+   "is": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 2880,
+    "high": 1800,
+    "timer": true,
+    "tier": "high",
+    "best": false
+   },
+   "log": []
+  }
+ }
+}

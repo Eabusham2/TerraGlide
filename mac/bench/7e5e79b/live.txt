@@ -1,0 +1,94 @@
+(node:70629) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+==== high+best@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":true}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+  12.42   13.04    4.1   8.21%  55.45 fps  n  280  as it is
+   12.5   13.42    4.4  10.71%  54.19 fps  n  280  nothing falling
+  12.38   12.99    4.2     10%  54.55 fps  n  280  no clouds in the frame
+  12.34   12.94    4.1   8.57%  55.26 fps  n  280  no passes for the clouds
+   12.4   13.11    4.2   9.64%  54.73 fps  n  280  no clouds at all
+  12.24   12.79    4.2    7.5%  55.81 fps  n  280  no sky
+  12.32   12.89    4.1   8.93%  55.08 fps  n  280  no player
+  12.37      13    4.2   8.57%  55.27 fps  n  280  as it is, again
+   3.26     4.4    2.7      0%     60 fps  n  280  no ground
+  12.54   19.17      4      0%     60 fps  n  262  none of the rest
+   12.2   13.78    4.1      0%     60 fps  n  252  nothing but the ground
+   2.41    2.87    2.4      0%     60 fps  n  252  nothing at all
+  14.92   15.57    4.2  17.06%  51.26 fps  n  252  the picture of the trail painted all the same
+
+-- trail {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+  15.84   16.45    4.2  33.21%  45.04 fps  n  280  painted every frame, as it is
+  13.29   13.87      4  14.64%  52.34 fps  n  280  not painted
+  15.93   16.76    3.9  24.29%  48.28 fps  n  280  painted after the frame
+  13.53    14.1      4  16.43%  51.53 fps  n  280  wiped and nothing else
+  14.87   15.57    4.2     25%     48 fps  n  280  only the newest prints on top, no smaller copies
+  14.88   15.39    4.1  23.93%  48.42 fps  n  280  only the newest prints on top
+  14.81   15.47    4.2     25%     48 fps  n  280  painted, no smaller copies
+  15.82   16.39    4.2  31.43%  45.65 fps  n  280  painted, two pictures in turn
+  15.28    15.9    5.2     25%     48 fps  n  280  painted, half as wide
+  14.84   15.49    4.2  24.64%  48.14 fps  n  280  painted, no ground drawn by the shader for prints
+  12.39   12.94    3.8   8.39%  55.36 fps  n  274  neither
+
+-- snow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+  12.25   13.43    3.3   1.07%  59.36 fps  n  280  as it is
+   9.39    9.76    2.9      0%     60 fps  n  280  ground with no snow in it
+  12.19   13.83    3.3   1.07%  59.37 fps  n  280  snow: lumps as before
+  11.62    12.6    3.4   0.71%  59.57 fps  n  280  snow: no lumps
+  11.62   14.03    3.4   0.36%  59.79 fps  n  280  snow: no look round about
+  11.91   12.49    3.4   1.19%   59.3 fps  n  253  snow: no second look at the edges
+  12.58   13.79    3.3   1.98%  58.84 fps  n  252  snow: how close to look worked out at the corners
+  12.06   12.68    3.4   1.98%  58.84 fps  n  252  as it is, again
+  11.94   12.33    3.4   2.38%  58.61 fps  n  252  snow: no colour of its own
+  11.61   12.08    3.4   1.98%  58.83 fps  n  252  light: no hills between it and the sun
+  11.83   12.24    3.4   1.59%  59.07 fps  n  252  light: no shadow of a cloud
+  11.63   12.03    3.4   1.19%  59.29 fps  n  252  light: no shadow of a player
+   9.34    9.73    2.9      0%     60 fps  n  252  no crowns of trees
+   6.29    6.63    2.8      0%     60 fps  n  252  the photograph and nothing else
+
+==== high@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":false}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+   8.56    8.94    3.1      0%     60 fps  n  308  as it is
+   8.59    9.02    3.1      0%     60 fps  n  308  nothing falling
+   8.57    8.93    3.1      0%     60 fps  n  308  no clouds in the frame
+   8.59    9.21    3.1      0%     60 fps  n  308  no passes for the clouds
+   8.65     9.2    3.1      0%     60 fps  n  308  no clouds at all
+   8.46    8.84    3.1      0%     60 fps  n  280  no sky
+    8.5     8.9      3      0%     60 fps  n  280  no player
+   8.57    8.82    3.1      0%     60 fps  n  280  as it is, again
+   2.79    3.42      3      0%     60 fps  n  280  no ground
+   8.44    8.72    3.1      0%     60 fps  n  280  none of the rest
+   8.31    8.54    2.9      0%     60 fps  n  280  nothing but the ground
+   2.14    2.69    3.1      0%     60 fps  n  280  nothing at all
+  10.83   11.29    3.7      0%  60.01 fps  n  280  the picture of the trail painted all the same
+
+-- trail {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+  13.06   20.23    3.4      0%     60 fps  n  364  painted every frame, as it is
+  10.18   10.59    3.2      0%     60 fps  n  364  not painted
+  13.87   14.81    3.6      0%     60 fps  n  354  painted after the frame
+   10.3   10.68    3.3      0%     60 fps  n  336  wiped and nothing else
+  11.71   12.15    3.5      0%  60.01 fps  n  336  only the newest prints on top, no smaller copies
+  11.57   12.26    3.6      0%     60 fps  n  336  only the newest prints on top
+  11.54   12.17    3.6      0%  60.01 fps  n  336  painted, no smaller copies
+  12.92   20.47    3.4    0.3%  59.82 fps  n  336  painted, two pictures in turn
+  12.27    13.9    4.2   1.49%  59.12 fps  n  336  painted, half as wide
+  11.68   12.29    3.7    0.6%  59.65 fps  n  336  painted, no ground drawn by the shader for prints
+   9.21    9.73    3.1      0%     60 fps  n  336  neither
+
+-- snow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":2},"weather":"none","lost":{},"error":0}
+   8.84    9.31    2.8      0%     60 fps  n  280  as it is
+   6.65    6.99    2.8      0%     60 fps  n  280  ground with no snow in it
+   8.95    9.29    2.9      0%     60 fps  n  280  snow: lumps as before
+   8.59    8.84    2.8      0%     60 fps  n  280  snow: no lumps
+   7.95    8.27    2.8      0%  60.01 fps  n  280  snow: no look round about
+   8.77    9.26    2.9      0%     60 fps  n  280  snow: no second look at the edges
+   9.33    9.77    2.8      0%     60 fps  n  280  snow: how close to look worked out at the corners
+   8.92    9.63    2.8      0%     60 fps  n  279  as it is, again
+    8.3     8.7    2.8      0%     60 fps  n  252  snow: no colour of its own
+   8.93    9.31    2.8      0%  60.01 fps  n  252  light: no hills between it and the sun
+   8.46    8.94    2.8      0%     60 fps  n  252  light: no shadow of a cloud
+   8.56    8.89    2.9      0%     60 fps  n  252  light: no shadow of a player
+   7.71    7.94    2.8      0%  60.01 fps  n  252  no crowns of trees
+   6.07    6.46    2.8      0%     60 fps  n  252  the photograph and nothing else
