@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, damp, smoothstep } from '../core/math.js';
 import { NO_SNOW_M, SNOW_DEEPEST_M, SNOW_PER_M, snowDepthAt, snowStartsAt } from '../geo/snowCover.js';
-import { drawMesh, drawsHalfFloats } from './offscreen.js';
+import { drawMesh, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Real snow: a layer lying on the ground that you can walk into.
@@ -82,20 +82,22 @@ export const SNOW_DEPTH_GLSL = /* glsl */ `
 
 /** Lumps the size of one, between nought and one, and which way they slope. The same ones every time. */
 const LUMPS_GLSL = /* glsl */ `
-  float lumpHere(ivec2 c) {
-    uvec2 q = uvec2(c) * uvec2(1597334673u, 3812015801u);
-    return float(((q.x ^ q.y) * 1597334673u) >> 8) / 16777216.0;
-  }
   vec3 lumps(vec2 p) {
     vec2 i = floor(p);
     vec2 f = p - i;
     vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    ivec2 c = ivec2(i);
-    float a = lumpHere(c);
-    float b = lumpHere(c + ivec2(1, 0)) - a;
-    float d = lumpHere(c + ivec2(0, 1)) - a;
-    float e = lumpHere(c + ivec2(1, 1)) - a - b - d;
+    // One number for each corner of the cell, as good as drawn from a hat. A step to
+    // the next one is an addition: multiplying out all four took twice as long.
+    const uvec2 STEP = uvec2(1597334673u, 3812015801u);
+    uvec2 near = uvec2(ivec2(i)) * STEP;
+    uvec2 far = near + STEP;
+    uvec4 drawn = (uvec4(near.x, far.x, near.x, far.x) ^ uvec4(near.yy, far.yy)) * STEP.x;
+    vec4 at = vec4(drawn >> 8) / 16777216.0;
+    float a = at.x;
+    float b = at.y - a;
+    float d = at.z - a;
+    float e = at.w - a - b - d;
     return vec3(a + b * u.x + d * u.y + e * u.x * u.y, du * (vec2(b, d) + e * u.yx));
   }
 `;
@@ -270,9 +272,11 @@ export function snowUniforms(shared) {
  * A mark is drawn with room for its walls and its rim (MARK_VERT), and troddenNear
  * looks for it in a smaller copy of the picture, where it has spread by up to a
  * texel and a half of that copy. Both grow with the distance, as the texels do.
+ *
+ * @param {number} [room] how much that is, for one this deep and this old: see roomFor
  */
-export function trailReachM(r, size) {
-  const drawn = 0.55 + (4 * (r + FINE_M) ** 2) / (FINE_M * size);
+export function trailReachM(r, size, room = ROOM_MOST_M) {
+  const drawn = room + (4 * (r + FINE_M) ** 2) / (FINE_M * size);
   const out = r + drawn + FINE_M;
   // A texel and a half, corner to corner, of the copy it looks in: a hand's breadth
   // to a texel near by, and never finer than every other texel of the whole.
@@ -281,6 +285,13 @@ export function trailReachM(r, size) {
 }
 
 /* ----------------------------------------------------------------- the trail */
+
+/** How much room there is round a mark for its walls and its rim, metres: as MARK_VERT has it, to the letter. */
+export function roomFor(deep, old, boot) {
+  return 0.12 + 2.4 * ((boot ? 0.009 + 0.05 * deep : 0.025 + 0.16 * deep) + 0.075 * old);
+}
+/** And for none is there more than this, with a little to spare. */
+const ROOM_MOST_M = 0.55;
 
 /** How far the wall of a mark runs out, metres: fresh, and then as it slumps. */
 const SLUMP_GLSL = /* glsl */ `
@@ -768,22 +779,26 @@ export class Snow {
 
   /* ------------------------------------------------------------- drawing it */
 
-  /** The picture of the trail, before the frame that reads it. Nothing to do where nobody has walked. */
-  draw(renderer) {
+  /** Whether there is a trail to have a picture of, and round where it is laid out. Once a frame, before draw(). */
+  frameTrail(renderer) {
     const at = this.shared.uTrailAt.value;
-    if (!this.on || !this.trail.open(this.clock)) {
-      at.w = 0;
-      return;
-    }
-    const target = (this.target ??= this.makeTarget(renderer));
-    const far = Math.hypot(this.you.x - at.x, this.you.z - at.y);
-    if (at.w > 0 && !(far > RELAY_M) && !this.trail.changed && Math.abs(this.clock - this.drawnAt) < 0.12) return;
-    if (!(far <= RELAY_M)) {
-      at.x = this.you.x;
-      at.y = this.you.z;
-    }
-    at.z = FINE_M;
-    at.w = 1;
+    const was = at.w;
+    at.w = 0;
+    if (!this.on || !this.trail.open(this.clock)) return;
+    if (!this.target) this.send(renderer);
+    // What it is drawn with is there in a moment, and the game does not stand still for it.
+    if (!renderer.properties.get(this.mesh.material).currentProgram?.isReady()) return;
+    const near = Math.hypot(this.you.x - at.x, this.you.z - at.y) <= RELAY_M;
+    at.set(near ? at.x : this.you.x, near ? at.y : this.you.z, FINE_M, 1);
+    // Whatever there is a picture of, it is not this.
+    if (!was || !near) this.drawnAt = -Infinity;
+  }
+
+  /** The picture of the trail, before a frame that reads it: see PrintedGround.seen. */
+  draw(renderer) {
+    const { target, shared } = this;
+    const at = shared.uTrailAt.value;
+    if (!at.w || (!this.trail.changed && Math.abs(this.clock - this.drawnAt) < 0.12)) return;
     if (this.trail.changed) {
       for (const name of ['ends', 'mark', 'slide']) this.mesh.geometry.attributes[name].needsUpdate = true;
       this.trail.changed = false;
@@ -793,6 +808,12 @@ export class Snow {
     u.uAt.value.set(at.x, at.y, FINE_M, this.size);
     u.uNow.value = this.clock;
     drawMesh(renderer, target, this.mesh);
+  }
+
+  /** What it is drawn with, and on, made ahead of the first step. See ahead.js. */
+  send(renderer) {
+    this.target ??= this.makeTarget(renderer);
+    sendFor(renderer, this.mesh);
   }
 
   makeTarget(renderer) {

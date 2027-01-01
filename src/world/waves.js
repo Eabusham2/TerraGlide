@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { LOOK, whenBest } from './bestGraphics.js';
 import { CLOUD_SHAPE_GLSL, cloudUniforms } from './clouds.js';
-import { WHOLE_VERT, drawInto, drawsHalfFloats } from './offscreen.js';
+import { WHOLE_VERT, drawInto, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Water that moves.
@@ -351,6 +351,12 @@ export class Waves {
     this.material = null;
   }
 
+  /** What they are drawn with, made ahead of the first time. See ahead.js. */
+  send(renderer) {
+    if (!this.target) this.make(renderer);
+    sendFor(renderer, this.material);
+  }
+
   /** The first time there is water to draw: nothing is made for a player who never turns it on. */
   make(renderer) {
     const fine = drawsHalfFloats(renderer);
@@ -392,8 +398,9 @@ export class Waves {
    * @param {number} seconds the weather's own clock, which stops when the world does
    * @param {number} windKph
    * @param {{x:number, z:number}} pinned see world/pinned.js
+   * @param {boolean} [seen] whether there is any water in view for them to be on
    */
-  update(renderer, seconds, windKph, pinned) {
+  update(renderer, seconds, windKph, pinned, seen = true) {
     if (!LOOK.water) return;
     if (!this.target) this.make(renderer);
     const now = this.material.uniforms.uNow.value;
@@ -410,7 +417,7 @@ export class Waves {
     const windMs = Math.min(Math.max(windKph, 0), 90) / 3.6;
     this.shared.uSeaSlope.value = seaSlope(windMs);
     this.shared.uWaveShare.value.set(...waveShares(windMs));
-    drawInto(renderer, this.target, this.material);
+    if (seen) drawInto(renderer, this.target, this.material);
   }
 
   dispose() {

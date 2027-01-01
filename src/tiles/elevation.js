@@ -592,11 +592,16 @@ export class ElevationField {
       this.jobs.set(id, entry);
       this.active++;
       if (entry.later) this.photosThen = this.photos?.sent ?? 0;
+      // Which one, and no more: the squares the ground keeps know the one above them
+      // and the four below (geo/square.js), and whatever is posted is copied with all
+      // it hangs on to. Every tile of heights took the whole map along, which on a
+      // slow laptop was up to ninety milliseconds of a frame.
+      const { z, x, y } = entry.tile;
       this.worker.postMessage({
         kind: 'elevation',
         channel: 'elevation',
         id,
-        tile: entry.tile,
+        tile: { z, x, y },
         url,
         decode: this.source.decode,
         size: GRID,

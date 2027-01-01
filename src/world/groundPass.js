@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { settings } from '../core/settings.js';
+import { readJSON, writeJSON } from '../core/storage.js';
 import { ON_EARTH } from '../geo/bodies.js';
 import { WORLD_RADIUS } from '../geo/mercator.js';
 import { LOOK } from './bestGraphics.js';
@@ -85,6 +86,11 @@ const STILL = 0.003;
 /** How far under the frames it should make a second a game has to be for a late one to be a small price, and how often. */
 const TOO_SLOW = 0.9;
 const LATE_EVERY = 90;
+/** Where it is kept which ones there were, for the next time, and how many of them. */
+const KEPT = 'ground-shaders';
+const KEPT_MOST = 6;
+/** From how many processors on several are made at once the very first time, with nothing known of where you are. */
+const PLENTY = 8;
 
 /** What kinds of picture a shader can read, as WebGL has them. */
 const PICTURES = { 0x8b5e: 0x0de1, 0x8b5f: 0x806f, 0x8b60: 0x8513, 0x8dc1: 0x8c1a };
@@ -99,8 +105,9 @@ class Kind {
     this.ready = false;
     /** Whether the driver would not have it. */
     this.broken = false;
-    /** Whether anything is drawn with it this frame, and whether anything ever was. */
+    /** Whether anything is drawn with it this frame, when something last was, and whether anything ever was. */
     this.used = false;
+    this.usedAt = 0;
     this.tried = false;
     this.program = null;
     this.numbers = null;
@@ -165,8 +172,14 @@ const seen = (square, eye) => {
   const up = over / near - over / (near + size) + (0.5 * (square.highest - square.lowest)) / middle;
   return Math.min(0.5, up) * Math.min(1.6, size / middle);
 };
+/** How far down it goes, and whether that is as far as the sea comes up. See the shader. */
+const lowestOf = (square) => Math.min(square.lowest, square.hem) - SURE_M;
+const canBeSea = (square) => ON_EARTH && square.material.uniforms.uMeasured.value > 0 && lowestOf(square) < (LOOK.water ? 50 : 2);
 /** `near` is in hundreds of metres, and every step of this is half as far again. */
 const turnOf = (near, parts) => Math.floor(Math.log2(1 + near) * 1.7) * (EVERYTHING + 1) + parts;
+
+/** What the ground's shaders have to be made again for. */
+const lookNow = (renderer) => `${Object.values(LOOK)} ${Boolean(renderer.xr?.isPresenting)}`;
 
 export class GroundPass {
   /**
@@ -190,9 +203,8 @@ export class GroundPass {
     this.fits = new Array(EVERYTHING + 1).fill(this.whole);
     /** How much of the ground there is to see has just this on it, by the same. */
     this.share = new Float64Array(EVERYTHING + 1);
-    /** The one being made, whether it is there to be used, and what they have been made for. */
-    this.making = null;
-    this.made = false;
+    /** Those being made, and the look they have been made for. */
+    this.coming = [];
     this.madeFor = '';
     /** The one that trodden snow is drawn with, once there is one, the one being made, and by what they can do, all there have been. */
     this.prints = null;
@@ -200,8 +212,13 @@ export class GroundPass {
     this.diggers = [];
     /** What there is on the snow near enough to walk to, as the last frame was drawn: SNOW and whatever else, or nothing. */
     this.nearSnow = 0;
-    /** Whether the one for prints is to be drawn with for the first time this frame, with nothing to see of it. */
-    this.trying = false;
+    /** Those to be drawn with for the first time this frame, with nothing to see of it, and on what. */
+    this.tries = [];
+    this.dot = null;
+    /** Whether the loading screen is still up. */
+    this.hidden = false;
+    /** What is kept of them for the next time. */
+    this.kept = '';
     /** How many times running it was worth making one, and how many frames until that is looked at. */
     this.lasted = 0;
     this.lookIn = LOOK_EVERY;
@@ -219,7 +236,12 @@ export class GroundPass {
     // After whatever else is solid, all of which stands in front of some of it.
     this.mesh.renderOrder = 1;
     this.mesh.onBeforeRender = (renderer, scene, camera) => this.ready(renderer, camera);
-    this.mesh.onAfterRender = (renderer, scene, camera) => this.draw(renderer, scene, camera);
+    /** What else is to be done while three.js is in the middle of a frame. */
+    this.after = null;
+    this.mesh.onAfterRender = (renderer, scene, camera) => {
+      this.draw(renderer, scene, camera);
+      this.after?.(renderer, scene, camera);
+    };
     /** What is on the ground now: Terrain.drawn. */
     this.squares = [];
     /** Those of it that are in view, in the order they are drawn in, and which of them are in two parts. */
@@ -260,30 +282,24 @@ export class GroundPass {
    * most. One at a time, and where the graphics driver does it on the side: it can
    * take a good part of a second over one, and nothing is to stand still for that.
    */
-  follow({ renderer, scene, camera, perf }) {
-    const look = `${Object.values(LOOK)} ${Boolean(renderer.xr?.isPresenting)}`;
+  follow({ renderer, scene, camera, perf, ahead }) {
+    this.hidden = ahead?.open === false;
+    const look = lookNow(renderer);
     if (look !== this.madeFor) {
-      this.madeFor = look;
-      this.making = this.prints = this.digging = null;
-      for (const kind of this.kinds) if (kind && kind !== this.whole) kind.ready = kind.broken = false;
-      for (const kind of this.diggers) if (kind) kind.tried = kind.broken = false;
-      this.fit();
+      const had = this.kinds.filter((kind) => kind?.ready && kind !== this.whole);
+      this.start(look);
+      // Those there were, for this look too. If it was seen coming they are there already: see Ahead.dressed.
+      for (const kind of had) this.begin(renderer, scene, camera, kind);
+      this.coming = had;
+      if (had.every((kind) => this.made(renderer, kind))) this.take(renderer);
     }
     this.watch(camera);
     this.forPrints(renderer, scene, camera);
     if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
-    const { making } = this;
-    if (making) {
-      if (!this.made) {
-        if (!this.done(renderer, making)) return;
-        this.made = !making.broken;
-        if (making.broken) this.making = null;
-      } else if (this.unseen(perf)) {
-        making.ready = true;
-        this.making = null;
-        this.since = 0;
-        this.fit();
-      }
+    const { coming } = this;
+    if (coming.length) {
+      // All of them or none: the first frame with one is late, and that is then one frame and not several.
+      if (coming.every((kind) => this.made(renderer, kind)) && this.unseen(perf)) this.take(renderer);
       return;
     }
     // Looked at as the last frame was drawn: see ready().
@@ -301,9 +317,59 @@ export class GroundPass {
     this.lasted = best === null ? 0 : this.lasted + 1;
     if (this.lasted < LASTING) return;
     this.lasted = 0;
-    this.making = (this.kinds[best] ??= new Kind(best, createTerrainMaterial(this.shared, squareUniforms(), cutsFor(best))));
-    this.made = false;
-    this.begin(renderer, scene, camera, this.making);
+    coming.push(this.kindOf(best));
+    this.begin(renderer, scene, camera, coming[0]);
+  }
+
+  /** In a look there has been none of them for, or none since the graphics card was reset. */
+  start(look) {
+    this.madeFor = look;
+    this.prints = this.digging = null;
+    this.coming = [];
+    for (const kind of this.kinds) if (kind && kind !== this.whole) kind.ready = kind.broken = false;
+    for (const kind of this.diggers) if (kind) kind.tried = kind.broken = false;
+    this.fit();
+  }
+
+  /**
+   * With the loading screen up: the ones there were the last time, all at once. The first
+   * time ever it is the two that most ground can do with, if there are processors to spare.
+   */
+  send(renderer, scene, camera) {
+    this.start(lookNow(renderer));
+    if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    const lies = ON_EARTH ? WOODS | (LOOK.snow ? SNOW : 0) : 0;
+    const usual = (globalThis.navigator?.hardwareConcurrency ?? 0) >= PLENTY ? [lies, lies | CLOSE] : [];
+    const last = readJSON(KEPT, {})?.[this.madeFor];
+    const kinds = Array.isArray(last?.kinds) ? last.kinds : usual;
+    for (const parts of kinds.slice(0, KEPT_MOST)) {
+      if (!(Number.isInteger(parts) && parts >= 0 && parts < PARTS)) continue;
+      this.coming.push(this.kindOf(parts));
+      this.begin(renderer, scene, camera, this.coming.at(-1));
+    }
+    if (LOOK.snow && last?.prints && !(last.prints & ~EVERYTHING)) this.dig(renderer, scene, camera, last.prints);
+  }
+
+  /** And now and then, for that: those something has been drawn with last. */
+  remember() {
+    const kinds = this.kinds.filter((kind) => kind?.ready && kind !== this.whole && kind.usedAt)
+      .sort((a, b) => b.usedAt - a.usedAt).slice(0, KEPT_MOST).map((kind) => kind.parts).sort((a, b) => a - b);
+    const now = { kinds, prints: this.prints?.parts ?? 0 };
+    const name = `${this.madeFor} ${JSON.stringify(now)}`;
+    if (!kinds.length || name === this.kept) return;
+    this.kept = name;
+    writeJSON(KEPT, { ...readJSON(KEPT, {}), [this.madeFor]: now });
+  }
+
+  /** What the ground is drawn with now, besides the one three.js knows of, as far as there is that in another look. */
+  worn(look) {
+    const kinds = this.kinds.filter((kind) => kind?.ready && kind !== this.whole);
+    if (look.snow && this.prints) kinds.push(this.prints);
+    return kinds.map((kind) => [this.mesh, kind.material]);
+  }
+
+  kindOf(parts) {
+    return (this.kinds[parts] ??= new Kind(parts, createTerrainMaterial(this.shared, squareUniforms(), cutsFor(parts))));
   }
 
   /** Have the graphics driver start on one, which it does on the side where it can. */
@@ -311,14 +377,26 @@ export class GroundPass {
     renderer.compile(new THREE.Mesh(this.mesh.geometry, kind.material), camera, scene);
   }
 
-  /** Whether it has finished with it. One it would not have is not to be drawn with. */
-  done(renderer, kind) {
-    const { currentProgram } = renderer.properties.get(kind.material);
-    if (!currentProgram.isReady()) return false;
+  /** Whether it has finished with it. */
+  made(renderer, kind) {
+    return renderer.properties.get(kind.material).currentProgram.isReady();
+  }
+
+  /** Whether it would have it: one it would not is not to be drawn with. That has to be waited for, so it is asked last. */
+  good(renderer, kind) {
     const gl = renderer.getContext();
-    // Where it cannot be asked without waiting for the answer, it is not.
-    kind.broken = renderer.extensions.has('KHR_parallel_shader_compile') && !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS);
-    return true;
+    const { program } = renderer.properties.get(kind.material).currentProgram;
+    // Where it cannot be asked without waiting for it to be made, it is not.
+    kind.broken = renderer.extensions.has('KHR_parallel_shader_compile') && !gl.getProgramParameter(program, gl.LINK_STATUS);
+    return !kind.broken;
+  }
+
+  /** Draw with what was coming from now on. */
+  take(renderer) {
+    for (const kind of this.coming) kind.ready = this.good(renderer, kind);
+    this.coming = [];
+    this.since = 0;
+    this.fit();
   }
 
   /**
@@ -329,13 +407,16 @@ export class GroundPass {
   forPrints(renderer, scene, camera) {
     const { digging } = this;
     if (digging) {
-      if (!this.done(renderer, digging)) return;
+      if (!this.made(renderer, digging)) return;
       this.digging = null;
-      if (!digging.broken) this.prints = digging;
+      if (this.good(renderer, digging)) this.prints = digging;
       return;
     }
     const wanted = this.nearSnow && (this.nearSnow | TRODDEN);
-    if (!(wanted & ~(this.prints?.parts ?? 0))) return;
+    if (wanted & ~(this.prints?.parts ?? 0)) this.dig(renderer, scene, camera, wanted);
+  }
+
+  dig(renderer, scene, camera, wanted) {
     const kind = (this.diggers[wanted] ??= new Kind(wanted, createTerrainMaterial(this.shared, squareUniforms(), [...cutsFor(wanted), 'SNOW_TRAIL'])));
     if (kind.broken) return;
     this.digging = kind;
@@ -374,7 +455,7 @@ export class GroundPass {
    * a small price, because the game is too slow as it is and would be faster for good.
    */
   unseen(perf) {
-    if (this.still >= STILL_FRAMES) return true;
+    if (this.hidden || this.still >= STILL_FRAMES) return true;
     return perf?.fps < TOO_SLOW * settings.get('fpsTarget') && this.since >= LATE_EVERY;
   }
 
@@ -400,10 +481,10 @@ export class GroundPass {
     const { shared } = this;
     const { size } = square;
     const { 12: x, 14: z } = square.mesh.matrixWorld.elements;
-    const low = Math.min(square.lowest, square.hem) - SURE_M;
+    const low = lowestOf(square);
     const high = square.highest + SURE_M;
     let needs = 0;
-    if (ON_EARTH && own.uMeasured.value > 0 && low < (LOOK.water ? 50 : 2)) needs |= SEA;
+    if (canBeSea(square)) needs |= SEA;
     if (shared.uWoodStrength.value > 0) {
       const score = own.uCanopy.value;
       const surveyed = shared.uHasWood.value > 0.5;
@@ -419,6 +500,11 @@ export class GroundPass {
       || !cornersWillDo(nearest, size / (square.grid - 1))
       || this.shaded(x, low, z, x + size, top, z + size)) needs |= CLOSE;
     return needs;
+  }
+
+  /** Whether there could be any sea in view: if not, nobody has to make waves. */
+  seaInView() {
+    return this.squares.some((square) => square.inView && canBeSea(square));
   }
 
   /** Where the shadows of whoever throws one can fall, this frame. See playerShadow in shaders.js. */
@@ -474,6 +560,7 @@ export class GroundPass {
     this.nearSnow = 0;
     const view = camera ? camera.matrixWorldInverse.elements : null;
     const early = earlyDepth();
+    const now = performance.now();
     for (const kind of kinds) if (kind) kind.used = false;
     this.throwShadows();
     for (const square of this.squares) {
@@ -498,9 +585,11 @@ export class GroundPass {
       }
       const kind = this.fits[needs];
       kind.used = true;
+      kind.usedAt = now;
       square.kind = kind;
-      // Too far off to look down into any of them, or standing in for another, it is drawn whole.
-      square.split = Boolean(square.parts && prints && (needs & (CLOSE | PARTS)) === CLOSE);
+      // With none of them in view, or too far off to look down into any, or standing in for
+      // another, it is drawn whole.
+      square.split = Boolean(square.parts?.seen && prints && (needs & (CLOSE | PARTS)) === CLOSE);
       if (square.split) split.push(square);
       square.turn = turnOf(square.mesh.renderOrder, kind.parts);
       if (early && view && kind.parts & CLOSE) lineBetween(reach.nearest, reach.furthest, square.material.uniforms.uDepthLine.value);
@@ -510,7 +599,27 @@ export class GroundPass {
       if (all > 0) for (let i = 0; i < share.length; i++) share[i] /= all;
     }
     order.sort(nearestFirst);
-    this.trying = Boolean(prints && !prints.tried && !split.length && order.length && this.still >= STILL_FRAMES);
+    // The driver puts off some of it until a shader is first drawn with. Done with nothing
+    // to see of it, while the view stands still or the loading screen is up, nobody can tell.
+    this.tries.length = 0;
+    if (!this.hidden && this.still < STILL_FRAMES) return;
+    for (const kind of kinds) if (kind?.ready && !kind.tried && !kind.used) this.tries.push(kind);
+    if (prints && !prints.tried && !split.length) this.tries.push(prints);
+  }
+
+  /** What a shader is tried out on: a square of one point. */
+  speck(gl) {
+    this.dot ??= {
+      grid: -1,
+      block: new Float32Array(NUMBERS),
+      whole: { array: new Uint16Array(3) },
+      geometry: { attributes: { uv: { array: new Float32Array(2) }, skirt: { array: new Float32Array(1) } } },
+      material: { uniforms: squareUniforms() },
+      mesh: { matrixWorld: new THREE.Matrix4() },
+      card: null,
+    };
+    if (this.dot.card?.life !== this.life) this.give(gl, this.dot);
+    return this.dot;
   }
 
   /** How far ahead a square is, nearest and furthest. */
@@ -592,8 +701,8 @@ export class GroundPass {
 
   /** Once three.js has the shader ready: the squares. */
   draw(renderer, scene, camera) {
-    if (!this.order.length) return;
-    const { gl, prints, split } = this;
+    const { gl, prints, split, tries } = this;
+    if (!this.order.length && !tries.length) return;
     const { properties, state, info } = renderer;
     // It has the whole one ready. The others that are wanted it is asked for now,
     // the way it goes about any mesh, and with nothing in it again.
@@ -602,7 +711,8 @@ export class GroundPass {
       kind.hold(gl, properties);
     };
     for (const kind of this.kinds) if (kind?.used) hold(kind);
-    if (split.length || this.trying) hold(prints);
+    if (split.length) hold(prints);
+    tries.forEach(hold);
     const was = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
     let numbers = null;
     // three.js keeps what it last sent of each number and does not send it twice.
@@ -660,13 +770,9 @@ export class GroundPass {
       if (!square.split) one(square, kind, card, 0, card.shape.count);
       else if (parts.ground) one(square, kind, card.halves.ground, 0, parts.ground, parts);
     }
-    if (this.trying) {
-      // One triangle with its three corners in one spot, of which there is nothing to see.
-      // The driver does what it leaves until a shader is first used, and while the view
-      // stands still nobody can tell.
-      const [square] = this.order;
-      const nowhere = { order: square.whole.array.slice(0, 3).fill(0), edition: 0 };
-      one(square, prints, this.halve(gl, square.card).prints, 0, 3, nowhere);
+    for (const kind of tries) {
+      const dot = this.speck(gl);
+      one(dot, kind, dot.card, 0, 3);
     }
     gl.bindVertexArray(was);
   }

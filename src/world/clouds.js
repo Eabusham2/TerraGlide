@@ -2,7 +2,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LOOK, airUniforms, wearLook } from './bestGraphics.js';
 import { GRAIN_GLSL, grainTexture } from './grain.js';
-import { WHOLE_VERT, drawInto, drawsHalfFloats } from './offscreen.js';
+import { WHOLE_VERT, drawInto, drawsHalfFloats, sendFor } from './offscreen.js';
 
 /**
  * Clouds with a shape to them.
@@ -633,6 +633,32 @@ export class Clouds {
     return drawsHalfFloats(renderer);
   }
 
+  /** What the two pictures that are drawn once are drawn with. */
+  brushes() {
+    return (this.once ??= {
+      map: new THREE.ShaderMaterial({
+        vertexShader: WHOLE_VERT,
+        fragmentShader: MAP_FRAG,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: { uMiddle: { value: 0.101 }, uSpread: { value: 0.292 } },
+      }),
+      slice: new THREE.ShaderMaterial({
+        vertexShader: WHOLE_VERT,
+        fragmentShader: BILLOW_FRAG,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: { uSlice: { value: 0 } },
+      }),
+    });
+  }
+
+  /** What they are drawn with, made ahead of the first time. See ahead.js. */
+  send(renderer) {
+    if (!this.map) sendFor(renderer, this.brushes().map, this.brushes().slice);
+    sendFor(renderer, this.walk, this.evenOut);
+  }
+
   /** The two pictures, drawn once. */
   make(renderer) {
     this.map = new THREE.WebGLRenderTarget(MAP_SIZE, MAP_SIZE, {
@@ -645,15 +671,9 @@ export class Clouds {
       generateMipmaps: true,
       depthBuffer: false,
     });
-    const draw = new THREE.ShaderMaterial({
-      vertexShader: WHOLE_VERT,
-      fragmentShader: MAP_FRAG,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: { uMiddle: { value: 0.101 }, uSpread: { value: 0.292 } },
-    });
-    drawInto(renderer, this.map, draw);
-    draw.dispose();
+    const { map, slice } = this.brushes();
+    drawInto(renderer, this.map, map);
+    map.dispose();
 
     this.billows = new THREE.WebGL3DRenderTarget(BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, {
       type: THREE.UnsignedByteType,
@@ -664,13 +684,6 @@ export class Clouds {
     block.wrapS = block.wrapT = block.wrapR = THREE.RepeatWrapping;
     block.magFilter = THREE.LinearFilter;
     block.minFilter = THREE.LinearMipmapLinearFilter;
-    const slice = new THREE.ShaderMaterial({
-      vertexShader: WHOLE_VERT,
-      fragmentShader: BILLOW_FRAG,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: { uSlice: { value: 0 } },
-    });
     for (let i = 0; i < BILLOW_SIZE; i++) {
       slice.uniforms.uSlice.value = (i + 0.5) / BILLOW_SIZE;
       // Its smaller copies are made from all of it, so only after the last.
@@ -678,6 +691,7 @@ export class Clouds {
       drawInto(renderer, this.billows, slice, i);
     }
     slice.dispose();
+    this.once = null;
 
     this.shared.uCloudMap.value = this.map.texture;
     this.walk.uniforms.uBillows.value = block;

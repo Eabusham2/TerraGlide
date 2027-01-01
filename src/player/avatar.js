@@ -2432,6 +2432,8 @@ export class Avatar {
       // so switching view does not recompile the material.
       this.scanClip ??= new THREE.Plane(_clipNone, 1e9);
       skinned.material.clippingPlanes = [this.scanClip];
+      // And both ways it is drawn are made together: see applyModelMode and world/ahead.js.
+      skinned.userData.sides = [THREE.FrontSide, THREE.DoubleSide];
       group.add(skinned);
       this.scanSkins.push(skinned);
     }

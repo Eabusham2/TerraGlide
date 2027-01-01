@@ -40,7 +40,8 @@ import { Buildings } from './world/buildings.js';
 import { Panorama } from './world/panorama.js';
 import { pickRandomDestination } from './world/rtp.js';
 import { createSharedUniforms, SEA_SKY_SHARE } from './world/shaders.js';
-import { LOOK, setLook } from './world/bestGraphics.js';
+import { Ahead } from './world/ahead.js';
+import { LOOK, differs, lookOf, setLook } from './world/bestGraphics.js';
 import { HillShadows } from './world/hillShadows.js';
 import { Pinned } from './world/pinned.js';
 import { Waves } from './world/waves.js';
@@ -141,6 +142,8 @@ const GROUND_STILL_M = 5;
  * which is never going to answer cannot hold the game behind a boot screen.
  */
 const START_PATIENCE_MS = 9000;
+/** How many times as much of the ground is built in a frame while the loading screen is still up. */
+const HIDDEN_BUDGET = 3;
 /** Random teleports drop you here, high enough to open the wings. */
 const SPAWN_HEIGHT_M = 420;
 /** Seconds of oxygen left at which the suit says so: a toast and a tone. */
@@ -224,6 +227,8 @@ export class Game {
     this.scene.add(this.camera);
     // A headset, where there is one to go into. See camera/vr.js.
     this.vr = new VRMode(this.renderer, this.camera);
+    // What everything is drawn with, made before it is drawn with. See world/ahead.js.
+    this.ahead = new Ahead(this.renderer, this.scene, this.camera);
 
     this.onStatus('Starting tile worker');
     this.worker = createTileWorker();
@@ -804,6 +809,7 @@ export class Game {
       // honest response: the alternative is drawing with handles to nothing.
       try {
         allowEarlyDepth(this.renderer);
+        this.ahead.forget();
         this.streamer.clear();
         this.terrain.rebase();
         this.terrain.pass?.forget();
@@ -1045,16 +1051,30 @@ export class Game {
    * Asked every frame rather than on a change, like the sea's share of the sky
    * is, so there is no way of writing a setting that leaves the picture behind.
    * It is three comparisons unless something did change; then every shader in
-   * play is compiled again, once, and nothing is fetched or rebuilt.
+   * play is made again, once, and nothing is fetched or rebuilt. That goes on on
+   * the side, and the old look stays until the new one is there as a whole.
    */
   chooseLook() {
-    setLook({
+    const next = lookOf({
       best: settings.get('bestGraphics'),
       water: settings.get('waterShading'),
       // Not in a headset: they are made for one eye, and it keeps the flat deck.
       clouds: settings.get('weather') && this.clouds && !this.vr?.presenting,
       snow: settings.get('realSnow'),
     });
+    if (!differs(next)) {
+      this.ahead.undress();
+      return;
+    }
+    if (this.ahead.open && !this.vr.presenting
+      && !this.ahead.dressed(next, this.terrain.pass?.worn(next) ?? [], () => this.sendPictures(next))) return;
+    setLook(next);
+  }
+
+  /** What is drawn before a frame for it to read, in a look: what those are drawn with, made ahead. */
+  sendPictures(look) {
+    if (look.water) this.waves.send(this.renderer);
+    if (look.clouds) this.clouds.send(this.renderer);
   }
 
   /**
@@ -1267,6 +1287,13 @@ export class Game {
 
   async start() {
     this.onStatus('Finding a place to stand');
+    this.chooseLook();
+    const pass = (this.terrain.pass ??= this.terrain.makePass());
+    pass.after = (renderer, scene, camera) => this.ahead.tryOut(renderer, scene, camera);
+    this.ahead.start(
+      () => this.sendPictures(LOOK),
+      () => pass.send(this.renderer, this.scene, this.camera),
+    );
     const why = takeRelaunchReason();
     this.refreshSites();
     const saved = readJSON(POSITION_KEY, null);
@@ -1416,7 +1443,9 @@ export class Game {
     // Seconds, not milliseconds: `elapsed` is already divided above. Dividing
     // again put auto-quality's four-second window an hour out of reach, so the
     // tier everyone now starts on never once moved.
-    const tierChange = this.autoQuality.update(elapsed);
+    // Not before there is anything to see: that is not how fast the game runs.
+    const { open } = this.ahead;
+    const tierChange = open ? this.autoQuality.update(elapsed) : null;
     if (tierChange) {
       const { to, fps, best } = tierChange;
       this.toast(best === undefined ? `Graphics: ${to} (${fps} fps)`
@@ -1445,10 +1474,15 @@ export class Game {
     // A controller, read in real time: a menu that stops the world still
     // has to be worked. See camera/gamepad.js.
     this.gamepad.poll(elapsed, { menu: this.takingKeys, vr: this.vr.presenting });
+    this.streamer.hidden = !open;
     this.update(this.paused ? 0 : elapsed * cheats.gameSpeed);
     if (this.vr.presenting) this.vrFrame(elapsed);
+    // Until all of it can be drawn nothing is, and the loading screen stays where it is.
+    if (!open && !this.ahead.behind(!this.avatar.loadingModel)) return;
     this.drawAhead();
+    this.ahead.before(this.terrain.pass?.still ?? 0);
     this.renderer.render(this.scene, this.camera);
+    this.ahead.after();
   }
 
   /**
@@ -1456,8 +1490,11 @@ export class Game {
    * where there are any, and with Best graphics on the waves and the clouds.
    */
   drawAhead() {
-    this.snow.draw(this.renderer);
+    // Before the first step into it: there is some near enough to walk to.
+    if (LOOK.snow && this.terrain.pass?.nearSnow && !this.snow.target) this.snow.send(this.renderer);
+    this.snow.frameTrail(this.renderer);
     this.printed.follow(this);
+    if (this.printed.seen) this.snow.draw(this.renderer);
     this.terrain.pass?.follow(this);
     if (!LOOK.best) {
       // Switched off with a sky full of them, they would hang there for good.
@@ -1465,7 +1502,9 @@ export class Game {
       return;
     }
     this.pinned.follow(this.frame, this.camera.position);
-    this.waves.update(this.renderer, this.weather.time, this.weatherState?.windKph ?? CALM_WIND_KPH, this.pinned);
+    // A river runs through a scanned city, and how high nobody has said.
+    const water = Boolean(this.tiles3d) || (this.terrain.pass?.seaInView() ?? true);
+    this.waves.update(this.renderer, this.weather.time, this.weatherState?.windKph ?? CALM_WIND_KPH, this.pinned, water);
     this.clouds?.update(this.renderer, this.camera, {
       cover: this.shared.uCloudCover.value,
       rain: this.weatherState?.precipitation ?? 0,
@@ -1645,7 +1684,8 @@ export class Game {
     // on a flat plate, so it needs to know whether any relief has arrived.
     this.shared.uHasRelief.value = this.elevation.hasRelief ? 1 : 0;
 
-    const budget = this.perf.budgetMs();
+    // With the loading screen up there is no frame to be late with.
+    const budget = this.perf.budgetMs() * (this.ahead.open ? 1 : HIDDEN_BUDGET);
     // Freecam looks around the world; it does not go and fetch more of it.
     // Streaming from the free camera meant flying it a hundred kilometres out
     // pulled a hundred kilometres of new tiles down behind it — which is the
@@ -2532,6 +2572,7 @@ export class Game {
   }
 
   savePosition() {
+    this.terrain.pass?.remember();
     // Whether you were flying, as well as where you were. Coming back always
     // threw you into the air with the wings out, because the spawn took the
     // "arrive in the sky" setting at its word and had nothing else to go on —

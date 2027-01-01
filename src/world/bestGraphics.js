@@ -29,29 +29,48 @@ const DEFINES = { best: 'BEST_GRAPHICS', water: 'BEST_WATER', clouds: 'BEST_CLOU
 const wearing = new Set();
 
 /** Snow lies on the ground and on nothing else, so nothing else is built again for it. */
-const has = (material, part) => LOOK[part]
+const has = (material, part, look) => look[part]
   && (part !== 'snow' || `${material.vertexShader}${material.fragmentShader}`.includes(DEFINES.snow));
+
+/** What a material that wears the look is made with in one, in an order of their own: the order counts. Nothing, if it does not. */
+export function definesFor(material, look) {
+  if (!wearing.has(material)) return null;
+  const defines = { ...material.defines };
+  for (const name of Object.values(DEFINES)) delete defines[name];
+  for (const [part, name] of Object.entries(DEFINES)) if (has(material, part, look)) defines[name] = '';
+  return defines;
+}
 
 /** Returns whether that changed anything about it. */
 function dress(material) {
-  let changed = false;
-  for (const [part, name] of Object.entries(DEFINES)) {
-    const on = has(material, part);
-    if (on === Boolean(material.defines && name in material.defines)) continue;
-    changed = true;
-    if (on) (material.defines ??= {})[name] = '';
-    else delete material.defines[name];
-  }
-  return changed;
+  const defines = definesFor(material, LOOK);
+  const names = Object.keys(defines).join();
+  if (names === Object.keys(material.defines ?? {}).join()) return false;
+  material.defines = defines;
+  return true;
 }
 
 /** Put a material in the look in force, and keep it there when the look changes. */
 export function wearLook(material) {
-  dress(material);
   wearing.add(material);
+  dress(material);
   material.addEventListener('dispose', () => wearing.delete(material));
   return material;
 }
+
+/** What there is to put on, of what is asked for. See setLook. */
+export function lookOf(want) {
+  const best = Boolean(ON_EARTH && want.best);
+  return {
+    best,
+    water: Boolean(best && want.water),
+    clouds: Boolean(best && want.clouds),
+    snow: Boolean(ON_EARTH && want.snow),
+  };
+}
+
+/** Whether that is another look than the one in force. */
+export const differs = (look) => Object.keys(look).some((part) => LOOK[part] !== look[part]);
 
 /**
  * Change the look. `want` is what the settings ask for: { best, water, clouds, snow }.
@@ -61,14 +80,8 @@ export function wearLook(material) {
  * @returns {boolean} whether anything changed
  */
 export function setLook(want) {
-  const best = Boolean(ON_EARTH && want.best);
-  const next = {
-    best,
-    water: Boolean(best && want.water),
-    clouds: Boolean(best && want.clouds),
-    snow: Boolean(ON_EARTH && want.snow),
-  };
-  if (Object.keys(next).every((part) => LOOK[part] === next[part])) return false;
+  const next = lookOf(want);
+  if (!differs(next)) return false;
   Object.assign(LOOK, next);
   for (const material of wearing) {
     if (dress(material)) material.needsUpdate = true;

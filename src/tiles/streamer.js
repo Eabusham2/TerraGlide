@@ -102,6 +102,19 @@ const now = () =>
  * a blank hole in the ground.
  */
 
+/**
+ * How many photographs are put on the graphics card in one frame, and how much of a
+ * pile of them on top of that.
+ *
+ * Each is a quarter of a megabyte to hand over, and its smaller copies to be made. They
+ * used to go the first time they were drawn, so turning round, or starting to run, sent
+ * everything that had come in behind you in one frame: fifty milliseconds of it on a
+ * MacBook Air and a hundred and sixty on a slow Celeron. Now they go as they come, looked
+ * at or not. A part of the pile, so that few frames a second do not fall behind the line.
+ */
+const LAND_A_FRAME = 6;
+const LAND_OF_A_PILE = 1 / 8;
+
 const STATE_PENDING = 1;
 const STATE_READY = 2;
 const STATE_FAILED = 3;
@@ -130,6 +143,10 @@ export class ImageryStreamer extends Emitter {
     this.cameAt = -Infinity;
     this.nextId = 1;
     this.jobs = new Map();
+    /** Photographs that have come and are not on the graphics card yet. See land(). */
+    this.landed = [];
+    /** Whether the loading screen is up, and a late frame is no matter. */
+    this.hidden = false;
     this.frame = 0;
     /**
      * The time this frame started, for everything that is asked or used in it.
@@ -229,11 +246,20 @@ export class ImageryStreamer extends Emitter {
     this.sharpness.clear();
     this.finest.clear();
     this.canopy.clear();
-    // Anything already in flight was asked of the provider you just left.
+    // Anything already in flight was asked of the provider you just left. What was
+    // waiting for it is asked for again: left as it was, it waited for good, and so did
+    // everything after it, because the places in the air were never given back.
     for (const id of this.jobs.keys()) {
       this.worker.postMessage({ kind: 'cancel', channel: 'imagery', id });
     }
+    for (const entry of this.jobs.values()) entry.state = entry.texture ? STATE_READY : 0;
+    for (const { entry, msg } of this.landed) {
+      entry.state = entry.texture ? STATE_READY : 0;
+      msg.bitmap.close?.();
+    }
     this.jobs.clear();
+    this.landed.length = 0;
+    this.active = 0;
     this.queue.length = 0;
     // Mark what is on screen as belonging to the old provider, so the terrain
     // asks for each square again and the new picture replaces the old one as it
@@ -376,6 +402,8 @@ export class ImageryStreamer extends Emitter {
     for (const id of this.jobs.keys()) {
       this.worker.postMessage({ kind: 'cancel', channel: 'imagery', id });
     }
+    for (const { msg } of this.landed) msg.bitmap.close?.();
+    this.landed.length = 0;
     this.jobs.clear();
     this.queue.length = 0;
     this.active = 0;
@@ -547,6 +575,7 @@ export class ImageryStreamer extends Emitter {
     this._deepest = 0;
     this._deepestAsked = null;
     this.probeDeeper();
+    this.land();
   }
 
   /**
@@ -736,7 +765,8 @@ export class ImageryStreamer extends Emitter {
     let at = tile;
     for (let step = 0; step <= maxSteps && at.z >= 0; step++) {
       const entry = this.entries.get(nameOf(at));
-      if (entry && entry.state === STATE_READY && entry.texture) {
+      // One that is being replaced is worn until what replaces it is here.
+      if (entry && entry.texture && (entry.state === STATE_READY || entry.refreshing)) {
         entry.used = this.frame;
         entry.seen = this.clock ?? now();
         // Counted, because "everything goes blurry for a second" is this and
@@ -782,7 +812,7 @@ export class ImageryStreamer extends Emitter {
     }
     while (this.active < limit && this.queue.length > 0) {
       const entry = this.queue.shift();
-      if (!entry || entry.state === STATE_PENDING || entry.state === STATE_READY) continue;
+      if (!entry || entry.state === STATE_PENDING || (entry.state === STATE_READY && !entry.refreshing)) continue;
       this.dispatch(entry);
     }
   }
@@ -1002,7 +1032,22 @@ export class ImageryStreamer extends Emitter {
       this.emit('recovered', {});
     }
     if (!msg.bitmap) return;
+    this.landed.push({ entry, msg });
+  }
 
+  /** Put some of the photographs that have come on the graphics card, what is looked at first. */
+  land() {
+    const { landed } = this;
+    if (landed.length === 0) return;
+    const some = this.hidden ? landed.length : LAND_A_FRAME + Math.floor(landed.length * LAND_OF_A_PILE);
+    if (landed.length > some) {
+      const wanted = ({ entry }) => (entry.used >= this.frame - 1 ? 0 : 1);
+      landed.sort((a, b) => wanted(a) - wanted(b) || a.entry.priority - b.entry.priority);
+    }
+    for (const { entry, msg } of landed.splice(0, some)) this.hang(entry, msg);
+  }
+
+  hang(entry, msg) {
     const texture = new THREE.Texture(msg.bitmap);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -1015,6 +1060,7 @@ export class ImageryStreamer extends Emitter {
       this.renderer.capabilities.getMaxAnisotropy(),
     );
     texture.needsUpdate = true;
+    this.renderer.initTexture(texture);
 
     // Swapping a picture for a picture: the old one is disposed here, one
     // square at a time as its replacement lands, rather than all of them the
