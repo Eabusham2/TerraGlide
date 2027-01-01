@@ -132,19 +132,18 @@ export class Stars {
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
-      // Added on top of the dome. Not marked transparent: three.js draws every
-      // transparent thing after every opaque one whatever its render order,
-      // and that would put the stars in front of the ground.
+      // Added on top of the dome, where there is nothing in front of it. Not
+      // marked transparent: three.js draws every transparent thing after every
+      // opaque one whatever its render order, and a cloud belongs in front.
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
       transparent: false,
       fog: false,
     });
     this.points = new THREE.Points(geometry, this.material);
     this.points.frustumCulled = false;
-    // After the dome, before everything standing in front of it.
-    this.points.renderOrder = -999;
+    // After the dome, which comes after everything standing in front of it.
+    this.points.renderOrder = 5001;
     scene.add(this.points);
   }
 

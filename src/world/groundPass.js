@@ -1,4 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
+import { WORLD_RADIUS } from '../geo/mercator.js';
+import { aheadOf, earlyDepth, lineBetween } from './depthBound.js';
 import { createTerrainMaterial } from './shaders.js';
 
 /**
@@ -30,6 +32,10 @@ const SHARED = [['uv', 2], ['skirt', 1]];
 /** Buffers kept from squares that have gone, for the next ones, for each number of points across. */
 const SPARES = 96;
 
+/** Twice the radius of the world: how far the ground falls away is the distance squared over this. */
+const ROUND_M = 2 * WORLD_RADIUS;
+const reach = { nearest: 0, furthest: 0 };
+
 /** Nearest first, and the order they were first made in between any two as near: as three.js sorts them. */
 const nearestFirst = (a, b) => a.mesh.renderOrder - b.mesh.renderOrder || a.serial - b.serial;
 
@@ -43,7 +49,9 @@ export class GroundPass {
     this.mesh.name = 'ground';
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
-    this.mesh.onBeforeRender = (renderer) => this.ready(renderer);
+    // After whatever else is solid, all of which stands in front of some of it.
+    this.mesh.renderOrder = 1;
+    this.mesh.onBeforeRender = (renderer, scene, camera) => this.ready(renderer, camera);
     this.mesh.onAfterRender = (renderer) => this.draw(renderer);
     /** What is on the ground now: Terrain.drawn. */
     this.squares = [];
@@ -74,10 +82,11 @@ export class GroundPass {
   }
 
   /** Before three.js gets the shader ready: which squares, and everything new about them to the graphics card. */
-  ready(renderer) {
+  ready(renderer, camera) {
     const gl = (this.gl = renderer.getContext());
     const { order } = this;
     order.length = 0;
+    const view = earlyDepth() && camera ? camera.matrixWorldInverse.elements : null;
     for (const square of this.squares) {
       // In two parts, or out of sight and only there to be stood on.
       if (!square.inView || Array.isArray(square.mesh.material)) continue;
@@ -90,8 +99,22 @@ export class GroundPass {
       }
       const photo = square.material.uniforms.uMap.value;
       if (renderer.properties.get(photo).__version !== photo.version) renderer.initTexture(photo);
+      if (view) this.place(view, camera.matrixWorld.elements, square);
     }
     order.sort(nearestFirst);
+  }
+
+  /** Tell the graphics card roughly how far off a square is, so it can leave out what is hidden. */
+  place(view, eye, square) {
+    const { 12: x, 13: y, 14: z } = square.mesh.matrixWorld.elements;
+    const { size, minY, maxY } = square;
+    const own = square.material.uniforms;
+    // What the shader moves it by afterwards: the world's curve, a stand-in's sink, a curtain.
+    const dx = Math.max(Math.abs(x - eye[12]), Math.abs(x + size - eye[12]));
+    const dz = Math.max(Math.abs(z - eye[14]), Math.abs(z + size - eye[14]));
+    const moves = 15 + own.uWalk.value + own.uSink.value + (dx * dx + dz * dz) / ROUND_M;
+    aheadOf(view, x, y + minY, z, x + size, y + maxY, z + size, moves, reach);
+    lineBetween(reach.nearest, reach.furthest, own.uDepthLine.value);
   }
 
   /** Somewhere on the graphics card for a square: what another has left, or new. */
@@ -179,6 +202,7 @@ export class GroundPass {
       send('uWalk', own.uWalk.value);
       send('uSink', own.uSink.value);
       send('uDepthPush', own.uDepthPush.value);
+      numbers.uDepthLine?.setValue(gl, own.uDepthLine.value);
       send('uCellsLo', own.uCellsLo.value);
       send('uCellsHi', own.uCellsHi.value);
       send('uMorph', own.uMorph.value);

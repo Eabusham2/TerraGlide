@@ -45,6 +45,7 @@ import { HillShadows } from './world/hillShadows.js';
 import { Pinned } from './world/pinned.js';
 import { Waves } from './world/waves.js';
 import { Clouds } from './world/clouds.js';
+import { FAR_M, NEAR_M, allowEarlyDepth } from './world/depthBound.js';
 import { EdgeWall } from './world/edgeWall.js';
 import { Beacons } from './world/beacons.js';
 import { SeaFloor } from './world/seaFloor.js';
@@ -200,6 +201,7 @@ export class Game {
       stencil: false,
       logarithmicDepthBuffer: true,
     });
+    allowEarlyDepth(this.renderer);
     this.watchContext(canvas);
     this.watchErrors();
     this.pickFirstRunQuality();
@@ -218,7 +220,7 @@ export class Game {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0xaebccd, 1 / 26000);
     // A near plane close enough to see your own legs when you look down.
-    this.camera = new THREE.PerspectiveCamera(settings.get('fov'), 1, 0.15, 260000);
+    this.camera = new THREE.PerspectiveCamera(settings.get('fov'), 1, NEAR_M, FAR_M);
     this.scene.add(this.camera);
     // A headset, where there is one to go into. See camera/vr.js.
     this.vr = new VRMode(this.renderer, this.camera);
@@ -819,6 +821,7 @@ export class Game {
       // Everything that lived on the old context is gone. Rebuilding is the
       // honest response: the alternative is drawing with handles to nothing.
       try {
+        allowEarlyDepth(this.renderer);
         this.streamer.clear();
         this.terrain.rebase();
         this.terrain.pass?.forget();
