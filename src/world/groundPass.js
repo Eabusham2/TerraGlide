@@ -1,4 +1,5 @@
 import * as THREE from '../../vendor/three/three.module.js';
+import { settings } from '../core/settings.js';
 import { ON_EARTH } from '../geo/bodies.js';
 import { WORLD_RADIUS } from '../geo/mercator.js';
 import { LOOK } from './bestGraphics.js';
@@ -27,10 +28,15 @@ import { CLOSE_BY_M, SHADOW_REACH_M, createTerrainMaterial, squareUniforms } fro
  * And not every square needs all the shader can do. What it could do costs time at
  * every spot whether it does it there or not, so the same shader is made again with
  * parts of it left out (CUTS_GLSL in shaders.js) and a square is drawn by the least
- * of them that holds all it has on it. Timed on an M1 that is a quarter of a frame,
- * on Low and with Best graphics alike. They are made as they are missed, one at a
- * time and while the game goes on, and until one is there the whole shader does
- * what it would have done, so nothing waits for any of them.
+ * of them that holds all it has on it. Timed on an M1 that is a quarter of a frame
+ * with Best graphics and a fifth on Low.
+ *
+ * They are made as they are missed, one at a time and while the game goes on, and
+ * until one is there the whole shader does what it would have done. But the first
+ * frame that one of them is used in is late however long ago it was made, by 25 to
+ * 70 ms on that M1: the graphics driver leaves half the work until then. So there
+ * are to be few of them, each for as much of the ground as it can be, and they are
+ * used for the first time when nothing on the screen moves and nobody can tell.
  */
 
 /** What a square can have on it, and so what the shader it is drawn with has to be able to do. */
@@ -44,7 +50,7 @@ export const PARTS = 16;
 export const EVERYTHING = SEA | WOODS | SNOW | CLOSE | PARTS;
 /** What the shader is told to do without, for want of each. See CUTS_GLSL. */
 const WITHOUT = [[SEA, 'WITHOUT_SEA'], [WOODS, 'WITHOUT_WOODS'], [SNOW, 'WITHOUT_SNOW'], [CLOSE, 'FAR_OFF'], [PARTS, 'WHOLE']];
-/** And how dear each is, roughly, as timed on an M1. */
+/** And how dear each is, roughly, as timed on an M1, where what is left when all are left out comes to about 4. */
 const DEAR = [[SEA, 2], [WOODS, 2], [SNOW, 4], [CLOSE, 3], [PARTS, 1]];
 const dearOf = (parts) => DEAR.reduce((sum, [part, dear]) => sum + (parts & part ? dear : 0), 0);
 
@@ -57,10 +63,17 @@ const SNOW_LEANS_M = 60;
 /** The snow lies no deeper than this, and a square no higher than that over its ground. */
 const SNOW_TOP_M = 3;
 
-/** How much of the ground has to be drawn by more than it needs before something is made for it. See `share`. */
-const WORTH_IT = 0.04;
-/** And for how long first, in frames: what comes and goes is not worth it. */
-const LASTING = 20;
+/** What another shader has to save to be worth making, in the same measure: a thirtieth of what the ground takes. */
+const WORTH_IT = 0.5;
+/** How often that is looked at, in frames, and how many times running it has to be so: what comes and goes is not worth it. */
+const LOOK_EVERY = 10;
+const LASTING = 3;
+/** For how many frames the view has to have stood still, and what counts as still: metres, and parts of a right angle. */
+const STILL_FRAMES = 12;
+const STILL = 0.003;
+/** How far under the frames it should make a second a game has to be for a late one to be a small price, and how often. */
+const TOO_SLOW = 0.9;
+const LATE_EVERY = 90;
 
 /** What kinds of picture a shader can read, as WebGL has them. */
 const PICTURES = { 0x8b5e: 0x0de1, 0x8b5f: 0x806f, 0x8b60: 0x8513, 0x8dc1: 0x8c1a };
@@ -75,11 +88,6 @@ class Kind {
     this.ready = false;
     /** Whether the driver would not have it. */
     this.broken = false;
-    /** How much of the ground it would be just right for, lately, and for how many frames that has been worth it. */
-    this.share = 0;
-    this.now = 0;
-    this.missed = 0;
-    this.lasted = 0;
     /** Whether anything is drawn with it this frame. */
     this.used = false;
     this.program = null;
@@ -127,6 +135,22 @@ const reach = { nearest: 0, furthest: 0 };
  * about as near are drawn one shader after the other.
  */
 const nearestFirst = (a, b) => a.turn - b.turn || a.mesh.renderOrder - b.mesh.renderOrder || a.serial - b.serial;
+/**
+ * About how much of the view a square takes up, for which shader is worth making: so
+ * far down from the horizon at its near side less so far down at its far side, and
+ * half of what it goes up, by how far across it is. The view is 1 up and 1.6 across,
+ * and the ground seldom more than the half of it.
+ */
+const seen = (square, eye) => {
+  const { size } = square;
+  const { 12: x, 14: z } = square.mesh.matrixWorld.elements;
+  const over = Math.abs(eye[13] - (square.lowest + square.highest) / 2);
+  const off = Math.hypot(Math.max(x - eye[12], eye[12] - x - size, 0), Math.max(z - eye[14], eye[14] - z - size, 0));
+  const near = Math.max(off, over, 1);
+  const middle = near + size / 2;
+  const up = over / near - over / (near + size) + (0.5 * (square.highest - square.lowest)) / middle;
+  return Math.min(0.5, up) * Math.min(1.6, size / middle);
+};
 /** `near` is in hundreds of metres, and every step of this is half as far again. */
 const turnOf = (near, parts) => Math.floor(Math.log2(1 + near) * 1.7) * (EVERYTHING + 1) + parts;
 
@@ -150,9 +174,19 @@ export class GroundPass {
     this.kinds[EVERYTHING] = this.whole;
     /** By what a square has on it, the cheapest there is that can do that. */
     this.fits = new Array(EVERYTHING + 1).fill(this.whole);
-    /** The one being made, and what they have been made for. */
+    /** How much of the ground there is to see has just this on it, by the same. */
+    this.share = new Float64Array(EVERYTHING + 1);
+    /** The one being made, whether it is there to be used, and what they have been made for. */
     this.making = null;
+    this.made = false;
     this.madeFor = '';
+    /** How many times running it was worth making one, and how many frames until that is looked at. */
+    this.lasted = 0;
+    this.lookIn = LOOK_EVERY;
+    /** Where the view was from, for how many frames it has not moved, and how many since a new one was used. */
+    this.eye = new Float64Array(16);
+    this.still = 0;
+    this.since = 0;
     /** From where to where a shadow somebody throws can fall, and how wide: seven numbers each. */
     this.shadows = new Float64Array(0);
     this.thrown = 0;
@@ -194,11 +228,11 @@ export class GroundPass {
   }
 
   /**
-   * Once a frame, before anything is drawn: have the shader made that is missed the
+   * Once a frame, before anything is drawn: have the shader made that would save the
    * most. One at a time, and where the graphics driver does it on the side: it can
    * take a good part of a second over one, and nothing is to stand still for that.
    */
-  follow({ renderer, scene, camera }) {
+  follow({ renderer, scene, camera, perf }) {
     const look = `${Object.values(LOOK)} ${Boolean(renderer.xr?.isPresenting)}`;
     if (look !== this.madeFor) {
       this.madeFor = look;
@@ -206,31 +240,82 @@ export class GroundPass {
       for (const kind of this.kinds) if (kind && kind !== this.whole) kind.ready = kind.broken = false;
       this.fit();
     }
+    this.watch(camera);
     if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const { making } = this;
     if (making) {
-      const { currentProgram } = renderer.properties.get(making.material);
-      if (!currentProgram.isReady()) return;
-      const gl = renderer.getContext();
-      making.ready = Boolean(gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS));
-      making.broken = !making.ready;
-      this.making = null;
-      this.fit();
+      if (!this.made) {
+        const { currentProgram } = renderer.properties.get(making.material);
+        if (!currentProgram.isReady()) return;
+        const gl = renderer.getContext();
+        making.broken = !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS);
+        this.made = !making.broken;
+        if (making.broken) this.making = null;
+      } else if (this.unseen(perf)) {
+        making.ready = true;
+        this.making = null;
+        this.since = 0;
+        this.fit();
+      }
       return;
     }
-    let most = null;
-    for (const kind of this.kinds) {
-      if (!kind || kind.ready || kind.broken) continue;
-      const { dear } = this.fits[kind.parts];
-      kind.missed = kind.share * (dear - kind.dear);
-      kind.lasted = kind.missed > WORTH_IT ? kind.lasted + 1 : 0;
-      if (kind.lasted > LASTING && !(most?.missed >= kind.missed)) most = kind;
+    // Looked at as the last frame was drawn: see ready().
+    this.lookIn = this.lookIn > 0 ? this.lookIn - 1 : LOOK_EVERY;
+    if (this.lookIn < LOOK_EVERY) return;
+    let best = null;
+    let most = WORTH_IT;
+    for (let parts = 0; parts < PARTS; parts++) {
+      const kind = this.kinds[parts];
+      const saved = kind?.ready || kind?.broken ? 0 : this.saves(parts);
+      if (saved <= most) continue;
+      most = saved;
+      best = parts;
     }
-    if (!most) return;
-    most.material ??= createTerrainMaterial(this.shared, squareUniforms(),
-      WITHOUT.filter(([part]) => !(most.parts & part)).map(([, name]) => name));
-    renderer.compile(new THREE.Mesh(this.mesh.geometry, most.material), camera, scene);
-    this.making = most;
+    this.lasted = best === null ? 0 : this.lasted + 1;
+    if (this.lasted < LASTING) return;
+    this.lasted = 0;
+    const wanted = (this.kinds[best] ??= new Kind(best, null));
+    wanted.material ??= createTerrainMaterial(this.shared, squareUniforms(),
+      WITHOUT.filter(([part]) => !(best & part)).map(([, name]) => name));
+    renderer.compile(new THREE.Mesh(this.mesh.geometry, wanted.material), camera, scene);
+    this.making = wanted;
+    this.made = false;
+  }
+
+  /**
+   * How much less the ground would take with a shader that can do just this, for all of
+   * it that has no more than this on it. So one that does for two kinds of square comes
+   * before one that is a little better for one of them, and there are fewer.
+   */
+  saves(parts) {
+    const dear = dearOf(parts);
+    let saved = 0;
+    for (let needs = 0; needs <= parts; needs++) {
+      if ((parts & needs) === needs) saved += this.share[needs] * Math.max(0, this.fits[needs].dear - dear);
+    }
+    return saved;
+  }
+
+  /** For how long the view has been the same. */
+  watch(camera) {
+    const { eye } = this;
+    const { elements } = camera.matrixWorld;
+    let moved = 0;
+    for (let i = 0; i < 16; i++) {
+      moved = Math.max(moved, Math.abs(elements[i] - eye[i]));
+      eye[i] = elements[i];
+    }
+    this.still = moved < STILL ? this.still + 1 : 0;
+    this.since += 1;
+  }
+
+  /**
+   * Whether a late frame would go unnoticed now, because the view stands still. Or is
+   * a small price, because the game is too slow as it is and would be faster for good.
+   */
+  unseen(perf) {
+    if (this.still >= STILL_FRAMES) return true;
+    return perf?.fps < TOO_SLOW * settings.get('fpsTarget') && this.since >= LATE_EVERY;
   }
 
   /** Which of those there are to draw what with. */
@@ -320,13 +405,14 @@ export class GroundPass {
   /** Before three.js gets the shader ready: which squares, and everything new about them to the graphics card. */
   ready(renderer, camera) {
     const gl = (this.gl = renderer.getContext());
-    const { order, kinds } = this;
+    const { order, kinds, share } = this;
+    const look = this.lookIn === 0;
+    if (look) share.fill(0);
     order.length = 0;
     const view = camera ? camera.matrixWorldInverse.elements : null;
     const early = earlyDepth();
     for (const kind of kinds) if (kind) kind.used = false;
     this.throwShadows();
-    let ground = 0;
     for (const square of this.squares) {
       // In two parts, or out of sight and only there to be stood on.
       if (!square.inView || Array.isArray(square.mesh.material)) continue;
@@ -344,21 +430,17 @@ export class GroundPass {
         const eye = camera.matrixWorld.elements;
         this.place(view, eye, square);
         needs = this.needs(square, eye, reach.nearest);
+        if (look) share[needs] += seen(square, eye);
       }
       const kind = this.fits[needs];
       kind.used = true;
       square.kind = kind;
       square.turn = turnOf(square.mesh.renderOrder, kind.parts);
       if (early && view && kind.parts & CLOSE) lineBetween(reach.nearest, reach.furthest, square.material.uniforms.uDepthLine.value);
-      // About how much of what is seen it takes up, for which shader is worth making.
-      const seen = Math.min(1, (square.size / Math.max(reach.nearest, square.size)) ** 2);
-      ground += seen;
-      (kinds[needs] ??= new Kind(needs, null)).now += seen;
     }
-    for (const kind of kinds) {
-      if (!kind) continue;
-      kind.share += ((ground > 0 ? kind.now / ground : 0) - kind.share) * 0.1;
-      kind.now = 0;
+    if (look) {
+      const all = share.reduce((sum, part) => sum + part, 0);
+      if (all > 0) for (let i = 0; i < share.length; i++) share[i] /= all;
     }
     order.sort(nearestFirst);
   }

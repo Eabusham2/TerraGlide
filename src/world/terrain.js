@@ -6,6 +6,7 @@ import { cacheRoom } from '../core/deviceTier.js';
 import { BODY } from '../geo/bodies.js';
 import { WORLD_RADIUS, wrapTileX } from '../geo/mercator.js';
 import { Square, nameOf, parentOf } from '../geo/square.js';
+import { ROUGH_M, heightPrice } from '../tiles/elevation.js';
 import { GroundPass } from './groundPass.js';
 import { squareUniforms } from './shaders.js';
 import { outfit, shape, stand, strip, surfaceAt, walkOf, work } from './squareMesh.js';
@@ -215,6 +216,8 @@ export class Terrain {
     this.frame = frame;
     this.streamer = streamer;
     this.elevation = elevation;
+    // Heights that only make good ground better wait for the photographs.
+    this.elevation.photos = streamer;
     this.shared = shared;
 
     this.group = new THREE.Group();
@@ -247,6 +250,7 @@ export class Terrain {
     this._bary = new THREE.Vector3();
     this._hitLocal = new THREE.Vector3();
     this.wantedElevationZoom = 6;
+    this.coverZoom = 0;
 
     this._box = new THREE.Box3();
     this._vecA = new THREE.Vector3();
@@ -557,6 +561,9 @@ export class Terrain {
     const worldSpan = 2 * Math.PI * this.frame.scale;
     let baseZoom = Math.floor(Math.log2(worldSpan / Math.max(this.farDistance * 2, 1000)));
     baseZoom = clamp(baseZoom, 1, Math.max(1, maxZoom - 1));
+    this.stats.baseZoom = baseZoom;
+    // The level a few squares of are all you can see, distant ground you have been to aside.
+    this.coverZoom = Math.floor(Math.log2(worldSpan / Math.max(renderDistance * 2, 1000)));
 
     for (const node of this.drawn) node.mesh.visible = false;
     this.drawn.length = 0;
@@ -610,7 +617,7 @@ export class Terrain {
      * being requested for this altitude. See Game.groundIsReal.
      */
     this.wantedElevationZoom = elevZoom;
-    this.elevation.ensureAround(this._norm.nx, this._norm.ny, elevZoom, 1);
+    this.elevation.ensureAround(this._norm.nx, this._norm.ny, elevZoom, this.sight());
     this.holdCoverAround(this._norm.nx, this._norm.ny, maxZoom);
     this.streamer.pump();
     // Going through everything held to see what can go is worth doing now and
@@ -628,8 +635,18 @@ export class Terrain {
 
     this.stats.drawn = this.drawn.length;
     this.stats.nodes = this.nodes.size;
-    this.stats.baseZoom = baseZoom;
     this.stats.maxZoom = maxZoom;
+  }
+
+  /** How much of the world can be seen from here, and which way. See ElevationField.ensureAround. */
+  sight() {
+    return {
+      metres: 2 * Math.PI * this.frame.scale,
+      // Into the corners as well. See squircle.
+      reach: this.renderDistance * 1.19,
+      x: this._viewX ?? 0,
+      z: this._viewZ ?? 0,
+    };
   }
 
   /**
@@ -649,14 +666,15 @@ export class Terrain {
    * then always has that level to stretch, which is at most two levels — four
    * times — coarser than it wants: soft for a moment rather than one colour.
    * Asked at the same price as a drawn square at the same distance, so they
-   * neither jump the queue nor wait behind all of it.
+   * neither jump the queue nor wait behind all of it. The ones behind you do
+   * wait behind it, as everything does that is not in view.
    */
   holdCoverAround(nx, ny, maxZoom) {
     const top = Math.min(maxZoom - 2, 16);
     // The same squares for as long as you are over the same one of the smallest.
     const over = `${top} ${Math.floor(nx * 2 ** top)} ${Math.floor(ny * 2 ** top)} ${this.frame.anchorSerial}`;
     if (this._cover?.over !== over) {
-      this._cover = { over, squares: [], prices: [] };
+      this._cover = { over, squares: [], prices: [], east: [], south: [] };
       for (let z = 10; z <= top; z++) {
         const n = 2 ** z;
         const cx = Math.floor(nx * n);
@@ -669,12 +687,17 @@ export class Terrain {
             const away = size * Math.max(0.5, Math.hypot(dx, dy));
             this._cover.squares.push(this.squareAt(z, wrapTileX(cx + dx, z), y));
             this._cover.prices.push((away * 1.6) / 2 ** (20 - z));
+            this._cover.east.push(dx);
+            this._cover.south.push(dy);
           }
         }
       }
     }
-    const { squares, prices } = this._cover;
-    for (let i = 0; i < squares.length; i++) this.streamer.request(squares[i], prices[i]);
+    const { squares, prices, east, south } = this._cover;
+    for (let i = 0; i < squares.length; i++) {
+      const behind = east[i] * this._viewX + south[i] * this._viewZ < 0;
+      this.streamer.request(squares[i], behind ? prices[i] * OUT_OF_VIEW : prices[i]);
+    }
   }
 
   /** The square that stays, for a tile that may be only its numbers. */
@@ -1386,8 +1409,45 @@ export class Terrain {
     const distance = square.order * OUT_OF_VIEW;
     const priority = distance / 2 ** (20 - square.z);
     this.streamer.request(square, priority);
-    if (!square.dressed) this.streamer.requestAncestors(square, priority);
-    this.elevation.request(this.heightsOf(square), distance);
+    if (!square.dressed) this.askOver(square, priority);
+    this.askHeights(square, distance, node?.bestZoom ?? -1, false);
+  }
+
+  /**
+   * Ask for the photographs over a square, for it to wear until its own comes.
+   *
+   * Up to the level a few squares of are all you can see, and no further. They go
+   * out coarsest first, and there is next to nothing to see in the ones over that:
+   * with distant ground on they went up to a quarter of a continent, and on
+   * arriving the whole view was one blur for as long as it took to fetch a dozen
+   * of them one after the other.
+   */
+  askOver(square, priority) {
+    this.streamer.requestAncestors(square, priority, Math.min(this.coverZoom, square.z - 1));
+  }
+
+  /**
+   * Ask for the heights a square is made from.
+   *
+   * Two levels over it is one tile for sixteen like it, and with that a hillside
+   * is soft rather than wrong. So where there is nothing as good as that yet, it
+   * goes first, and the square's own can wait for the photographs like any other
+   * that only makes better what is good enough to look at.
+   *
+   * @param {number} distance as in `draw`
+   * @param {number} have the finest zoom there are heights of under it, -1 for none
+   * @param {boolean} seen whether it is in view
+   */
+  askHeights(square, distance, have, seen) {
+    const own = this.heightsOf(square);
+    let from = Math.max(have, this.elevation.blanket ?? -1);
+    if (own.z - from > 2) {
+      const price = heightPrice(distance, from);
+      this.elevation.request(parentOf(parentOf(own)), price, !seen || price > ROUGH_M);
+      from = own.z - 2;
+    }
+    const price = heightPrice(distance, from);
+    this.elevation.request(own, price, !seen || price > ROUGH_M);
   }
 
   /** The square whose heights a square is made from: itself, or the one over it at the finest zoom there is. */
@@ -1487,7 +1547,7 @@ export class Terrain {
 
     // Texture: exact tile if we have it, otherwise the closest ancestor.
     const priority = distance / Math.pow(2, 20 - requestedTile.z);
-    this.streamer.request(requestedTile, priority);
+    this.streamer.request(requestedTile, priority, inView);
     const resolved = this.streamer.resolve(node.tile, 24, this._photo);
     const uniforms = node.material.uniforms;
     if (resolved) {
@@ -1510,7 +1570,7 @@ export class Terrain {
       // Four times over is the point where the smear starts to read. Past it,
       // ask for the intermediate zooms as well, so neighbours converge on the
       // same level and the seam closes from both sides.
-      if (resolved.scale < 0.25) this.streamer.requestAncestors(node.tile, priority);
+      if (resolved.scale < 0.25) this.askOver(node.tile, priority);
     } else {
       uniforms.uHasTexture.value = 0;
       this.streamer.request(node.tile, priority);
@@ -1520,12 +1580,12 @@ export class Terrain {
       // this one and four thousand of its neighbours, so it is by far the
       // cheapest way to stop a whole hillside being blank while the sharp
       // tiles trickle in one at a time.
-      this.streamer.requestAncestors(node.tile, priority);
+      this.askOver(node.tile, priority);
     }
 
     // Keep a matching elevation tile alive for this area, and until it is here
     // the one that stands in for it.
-    this.elevation.request(this.heightsOf(node.tile), distance);
+    this.askHeights(node.tile, distance, node.bestZoom ?? -1, inView);
     if (node.heights) node.heights.used = this.elevation.frame;
   }
 

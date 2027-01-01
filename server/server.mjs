@@ -59,7 +59,7 @@ const PUBLIC_FILES = new Set([
   'LICENSE', 'THIRD-PARTY.md', 'README.md', 'HOSTING.md',
 ]);
 const PUBLIC_DIRS = ['src/', 'styles/', 'vendor/', 'assets/'];
-const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.md', '.txt']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.md', '.txt', '.bend']);
 
 function isPublic(relative) {
   if (relative.split('/').some((part) => part.startsWith('.'))) return false;

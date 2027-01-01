@@ -223,7 +223,10 @@ height. The wings are kept and hinged rather than cut off, the built pair comes
 off instead, and the loader measures the top of the head. It had no skeleton
 either, so it stood rigid while the built figure walked; it is given the built
 figure's own joints at load, and every vertex weighted to the four nearest of
-them.
+them. Which those are, and the cut round each shoulder, take most of a second to
+work out and come out the same every time, so `tools/bake-body.mjs` keeps them in
+`assets/player.bend`, made by the game's own code and read by it. Without that
+file, or with one for another body, the game works them out.
 
 It went out smudged black for a fortnight, and the reduction was what did it.
 glTF requires every vertex attribute to sit on a four-byte boundary, so three

@@ -32,6 +32,34 @@ const EDGE_BAND = 0.15;
  * merely because its own DEM tile has not arrived.
  */
 const BLANKET_FLOOR = 6;
+
+/**
+ * When ground is not soft but wrong, in metres.
+ *
+ * How far out a height tile can be goes by how far apart its points are, and how
+ * much of that can be seen by how far off you are. So how badly finer heights are
+ * wanted is one number, see `heightPrice`: how far off ground made from zoom
+ * fourteen would have to be to look as rough as this does. Under this many metres
+ * a hillside stands visibly in the wrong place. Past it, what finer heights would
+ * change is less than half a degree, and it can wait for the photographs.
+ */
+export const ROUGH_M = 300;
+/** How many photographs of what you see go out for each height tile that can wait. */
+const PHOTOS_TO_A_HEIGHT = 32;
+/**
+ * How many height tiles may be on their way at once while photographs of what you
+ * see are. A server of photographs sends them all down one connection, and every
+ * height tile has one of its own, so on a slow line six of them left the
+ * photographs a seventh of it.
+ */
+const WITH_PHOTOS = 2;
+/** When photographs have sent nothing for this long they are not on their way, and nothing waits for them. */
+const PHOTOS_SILENT_MS = 1500;
+/** What cannot be seen from here comes after everything that can. */
+const AT_LEISURE = 1e6;
+/** Ground this far off and behind you can wait for the photographs as well, metres. */
+const BEHIND_M = 1000;
+
 const STATE_PENDING = 1;
 const STATE_READY = 2;
 const STATE_FAILED = 3;
@@ -43,6 +71,14 @@ const PATCHES = 256;
 
 /** The number of a square within its zoom: x and y in one, exact as deep as any map goes. */
 const tileNumber = (z, x, y) => (z < 16 ? x * 32768 + y : x * 16777216 + y);
+
+/**
+ * What it costs to leave ground as it is: less is sooner. See ROUGH_M.
+ *
+ * @param {number} distance metres to it
+ * @param {number} have the zoom of the heights it is made from now, -1 for none at all
+ */
+export const heightPrice = (distance, have) => distance * 2 ** (have - 14);
 
 export class ElevationField {
   constructor(worker) {
@@ -102,6 +138,21 @@ export class ElevationField {
     /** Set when something is queued, so pump only re-sorts when it must. */
     this.queueDirty = false;
     this.queue = [];
+    /**
+     * Where the photographs come from, for heights that can wait to wait for.
+     *
+     * A height tile is as many bytes as seven photographs, and over mountains
+     * the view asks for a hundred of them. On a slow line they were three
+     * quarters of everything fetched, for the eighteen seconds it took to get
+     * the view sharp, and most changed the ground by less than anyone could
+     * see. So those go after the photographs of what you are looking at.
+     */
+    this.photos = null;
+    /** How many photographs had been sent for when the last height tile that could wait was. */
+    this.photosThen = 0;
+    /** The level that holds all you can see, once it is here or on its way; -1 until then. */
+    this.blanket = -1;
+    this.around = { at: '', tiles: [] };
     this.frame = 0;
     this.ready = false;
     this.loaded = 0;
@@ -124,6 +175,7 @@ export class ElevationField {
   setSource(source, { flat = false } = {}) {
     this.source = source;
     this.flat = !source && flat === true;
+    this.blanket = -1;
     this.tiles.clear();
     this.forgetLookups();
     for (const level of this.finer) level.clear();
@@ -220,7 +272,7 @@ export class ElevationField {
    * the weight is zero, which is the coarse value, which is exactly what the
    * ground on the other side reads. The seam closes.
    */
-  sampleFrom(topZoom, x, y) {
+  sampleFrom(topZoom, x, y, none = 0) {
     for (let z = topZoom; z >= 3; z--) {
       const n = POW2[z];
       const tx = Math.floor(x * n);
@@ -234,14 +286,19 @@ export class ElevationField {
       if (z === 3) return height;
       const weight = this.edgeWeight(z, tx, ty, u, v);
       if (weight >= 1) return height;
-      const coarse = this.sampleFrom(z - 1, x, y);
+      const coarse = this.sampleFrom(z - 1, x, y, height);
       return coarse + (height - coarse) * weight;
     }
     // Nothing loaded here yet, and nothing to be done about it. There is no
     // generator behind this any more: an unmeasured square reads as sea level
     // and `hasDataAt` says so, and the things that stand on the ground wait
     // for the real relief rather than being founded on an invention.
-    return 0;
+    //
+    // Unless it was asked for as what finer heights fade into along their edge.
+    // With nothing coarser there is nothing to fade into, and they stay what
+    // they are: it used to be sea level, a slope down to nought round the edge
+    // of whatever had come.
+    return none;
   }
 
   /**
@@ -347,28 +404,13 @@ export class ElevationField {
   }
 
   /**
-   * Make sure the height tiles around a point are loading. `zoom` follows the
-   * camera: high in the air a coarse tile is plenty, on foot we want the
-   * sharpest DEM available.
-   */
-  ensureAround(nx, ny, zoom, radius = 1) {
-    const z = clamp(Math.round(zoom), 3, this.maxZoom);
-    const n = POW2[z];
-    const cx = Math.floor((nx - Math.floor(nx)) * n);
-    const cy = Math.floor(clamp(ny, 0, 0.999999) * n);
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        const ty = cy + dy;
-        if (ty < 0 || ty >= n) continue;
-        this.request({ z, x: wrapTileX(cx + dx, z), y: ty }, Math.abs(dx) + Math.abs(dy));
-      }
-    }
-    this.ensureBlanket(nx, ny, z);
-    this.pump();
-  }
-
-  /**
-   * A coarse blanket under the sharp tiles.
+   * Keep the heights round a point on their way, or loaded once they are.
+   *
+   * Three by three tiles at every second level, from as fine as `zoom` down to
+   * six hundred kilometres across. `zoom` follows the camera: high in the air a
+   * coarse tile is plenty, on foot we want the sharpest there is.
+   *
+   * The coarse ones are a blanket under the sharp ones.
    *
    * Every drawn square asked for the DEM tile that matched its own zoom and
    * nothing else, so until that particular tile arrived the ground there read
@@ -376,30 +418,109 @@ export class ElevationField {
    * with a cliff around it. Over a city a quarter of the drawn tiles could be
    * plates at once, which is the terracing: rectangles at the wrong height,
    * in the shape of the tile grid, appearing and disappearing as the sharp
-   * tiles landed one at a time.
+   * tiles landed one at a time. A handful of coarse tiles fixes it outright.
    *
-   * A handful of coarse tiles fixes it outright. Nine at zoom 12 already cover
-   * further than the ground is ever drawn, and they are the same size on the
-   * wire as any other tile. They are asked for at a better priority than any
-   * leaf, because one of them stops a whole region being wrong while a leaf
-   * only sharpens a field that is already about right.
+   * What is asked for first is what shows the most:
+   *
+   *   the finest, where you stand, since that is where you are put down. Going
+   *     by a coarse one you were held over the valley at the height of the
+   *     mountains round it until the fine one came;
+   *   the level that alone holds all you can see, which gives all of it a shape;
+   *   then whatever looks most wrong as it is. See heightPrice.
+   *
+   * Coarser levels than the one that holds all you can see do not show
+   * anywhere. They used to go first, and on a slow line that was two and a half
+   * seconds of fetching the lie of the land two hundred kilometres off. They are
+   * something to fall back on should the others never come, and are fetched when
+   * there is nothing else to do.
+   *
+   * @param {{ metres: number, reach: number, x: number, z: number }} sight how many
+   *   metres the map is across, how many of them ground is drawn for, and which
+   *   way you are looking
    */
-  ensureBlanket(nx, ny, zoom) {
-    for (let z = Math.min(zoom, this.maxZoom) - 2; z >= BLANKET_FLOOR; z -= 2) {
-      const n = POW2[z];
-      const cx = Math.floor((nx - Math.floor(nx)) * n);
-      const cy = Math.floor(clamp(ny, 0, 0.999999) * n);
+  ensureAround(nx, ny, zoom, sight) {
+    const finest = clamp(Math.round(zoom), 3, this.maxZoom);
+    const x = nx - Math.floor(nx);
+    const y = clamp(ny, 0, 0.999999);
+    const { metres } = sight;
+    const reach = sight.reach / metres;
+    let enough = -1;
+    let coming = true;
+    for (const one of this.tilesAround(x, y, finest)) {
+      const { z } = one.tile;
+      if (enough < 0 && one.first && (z < BLANKET_FLOOR + 2 || this.holds(x, y, z, reach))) enough = z;
+      const entry = this.entryAt(z, one.tile.x, one.tile.y);
+      if (entry?.state === STATE_READY) {
+        entry.used = this.frame;
+        continue;
+      }
+      const dx = (one.cx - x) * metres;
+      const dy = (one.cy - y) * metres;
+      const half = (metres / POW2[z]) / 2;
+      const away = Math.hypot(Math.max(Math.abs(dx) - half, 0), Math.max(Math.abs(dy) - half, 0));
+      if (away > sight.reach || (enough >= 0 && z < enough)) {
+        this.request(one.tile, AT_LEISURE * (1 + finest - z) + away, true);
+        continue;
+      }
+      // Ground behind you counts as further off than it is, as it does for everything else.
+      const facing = (dx * sight.x + dy * sight.z) / Math.max(1, Math.hypot(dx, dy));
+      if (z === enough) {
+        if (entry?.state === STATE_FAILED) coming = false;
+        this.request(one.tile, one.middle ? -3 : -2 + away * 1e-9, !one.middle && facing < 0 && away > BEHIND_M);
+      } else if (one.middle) {
+        this.request(one.tile, z === finest ? -4 : -1);
+      } else {
+        const have = this.coverOf(z - 1, one.tile.x >> 1, one.tile.y >> 1)?.tile.z ?? -1;
+        const price = heightPrice(away * (1.6 - facing * 0.6), Math.max(have, this.blanket));
+        this.request(one.tile, price, price > ROUGH_M);
+      }
+    }
+    this.blanket = coming ? enough : -1;
+    this.pump();
+  }
+
+  /** The nine tiles round a point at each level of the blanket, finest first. */
+  tilesAround(x, y, finest) {
+    const n = POW2[finest];
+    const at = `${finest} ${Math.floor(x * n)} ${Math.floor(y * n)}`;
+    if (this.around.at === at) return this.around.tiles;
+    const tiles = [];
+    for (let z = finest; z === finest || z >= BLANKET_FLOOR; z -= 2) {
+      const across = POW2[z];
+      const tx = Math.floor(x * across);
+      const ty = Math.floor(y * across);
+      let first = true;
       for (let dy = -1; dy <= 1; dy++) {
-        const ty = cy + dy;
-        if (ty < 0 || ty >= n) continue;
+        if (ty + dy < 0 || ty + dy >= across) continue;
         for (let dx = -1; dx <= 1; dx++) {
-          this.request({ z, x: wrapTileX(cx + dx, z), y: ty }, z - this.maxZoom - 1);
+          const tile = { z, x: wrapTileX(tx + dx, z), y: ty + dy };
+          tile.key = tileKey(z, tile.x, tile.y);
+          tiles.push({
+            tile, first, middle: dx === 0 && dy === 0,
+            cx: (tx + dx + 0.5) / across, cy: (ty + dy + 0.5) / across,
+          });
+          first = false;
         }
       }
     }
+    this.around = { at, tiles };
+    return tiles;
   }
 
-  request(tile, priority) {
+  /** Whether the nine tiles round a point at this level hold everything within reach of it. */
+  holds(x, y, z, reach) {
+    const n = POW2[z];
+    const u = x * n - Math.floor(x * n);
+    const v = y * n - Math.floor(y * n);
+    return 1 + Math.min(u, 1 - u, v, 1 - v) >= reach * n;
+  }
+
+  /**
+   * @param {{ z: number, x: number, y: number }} tile
+   * @param {number} priority less is sooner
+   * @param {boolean} [later] it only makes better what is good enough to look at: see `photos`
+   */
+  request(tile, priority, later = false) {
     // Nothing to ask. Queued anyway, every square the camera passed over would
     // wait for ever behind a pump that returns at once without a source, and
     // the queue — searched end to end on every request — would grow for as
@@ -408,7 +529,7 @@ export class ElevationField {
     const key = nameOf(tile);
     let entry = this.tiles.get(key);
     if (!entry) {
-      entry = { key, tile, state: 0, heights: null, used: this.frame, priority };
+      entry = { key, tile, state: 0, heights: null, used: this.frame, priority, later };
       this.tiles.set(key, entry);
       this.noteTile(tile.z, tile.x, tile.y, entry);
     }
@@ -416,9 +537,12 @@ export class ElevationField {
     if (entry.state === 0 || (entry.state === STATE_FAILED && entry.retryAt < performance.now())) {
       // The most urgent asking this frame decides: many squares share one
       // height tile, and the nearest of them is the one waiting on it.
-      const next = entry.wanted === this.frame ? Math.min(entry.priority, priority) : priority;
-      if (next !== entry.priority) this.queueDirty = true;
+      const again = entry.wanted === this.frame;
+      const next = again ? Math.min(entry.priority, priority) : priority;
+      const wait = again ? entry.later && later : later;
+      if (next !== entry.priority || wait !== entry.later) this.queueDirty = true;
       entry.priority = next;
+      entry.later = wait;
       entry.wanted = this.frame;
       // A flag, not a search. `includes` walked the whole queue on every
       // request, and every square on screen requests every frame: measured on
@@ -442,10 +566,13 @@ export class ElevationField {
     // pumps too now, and re-sorting a seventy-deep queue on every one of them
     // would be work for nothing.
     if (this.queueDirty) {
-      this.queue.sort((a, b) => a.priority - b.priority);
+      this.queue.sort((a, b) => (a.later - b.later) || (a.priority - b.priority));
       this.queueDirty = false;
     }
-    while (this.active < this.maxActive && this.queue.length > 0) {
+    const sharing = this.photosComing();
+    const most = sharing ? Math.min(WITH_PHOTOS, this.maxActive) : this.maxActive;
+    while (this.active < most && this.queue.length > 0) {
+      if (sharing && this.queue[0].later && this.photos.sent - this.photosThen < PHOTOS_TO_A_HEIGHT) break;
       const entry = this.queue.shift();
       if (entry) entry.queued = false;
       if (!entry || entry.state === STATE_PENDING || entry.state === STATE_READY) continue;
@@ -464,6 +591,7 @@ export class ElevationField {
       entry.state = STATE_PENDING;
       this.jobs.set(id, entry);
       this.active++;
+      if (entry.later) this.photosThen = this.photos?.sent ?? 0;
       this.worker.postMessage({
         kind: 'elevation',
         channel: 'elevation',
@@ -475,6 +603,12 @@ export class ElevationField {
         ...extra,
       });
     }
+  }
+
+  /** Whether photographs of what you see are on their way. */
+  photosComing() {
+    const { photos } = this;
+    return photos !== null && photos.wanting > 0 && performance.now() - photos.cameAt < PHOTOS_SILENT_MS;
   }
 
   /**
@@ -657,15 +791,13 @@ export class ElevationField {
       if (under.lo < out.lo) out.lo = under.lo;
       if (under.hi > out.hi) out.hi = under.hi;
     }
-    // And whatever it fades into where it has no neighbour, and that in turn;
-    // with nothing coarser there, what is not known reads as nought.
-    while (entry && entry.tile.z > 3 && !this.surrounded(entry.tile)) {
+    // And whatever it fades into where it has no neighbour, and that in turn.
+    while (entry.tile.z > 3 && !this.surrounded(entry.tile)) {
       const { z: ez, x, y } = entry.tile;
       entry = this.coverOf(ez - 1, x >> 1, y >> 1);
-      const lo = entry ? entry.lo : 0;
-      const hi = entry ? entry.hi : 0;
-      if (lo < out.lo) out.lo = lo;
-      if (hi > out.hi) out.hi = hi;
+      if (!entry) break;
+      if (entry.lo < out.lo) out.lo = entry.lo;
+      if (entry.hi > out.hi) out.hi = entry.hi;
     }
     return out;
   }
@@ -803,7 +935,7 @@ export class ElevationField {
           out[base + gx] = height;
           continue;
         }
-        const coarse = this.sampleFrom(ez - 1, x, y);
+        const coarse = this.sampleFrom(ez - 1, x, y, height);
         out[base + gx] = coarse + (height - coarse) * w;
       }
     }

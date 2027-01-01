@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, damp, dampAngle, smoothstep, wrapAngle } from '../core/math.js';
 import { ASSET_BASE } from '../core/paths.js';
 import { SWORD_SLOT } from '../net/protocol.js';
+import { loadBakedBody, wearBakedBody } from './bakedBody.js';
 
 /**
  * The built firework's tube and cone together, in metres, and how far up it the
@@ -1939,45 +1940,13 @@ export class Avatar {
       const { GLTFLoader } = inline
         ? inline('vendor/three/loaders/GLTFLoader.js')
         : await import('../../vendor/three/loaders/GLTFLoader.js');
-      const gltf = await new Promise((resolve, reject) =>
-        new GLTFLoader().load(`${base}player.glb`, resolve, undefined, reject),
-      );
+      const [gltf, baked] = await Promise.all([
+        new Promise((resolve, reject) =>
+          new GLTFLoader().load(`${base}player.glb`, resolve, undefined, reject)),
+        loadBakedBody(`${base}player.bend`),
+      ]);
       const model = gltf.scene;
-      model.updateMatrixWorld(true);
-      /*
-        Normalise to a 1-unit-tall figure standing on the origin and facing
-        -Z, matching the built model's convention so the same root transform
-        drives both.
-
-        The turn is not cosmetic. A scan has no idea which way is forward, and
-        this one was reconstructed facing +Z while every other thing in this
-        file — the eyes, the toes, the direction the shoulders lead in — faces
-        -Z. It was therefore on backwards from the day it was added: every
-        photograph of it is the back of a head, and in a glide it flew face
-        down and feet first with the firework out behind it.
-      */
-      const box = new THREE.Box3().setFromObject(model);
-      const size = box.getSize(new THREE.Vector3());
-      const centre = box.getCenter(new THREE.Vector3());
-      /*
-        Measured to the top of the head, not the top of the box.
-
-        The wings reach higher than the crown does, so scaling the bounding box
-        to one unit made the wings a body height and the person seven eighths
-        of one — everybody 20 cm shorter than the number in their settings, and
-        every measurement taken off the figure was of a shorter man than the
-        one being drawn. A head is on the midline and a wing tip is not, so the
-        crown is the highest point in a narrow column up the middle.
-      */
-      const crown = this.crownOf(model, centre, size.y);
-      const scale = 1 / Math.max(crown - box.min.y, 1e-6);
-      const place = new THREE.Matrix4().makeRotationY(Math.PI);
-      place.premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
-      // A half turn about Y negates x and z, so the centring adds where it
-      // would otherwise subtract.
-      place.premultiply(new THREE.Matrix4().makeTranslation(
-        centre.x * scale, -box.min.y * scale, centre.z * scale,
-      ));
+      const place = this.placeTheScan(model);
 
       /*
         Paper is not a mirror and neither is a person.
@@ -2033,7 +2002,7 @@ export class Avatar {
         instead, the scan ignored all of it and stood bolt upright while
         gliding, which is most of what "it does not work with movement" is.
       */
-      this.model = this.rigTheScan(model, place);
+      this.model = this.rigTheScan(model, place, baked);
       this.body.add(this.model);
       this.root.updateMatrixWorld(true);
       // Bound after it is in the scene and while every joint is still at rest,
@@ -2351,6 +2320,45 @@ export class Avatar {
   }
 
   /**
+   * Normalise to a 1-unit-tall figure standing on the origin and facing
+   * -Z, matching the built model's convention so the same root transform
+   * drives both.
+   *
+   * The turn is not cosmetic. A scan has no idea which way is forward, and
+   * this one was reconstructed facing +Z while every other thing in this
+   * file — the eyes, the toes, the direction the shoulders lead in — faces
+   * -Z. It was therefore on backwards from the day it was added: every
+   * photograph of it is the back of a head, and in a glide it flew face
+   * down and feet first with the firework out behind it.
+   */
+  placeTheScan(model) {
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const centre = box.getCenter(new THREE.Vector3());
+    /*
+      Measured to the top of the head, not the top of the box.
+
+      The wings reach higher than the crown does, so scaling the bounding box
+      to one unit made the wings a body height and the person seven eighths
+      of one — everybody 20 cm shorter than the number in their settings, and
+      every measurement taken off the figure was of a shorter man than the
+      one being drawn. A head is on the midline and a wing tip is not, so the
+      crown is the highest point in a narrow column up the middle.
+    */
+    const crown = this.crownOf(model, centre, size.y);
+    const scale = 1 / Math.max(crown - box.min.y, 1e-6);
+    const place = new THREE.Matrix4().makeRotationY(Math.PI);
+    place.premultiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+    // A half turn about Y negates x and z, so the centring adds where it
+    // would otherwise subtract.
+    place.premultiply(new THREE.Matrix4().makeTranslation(
+      centre.x * scale, -box.min.y * scale, centre.z * scale,
+    ));
+    return place;
+  }
+
+  /**
    * The top of the head: the highest point in a narrow column up the midline.
    *
    * Anything a scanned figure wears on its back can out-reach its own skull —
@@ -2384,8 +2392,11 @@ export class Avatar {
    * weighted by distance, which is what makes a shoulder bend instead of
    * shearing off: hard parenting to the nearest bone is the same rig with the
    * blending removed, and it tears at every joint.
+   *
+   * Working that out is most of a second's work, so it is read from a file where there
+   * is one for this body: see bakedBody.js.
    */
-  rigTheScan(source, place) {
+  rigTheScan(source, place, baked = null) {
     const group = new THREE.Group();
     const bones = SCAN_JOINTS.map(() => new THREE.Bone());
     const named = {};
@@ -2414,7 +2425,7 @@ export class Avatar {
     for (const mesh of meshes) {
       const geometry = mesh.geometry.clone();
       geometry.applyMatrix4(into.copy(place).multiply(mesh.matrixWorld));
-      this.weighScan(geometry, mesh.material?.map);
+      if (!wearBakedBody(geometry, baked, mesh.geometry)) this.weighScan(geometry, mesh.material?.map);
       const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
       skinned.frustumCulled = false;   // it is one figure, and it deforms
       // Always carrying the cut, which in third person is set to cut nothing,

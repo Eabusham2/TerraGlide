@@ -4,7 +4,7 @@
  * workerHost.js).
  */
 
-import { cancelJob, runJob } from './tileJobs.js';
+import { WORKER_ALIVE, cancelJob, runJob } from './tileJobs.js';
 
 self.onmessage = (event) => {
   const msg = event.data;
@@ -15,3 +15,7 @@ self.onmessage = (event) => {
   }
   runJob(msg, (response, transfer) => self.postMessage(response, transfer ?? []));
 };
+
+// It runs. Whoever started it has no other way to tell a slow line from a worker that
+// never got this far: see GuardedWorker.
+self.postMessage(WORKER_ALIVE);

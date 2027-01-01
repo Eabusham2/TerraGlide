@@ -834,7 +834,8 @@ tools/              the checks: check.mjs, selftest.mjs, servertest.mjs, onlinec
                     emulator, MIT, for that test alone); the build: bundle.mjs and
                     online.mjs; shots.mjs for screenshots; the generators for the star
                     catalogue, the place names and the land grid; and the scripts the
-                    player model and its kit were made with (model, rawmodel, glb-*.py)
+                    player model and its kit were made with (model, rawmodel,
+                    bake-body, glb-*.py)
 vendor/three/       three.js (MIT), vendored so there is nothing to install
 Dockerfile, fly.toml, render.yaml
                     ready-made server deployments — see HOSTING.md
