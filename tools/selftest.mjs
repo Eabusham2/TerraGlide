@@ -986,6 +986,22 @@ console.log('\nthe quality dial can climb back, not only fall');
     ok('and holding it for two minutes clears the count', kept === 3 && steady.falls.high === 0);
   }
 
+  // What is over in a moment is not how fast it is.
+  {
+    settings.set('autoTier', 'high');
+    const auto = new AutoQuality();
+    for (let i = 0; i < 60 * 60; i++) auto.update(i % 240 === 100 ? 0.9 : 1 / 60);
+    ok('standing still now and then is not being slow', settings.get('autoTier') !== 'medium' && auto.falls.high === undefined && auto.falls.best === undefined);
+    settings.set('autoTier', 'high');
+    settings.autoBest(true);
+    const late = new AutoQuality();
+    for (let i = 0; i < 45 * 12; i++) late.update(1 / 20, true);
+    ok('nor is it, for as long as the ground is coming in', settings.get('autoTier') === 'high' && settings.get('bestGraphics') && late.lastChange === null);
+    // Every third frame one beat of the screen late is another thing: that is every frame too long.
+    for (let i = 0; i < 300; i++) late.update(i % 3 ? 1 / 60 : 1 / 30);
+    ok('but a frame too long every third time is', late.lastChange?.best === false && late.lastChange.fps === 45, JSON.stringify(late.lastChange));
+  }
+
   settings.set('graphics', 'auto');
   settings.set('autoTier', 'high');
 }
@@ -7700,7 +7716,7 @@ console.log('\nThe game clock keeps up with the wall clock');
   // the tier everyone now starts on could never once move. The dial's own
   // checks all called update() directly with the right units and passed
   // throughout; only the call site was wrong.
-  ok('auto quality is handed seconds', /autoQuality\.update\(elapsed\)/.test(game));
+  ok('auto quality is handed seconds', /autoQuality\.update\(elapsed[,)]/.test(game));
   ok('and the frame governor too', /perf\.update\(elapsed\)/.test(game));
 }
 

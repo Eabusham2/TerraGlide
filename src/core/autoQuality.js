@@ -29,6 +29,14 @@ import { settings } from './settings.js';
 const TIERS = ['low', 'medium', 'high', 'ultra'];
 /** Seconds of frames to judge on. Long enough to outlast a tile arriving. */
 const WINDOW_S = 4;
+/**
+ * A frame this many times as long as most, and no less than a tenth of a second, is the
+ * game standing still for something: a model that turned up, a hill being built. It is not
+ * how fast this machine draws, and no level would have spared it. One such frame of a third
+ * of a second on arrival was enough to take Best graphics away from a machine that holds it.
+ */
+const STALL = 4;
+const STALL_S = 0.1;
 /** Wait after a change before judging again, so a step can take effect. */
 const COOLDOWN_S = 6;
 /** Below this share of the target, drop a tier. */
@@ -84,8 +92,9 @@ const BEST = 'best';
 
 export class AutoQuality {
   constructor() {
+    /** Seconds of frames so far, and how long each of them took. */
     this.window = 0;
-    this.frames = 0;
+    this.frames = [];
     this.cooldown = 0;
     this.lastChange = null;
     /** Consecutive windows that met the target. See RAISE_WINDOWS. */
@@ -111,27 +120,37 @@ export class AutoQuality {
     return settings.get('graphics') === 'auto';
   }
 
+  /** Frames a second in this window, but for those it stood still for. */
+  rate() {
+    const { frames } = this;
+    const most = [...frames].sort((a, b) => a - b)[frames.length >> 1];
+    const drawn = frames.filter((s) => s <= Math.max(STALL_S, most * STALL));
+    return drawn.length / drawn.reduce((sum, s) => sum + s, 0);
+  }
+
   /**
    * @param {number} dt seconds of wall clock this frame took
+   * @param {boolean} [arriving] whether the ground in view is still coming in. That is a few seconds of
+   *   more work than there will be after it, at any level
    * @returns {null | { from: string, to: string, fps: number, best?: boolean }} `best` when what
    *   changed is Best graphics and not the level
    */
-  update(dt) {
+  update(dt, arriving = false) {
     if (!this.engaged || !Number.isFinite(dt) || dt <= 0) return null;
-    if (this.cooldown > 0) {
-      this.cooldown -= dt;
+    if (this.cooldown > 0) this.cooldown -= dt;
+    if (this.cooldown > 0 || arriving) {
       // Frames during the cooldown are not evidence about the new tier yet.
       this.window = 0;
-      this.frames = 0;
+      this.frames.length = 0;
       return null;
     }
     this.window += dt;
-    this.frames++;
+    this.frames.push(dt);
     if (this.window < WINDOW_S) return null;
 
-    const fps = this.frames / this.window;
+    const fps = this.rate();
     this.window = 0;
-    this.frames = 0;
+    this.frames.length = 0;
 
     const target = Math.max(20, Number(settings.get('fpsTarget')) || 60);
     const current = settings.get('autoTier');
