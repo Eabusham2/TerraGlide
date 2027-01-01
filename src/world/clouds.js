@@ -28,9 +28,10 @@ import { WHOLE_VERT, drawInto, drawsHalfFloats } from './offscreen.js';
  * each line of sight through the layer: in long strides through clear air, for
  * the map says how far off the nearest cloud is, and short ones inside. What it
  * holds is not a colour but how much sun and how much sky each bit of cloud is
- * lit by, and how far off it is. The colour is worked out when it is laid over
- * the world at full size, out of the same air as everything else, and hidden by
- * whatever stands in front of it.
+ * lit by, and how far off it is. Once it is made it is evened out into a second
+ * picture with twice as many entries each way, and the colour worked out there, out
+ * of the same air as everything else. That one is laid over the world at full size
+ * and hidden by whatever stands in front of it.
  *
  * The same map is what the ground's cloud shadows and the water's reflection
  * read, so the shadow on a field is the shadow of the cloud over it.
@@ -414,6 +415,59 @@ const WALK_FRAG = /* glsl */ `
   }
 `;
 
+/* ---------------------------------------------------- evened out, in colour */
+
+/**
+ * Enlarged without the small picture's own squares showing in it: four reads half
+ * an entry out each way. What they come to goes in straight lines from the middle
+ * of one entry to its edge and on to the middle of the next, so a picture with an
+ * entry at each of those holds all there is to know, and one read anywhere in it
+ * gives what the four would. That is what this draws, with an entry on every middle
+ * and every edge, two for one and one over. It used to be worked out at every dot
+ * of the screen, and for each of the coats below: twenty million times a frame on a
+ * screen with two dots to the pixel, and three and a half milliseconds on an M1.
+ */
+const EVEN_FRAG = /* glsl */ `
+  layout(location = 0) out vec4 shown;
+  layout(location = 1) out vec4 farOff;
+  uniform sampler2D uSmall;
+  uniform vec2 uSmallStep;
+  uniform vec3 uFrom;
+  uniform vec3 uAhead;
+  uniform vec3 uAcross;
+  uniform vec3 uUpwards;
+  uniform vec3 uSunDir;
+  uniform vec3 uCloudSun;
+  uniform vec3 uCloudSky;
+  uniform float uFogDensity;
+  uniform float uFogEnabled;
+  // The air between here and there, and not between there and the triangle this is drawn with.
+  #define cameraPosition uFrom
+  ${AIR_GLSL}
+  ${HAZE_GLSL}
+
+  void main() {
+    vec2 at = floor(gl_FragCoord.xy) * 0.5 * uSmallStep;
+    vec4 c = texture2D(uSmall, at + uSmallStep * vec2(-0.5, -0.5));
+    c += texture2D(uSmall, at + uSmallStep * vec2(0.5, -0.5));
+    c += texture2D(uSmall, at + uSmallStep * vec2(-0.5, 0.5));
+    c += texture2D(uSmall, at + uSmallStep * vec2(0.5, 0.5));
+    c *= 0.25;
+    // How far off it is for the mountains' sake is read more widely than how it
+    // looks: from one square to the next it can be the front of a heap or the back.
+    vec4 wide = c + 0.25 * (texture2D(uSmall, at + uSmallStep * vec2(-2.0, 0.6)) + texture2D(uSmall, at + uSmallStep * vec2(2.0, -0.6))
+      + texture2D(uSmall, at + uSmallStep * vec2(-0.6, -2.0)) + texture2D(uSmall, at + uSmallStep * vec2(0.6, 2.0)));
+    farOff = vec4(wide.b, wide.a, 0.0, 1.0);
+    shown = vec4(0.0);
+    if (c.a <= 0.0) return;
+    vec3 of = c.rgb / c.a;
+    vec3 ray = uAhead + uAcross * (at.x * 2.0 - 1.0) + uUpwards * (at.y * 2.0 - 1.0);
+    vec3 lit = 1.0 - exp(-(uCloudSun * of.x + uCloudSky * of.y));
+    lit = throughAir(lit, uFrom + normalize(ray) * (of.z * 1000.0));
+    shown = vec4(lit * c.a, c.a);
+  }
+`;
+
 /* --------------------------------------------------- laying it on the world */
 
 const LAY_VERT = /* glsl */ `
@@ -448,53 +502,35 @@ const LAY_FRAG = /* glsl */ `
   #include <logdepthbuf_pars_fragment>
   varying vec2 vAt;
   varying float vCoat;
-  uniform sampler2D uSmall;
-  uniform vec2 uSmallStep;
-  uniform vec3 uFrom;
+  uniform sampler2D uEven;
+  uniform sampler2D uEvenFar;
+  /** From a place on the screen to one on those two: times, plus. */
+  uniform vec4 uEvenAt;
   uniform vec3 uAhead;
   uniform vec3 uAcross;
   uniform vec3 uUpwards;
-  uniform vec3 uSunDir;
-  uniform vec3 uCloudSun;
-  uniform vec3 uCloudSky;
-  uniform float uFogDensity;
-  uniform float uFogEnabled;
-  ${AIR_GLSL}
-  ${HAZE_GLSL}
   ${DITHER_GLSL}
   ${GRAIN_GLSL}
 
   void main() {
-    // Four reads half an entry out each way: a soft enlargement, with none of
-    // the small picture's own squares left in it.
-    vec4 c = texture2D(uSmall, vAt + uSmallStep * vec2(-0.5, -0.5));
-    c += texture2D(uSmall, vAt + uSmallStep * vec2(0.5, -0.5));
-    c += texture2D(uSmall, vAt + uSmallStep * vec2(-0.5, 0.5));
-    c += texture2D(uSmall, vAt + uSmallStep * vec2(0.5, 0.5));
-    c *= 0.25;
+    vec2 at = vAt * uEvenAt.xy + uEvenAt.zw;
+    vec4 c = texture2D(uEven, at);
     if (c.a < 0.003) discard;
-    vec3 of = c.rgb / c.a;
-    float away = of.z * 1000.0;
-    vec3 ray = uAhead + uAcross * (vAt.x * 2.0 - 1.0) + uUpwards * (vAt.y * 2.0 - 1.0);
-    // How far off it is for the mountains' sake is read more widely than how it
-    // looks: from one square to the next it can be the front of a heap or the back.
-    vec4 wide = c + 0.25 * (texture2D(uSmall, vAt + uSmallStep * vec2(-2.0, 0.6)) + texture2D(uSmall, vAt + uSmallStep * vec2(2.0, -0.6))
-      + texture2D(uSmall, vAt + uSmallStep * vec2(-0.6, -2.0)) + texture2D(uSmall, vAt + uSmallStep * vec2(0.6, 2.0)));
-    float behind = wide.b / wide.a * 1000.0;
+    vec2 wide = texture2D(uEvenFar, at).rg;
+    float behind = wide.r / wide.g * 1000.0;
     float speck = grainAt(gl_FragCoord.xy) - 0.5;
     behind += (vCoat - ${((COATS - 1) / 2).toFixed(1)} + speck) * min(110.0, behind * 0.125);
     // uAhead is one metre long straight ahead, so this is how far ahead of the
     // camera it is, which is what the depth of everything else is measured by.
+    vec3 ray = uAhead + uAcross * (vAt.x * 2.0 - 1.0) + uUpwards * (vAt.y * 2.0 - 1.0);
     float deep = behind / length(ray);
     #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
       gl_FragDepth = clamp(log2(1.0 + deep) * logDepthBufFC * 0.5, 0.0, 1.0);
     #else
       gl_FragDepth = 0.0;
     #endif
-    vec3 lit = 1.0 - exp(-(uCloudSun * of.x + uCloudSky * of.y));
-    lit = throughAir(lit, uFrom + normalize(ray) * away);
     float coat = min(1.0, c.a) / ${COATS.toFixed(1)};
-    gl_FragColor = vec4(lit, coat / (1.0 - vCoat * coat));
+    gl_FragColor = vec4(c.rgb / c.a, coat / (1.0 - vCoat * coat));
     #include <colorspace_fragment>
     gl_FragColor.rgb += dither(gl_FragCoord.xy);
   }
@@ -511,6 +547,8 @@ export class Clouds {
     this.shared = shared;
     this.map = null;
     this.small = null;
+    /** And that one evened out, in colour. */
+    this.even = null;
     /** Where the layer's flat underside is, metres above the sea. */
     this.base = BASE_M;
     this.wantBase = BASE_M;
@@ -542,11 +580,13 @@ export class Clouds {
         uGrain: { value: grainTexture() },
       },
     });
-    this.lay = wearLook(new THREE.ShaderMaterial({
-      vertexShader: LAY_VERT,
-      fragmentShader: LAY_FRAG,
-      transparent: true,
+    this.evenOut = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: WHOLE_VERT,
+      fragmentShader: EVEN_FRAG,
+      depthTest: false,
       depthWrite: false,
+      blending: THREE.NoBlending,
       uniforms: {
         ...view,
         ...airUniforms(shared),
@@ -555,9 +595,23 @@ export class Clouds {
         uFogEnabled: shared.uFogEnabled,
         uSmall: { value: null },
         uSmallStep: { value: new THREE.Vector2() },
-        uGrain: { value: grainTexture() },
         uCloudSun: { value: new THREE.Color() },
         uCloudSky: { value: new THREE.Color() },
+      },
+    });
+    this.lay = wearLook(new THREE.ShaderMaterial({
+      vertexShader: LAY_VERT,
+      fragmentShader: LAY_FRAG,
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uAhead: view.uAhead,
+        uAcross: view.uAcross,
+        uUpwards: view.uUpwards,
+        uEven: { value: null },
+        uEvenFar: { value: null },
+        uEvenAt: { value: new THREE.Vector4() },
+        uGrain: { value: grainTexture() },
       },
     }));
     const geometry = new THREE.InstancedBufferGeometry();
@@ -712,7 +766,17 @@ export class Clouds {
         format: THREE.RGBAFormat,
         depthBuffer: false,
       });
-    } else if (this.small.width !== w || this.small.height !== h) this.small.setSize(w, h);
+      this.even = new THREE.WebGLRenderTarget(w * 2 + 1, h * 2 + 1, {
+        count: 2,
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        depthBuffer: false,
+      });
+      this.even.textures[1].format = THREE.RGFormat;
+    } else if (this.small.width !== w || this.small.height !== h) {
+      this.small.setSize(w, h);
+      this.even.setSize(w * 2 + 1, h * 2 + 1);
+    }
 
     const u = this.walk.uniforms;
     u.uBend.value = shared.uCurvature.value / (2 * shared.uEarthRadius.value);
@@ -720,19 +784,25 @@ export class Clouds {
     u.uBoil.value = (time * 1.2) % BILLOW_METRES;
     u.uBlanket.value = layer.blanket;
     u.uThrough.value = 0.65 * smoothstep(0.05, 0.35, shared.uSunDir.value.y);
+    const e = this.evenOut.uniforms;
+    e.uSmall.value = this.small.texture;
+    e.uSmallStep.value.set(1 / w, 1 / h);
+    e.uCloudSun.value.setRGB(...sunlight);
+    e.uCloudSky.value.setRGB(...sky);
     const l = this.lay.uniforms;
-    l.uSmall.value = this.small.texture;
-    l.uSmallStep.value.set(1 / w, 1 / h);
-    l.uCloudSun.value.setRGB(...sunlight);
-    l.uCloudSky.value.setRGB(...sky);
+    [l.uEven.value, l.uEvenFar.value] = this.even.textures;
+    const across = 1 / (w * 2 + 1);
+    const down = 1 / (h * 2 + 1);
+    l.uEvenAt.value.set(w * 2 * across, h * 2 * down, across / 2, down / 2);
     const shines = 0.4 * (1 + layer.blanket * (u.uThrough.value - 1));
     shared.uCloudSheen.value.setRGB(...sunlight.map((v, c) => v * shines + sky[c] * [0.7, 0.85, 1.1][c]));
     shared.uCloudShade.value = cloudShade(cover);
     drawInto(renderer, this.small, this.walk);
+    drawInto(renderer, this.even, this.evenOut);
   }
 
   dispose() {
-    for (const thing of [this.map, this.billows, this.small, this.walk, this.lay]) thing?.dispose();
+    for (const thing of [this.map, this.billows, this.small, this.even, this.walk, this.evenOut, this.lay]) thing?.dispose();
     this.mesh.geometry.dispose();
     this.mesh.parent?.remove(this.mesh);
   }
