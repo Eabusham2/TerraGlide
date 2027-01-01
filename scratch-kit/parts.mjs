@@ -40,6 +40,9 @@ let TRIALS = null; if (args.includes('--trials') || args.includes('--only-trials
   const mat = now.createTerrainMaterial(now.createSharedUniforms()); TRIALS = { v: mat.vertexShader, f: mat.fragmentShader, list: {} }; for (const [name, swaps] of Object.entries(trials(air.AIR_GLSL + air.HAZE_GLSL))) { const t = patched(mat.vertexShader, mat.fragmentShader, swaps); if (t.lost.length) console.log(`trial ${name} found nothing for`, t.lost); TRIALS.list[name] = t; }
 }
 const ONLY = args.includes('--only-trials');
+// --kinds: only the whole frame as it is now (every square drawn by the least of the ground's shaders that holds what it has), the same with one shader for all of them as before,
+// what is not the ground, and how long the first frame drawn with a shader nobody has drawn with yet takes longer than the ones after it: what would be seen as a hitch.
+const KINDS = args.includes('--kinds');
 const report = { root: ROOT.split('/').pop(), runs: {} };
 for (const run of RUNS) {
   const context = await browser.newContext({ viewport: { width: run.w, height: run.h }, deviceScaleFactor: run.ratio }); const page = await context.newPage(); const log = [];
@@ -54,12 +57,22 @@ for (const run of RUNS) {
   const out = report.runs[run.name] = { places: {} };
   out.gpu = await page.evaluate(({ tier }) => { const g = window.g = window.terraglide; g.renderer.setAnimationLoop(null); g.settings.set('graphics', tier === 'low' ? 'medium' : 'low'); g.settings.set('graphics', tier); const gl = g.renderer.getContext(); const i = gl.getExtension('WEBGL_debug_renderer_info'); return { chip: i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : '', wide: gl.drawingBufferWidth, high: gl.drawingBufferHeight, depthHint: Boolean(gl.getExtension('EXT_conservative_depth')), tier: g.settings.get('graphics'), best: g.settings.get('bestGraphics') }; }, run);
   for (const [place, [lat, lon, up, yaw, pitch]] of Object.entries(PLACES)) {
-    out.places[place] = await page.evaluate(async ({ lat, lon, up, yaw, pitch, ROUNDS, SETTLE, SHADERS, TRIALS, ONLY }) => {
+    out.places[place] = await page.evaluate(async ({ lat, lon, up, yaw, pitch, ROUNDS, SETTLE, SHADERS, TRIALS, ONLY, KINDS }) => {
       const g = window.g; const gl = g.renderer.getContext(); const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const px = new Uint8Array(4); const R = Math.PI / 180;
       g.teleportTo(lat, lon, { reason: 'server', quiet: true, flying: up > 0, altitude: up || undefined, yaw: yaw * R });
       const hold = () => { g.player.yaw = yaw * R; g.player.pitch = pitch; if (up) { g.player.velocity.set(0, 0, 0); g.player.position.y = g.terrain.heightAt(g.player.position.x, g.player.position.z) + up; } };
       for (let t = performance.now(); performance.now() - t < SETTLE * 1000;) { hold(); g.update(1 / 30); await new Promise((r) => setTimeout(r, 20)); }
       hold(); g.update(1 / 60); g.drawAhead();
+      const thepass = g.terrain.pass; let kinds = null;
+      if (thepass?.kinds) {
+        const t0 = performance.now(); let still = 0; while (performance.now() - t0 < 60000 && still < 40) { thepass.ready(g.renderer, g.camera); thepass.follow(g); if (thepass.making) { still = 0; await new Promise((r) => setTimeout(r, 10)); } else still++; }
+        g.renderer.render(g.scene, g.camera); const names = ['sea', 'woods', 'snow', 'close', 'parts']; const say = (n) => names.filter((_, i) => n & (1 << i)).join('+') || 'nothing'; kinds = { made: thepass.kinds.filter((k) => k?.ready).map((k) => say(k.parts)), squares: {}, switches: 0, waited: Math.round(performance.now() - t0) };
+        // The same frame both ways, dot by dot.
+        const grab = () => { g.renderer.render(g.scene, g.camera); const w = gl.drawingBufferWidth; const h = gl.drawingBufferHeight; const a = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+        const cut = grab(); const again = grab(); const fits = thepass.fits; thepass.fits = fits.map(() => thepass.whole); const one = grab(); thepass.fits = fits; g.renderer.render(g.scene, g.camera); const differ = (a, b) => { let any = 0; let two = 0; let eight = 0; let most = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d > 0) any++; if (d > 2) two++; if (d > 8) eight++; if (d > most) most = d; } const n = a.length / 400; return { anyPercent: +(any / n).toFixed(3), over2Percent: +(two / n).toFixed(3), over8Percent: +(eight / n).toFixed(4), most }; };
+        kinds.picture = differ(cut, one); kinds.pictureTwice = differ(cut, again);
+        let last = null; for (const q of thepass.order) { const k = say(q.kind.parts); kinds.squares[k] = (kinds.squares[k] ?? 0) + 1; if (q.kind !== last) { last = q.kind; kinds.switches++; } }
+      }
       const Three = { Scene: g.scene.constructor, Mesh: null, Material: g.terrain.pass?.material.constructor ?? g.terrain.drawn[0].material.constructor };
       const ground = []; let any = null; g.scene.traverse((o) => { if (o.isMesh) any ??= o; for (const m of [].concat(o.material ?? [])) if (m.uniforms?.uCellsLo && !ground.includes(m)) ground.push(m); }); Three.Mesh = g.terrain.drawn[0].mesh.constructor;
       // Something heavy and small, to keep the chip busy while the page hands over the frames to be timed.
@@ -101,6 +114,10 @@ for (const run of RUNS) {
           await timed(1, frame); const ms = await each(frame); ground.forEach((m, i) => { m.fragmentShader = texts[i]; m.defines = { ...defs[i] }; m.needsUpdate = true; }); return ms;
         };
       }
+      if (KINDS) {
+        for (const k of Object.keys(jobs)) if (!['whole frame', 'nothing at all', 'passes before it', 'all but ground', 'all but rest', 'all but clouds'].includes(k)) delete jobs[k];
+        if (thepass?.kinds) jobs['whole frame, one shader for every square'] = async () => { const was = thepass.fits; thepass.fits = was.map(() => thepass.whole); await timed(1, frame); const ms = await each(frame); thepass.fits = was; await timed(1, frame); return ms; };
+      }
       if (ONLY) for (const k of Object.keys(jobs)) if (!/clouds|waves|prints|player/.test(k) && !['whole frame', 'nothing at all', 'passes before it', 'all but ground', 'all but rest', 'ground: plain photograph', 'ground: one colour', 'ground: no snow'].includes(k)) delete jobs[k];
       if (TRIALS) {
         const pass = g.terrain.pass.mesh.material; if (pass.vertexShader !== TRIALS.v || pass.fragmentShader !== TRIALS.f) missing.push('the trial texts are not made from this shader');
@@ -115,11 +132,20 @@ for (const run of RUNS) {
         };
       }
       const res = {}; for (let round = 0; round < ROUNDS; round++) for (const [name, job] of Object.entries(jobs)) (res[name] ??= []).push(await job());
+      if (KINDS && thepass?.kinds) {
+        kinds.firstUse = {}; const names = ['sea', 'woods', 'snow', 'close', 'parts']; const say = (n) => names.filter((_, i) => n & (1 << i)).join('+') || 'nothing'; const sync = () => { const t = performance.now(); frame(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+        for (const k of thepass.kinds.filter((o) => o?.ready && thepass.order.some((q) => q.kind === o))) {
+          const m = k.material; const was = m.fragmentShader; const t0 = performance.now(); m.fragmentShader = was.replace('gl_FragColor = vec4(lit, 1.0);', `gl_FragColor = vec4(lit * ${(1 + Math.random() * 1e-3).toFixed(9)}, 1.0);`); m.needsUpdate = true;
+          g.renderer.compile(new Three.Mesh(thepass.mesh.geometry, m), g.camera, g.scene); const asked = performance.now() - t0; const program = g.renderer.properties.get(m).currentProgram; while (!program.isReady()) await new Promise((r) => setTimeout(r, 5)); const made = performance.now() - t0; await new Promise((r) => setTimeout(r, 200));
+          const first = sync(); const after = []; for (let i = 0; i < 9; i++) after.push(sync()); m.fragmentShader = was; m.needsUpdate = true;
+          kinds.firstUse[say(k.parts)] = { askedMs: +asked.toFixed(1), madeMs: Math.round(made), firstFrameMs: +first.toFixed(1), otherFramesMs: +med(after).toFixed(1) };
+        }
+      }
       await timed(1, frame); await each(frame); const cpuMs = cpu; const info = g.renderer.info.render;
       small.dispose(); geo.dispose(); burner.material.dispose();
-      return { timer: Boolean(ext), squares: g.terrain.drawn.length, calls: info.calls, triangles: info.triangles, pageMsToSubmit: +cpuMs.toFixed(2), missing, ms: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +med(v).toFixed(2)])), spread: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +(Math.max(...v) - Math.min(...v)).toFixed(2)])) };
-    }, { lat, lon, up, yaw, pitch, ROUNDS: Number(flag('rounds', '5')), SETTLE: Number(flag('settle', '25')), SHADERS, TRIALS, ONLY }).catch((e) => ({ error: String(e.message).slice(0, 800) }));
-    const r = out.places[place]; console.log(`\n== ${run.name} ${place}`, JSON.stringify({ ...out.gpu, squares: r.squares, calls: r.calls, triangles: r.triangles, page: r.pageMsToSubmit, timer: r.timer, missing: r.missing, error: r.error })); if (r.ms) for (const [k, v] of Object.entries(r.ms)) console.log(`${String(v).padStart(8)} ms  ±${r.spread[k]}  ${k}`);
+      return { kinds, timer: Boolean(ext), squares: g.terrain.drawn.length, calls: info.calls, triangles: info.triangles, pageMsToSubmit: +cpuMs.toFixed(2), missing, ms: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +med(v).toFixed(2)])), spread: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, +(Math.max(...v) - Math.min(...v)).toFixed(2)])) };
+    }, { lat, lon, up, yaw, pitch, ROUNDS: Number(flag('rounds', '5')), SETTLE: Number(flag('settle', '25')), SHADERS, TRIALS, ONLY, KINDS }).catch((e) => ({ error: String(e.message).slice(0, 800) }));
+    const r = out.places[place]; console.log(`\n== ${run.name} ${place}`, JSON.stringify({ ...out.gpu, squares: r.squares, calls: r.calls, triangles: r.triangles, page: r.pageMsToSubmit, timer: r.timer, missing: r.missing, error: r.error })); if (r.kinds) console.log(JSON.stringify(r.kinds)); if (r.ms) for (const [k, v] of Object.entries(r.ms)) console.log(`${String(v).padStart(8)} ms  ±${r.spread[k]}  ${k}`);
   }
   out.log = log.slice(0, 5); if (log.length) console.log(log.slice(0, 5).join('\n')); await context.close();
 }
