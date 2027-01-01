@@ -5,6 +5,7 @@ import {
   AIR_GLSL, DITHER_GLSL, HAZE_GLSL, LAND_LIGHT_GLSL, airUniforms, bestUniforms, landLightUniforms, wearLook, whenBest,
 } from './bestGraphics.js';
 import { CLOUD_SHAPE_GLSL, cloudSharedUniforms, cloudUniforms } from './clouds.js';
+import { EARLY_FRAG_PARS, EARLY_VERT, EARLY_VERT_PARS, depthLine, earlyDefines } from './depthBound.js';
 import { NO_SNOW_M } from '../geo/snowCover.js';
 import { SNOW_DEPTH_GLSL, SNOW_TRAIL_GLSL, createSnowUniforms, snowUniforms } from './snow.js';
 import { WATER_LIGHT_GLSL, waterUniforms, waveUniforms } from './waves.js';
@@ -323,7 +324,7 @@ const TERRAIN_VERT = /* glsl */ `
   varying float vHeight;
   varying float vBed;
   varying vec3 vWorld;
-${whenBest(SNOW_DEPTH_GLSL, 'snow')}
+${EARLY_VERT_PARS}${whenBest(SNOW_DEPTH_GLSL, 'snow')}
   void main() {
     vUv = uv;
     // The unclamped ground height, sea floor included. The surface is clamped
@@ -375,7 +376,7 @@ ${whenBest(SNOW_DEPTH_GLSL, 'snow')}
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * worldPos;
     #include <logdepthbuf_vertex>
-  }
+${EARLY_VERT}  }
 `;
 
 const TERRAIN_FRAG = /* glsl */ `
@@ -383,6 +384,7 @@ const TERRAIN_FRAG = /* glsl */ `
 
   #include <common>
   #include <logdepthbuf_pars_fragment>
+${EARLY_FRAG_PARS}
 
   uniform sampler2D uMap;
   uniform vec2 uUvOffset;
@@ -528,12 +530,12 @@ ${CLOUD_NOISE_GLSL}
    * all four taps land inside one source texel, the differences go to zero and
    * no relief appears — which is right. There is nothing there to read.
    */
-  vec3 crownRelief(vec2 here, vec2 lo, vec2 hi, float e) {
+  vec3 crownRelief(vec2 here, vec2 lo, vec2 hi, float e, vec2 dx, vec2 dy) {
     vec3 W = vec3(0.299, 0.587, 0.114);
-    float xp = dot(texture2D(uMap, clamp(here + vec2(e, 0.0), lo, hi)).rgb, W);
-    float xm = dot(texture2D(uMap, clamp(here - vec2(e, 0.0), lo, hi)).rgb, W);
-    float zp = dot(texture2D(uMap, clamp(here + vec2(0.0, e), lo, hi)).rgb, W);
-    float zm = dot(texture2D(uMap, clamp(here - vec2(0.0, e), lo, hi)).rgb, W);
+    float xp = dot(textureGrad(uMap, clamp(here + vec2(e, 0.0), lo, hi), dx, dy).rgb, W);
+    float xm = dot(textureGrad(uMap, clamp(here - vec2(e, 0.0), lo, hi), dx, dy).rgb, W);
+    float zp = dot(textureGrad(uMap, clamp(here + vec2(0.0, e), lo, hi), dx, dy).rgb, W);
+    float zm = dot(textureGrad(uMap, clamp(here - vec2(0.0, e), lo, hi), dx, dy).rgb, W);
     return vec3(0.25 * (xp + xm + zp + zm), xp - xm, zp - zm);
   }
 
@@ -596,7 +598,8 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
       // Log depth is log2(1 + w) scaled, so adding log2(k) puts the fragment
       // k times as far off for the depth test and nowhere else.
-      if (uDepthPush > 0.0) gl_FragDepth = min(1.0, gl_FragDepth + uDepthPush * logDepthBufFC * 0.5);
+      // Short of the far end, though, which is where the sky is.
+      if (uDepthPush > 0.0) gl_FragDepth = min(0.99998, gl_FragDepth + uDepthPush * logDepthBufFC * 0.5);
     #endif
     // A quarter of a cell's grace past each cell it keeps, so it runs a little
     // way under the built ground beside it. Cut exactly at the line, the
@@ -733,12 +736,17 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
     float greenHere = smoothstep(0.05, 0.35, greenness)
       * smoothstep(0.008, 0.020, texelLuma);
     wood = max(wood, uCanopy * flatness * greenHere * uHasTexture);
-    // Branching on the tile's own score rather than on this texel's: it is
-    // uniform across the whole draw call, so the taps below keep well-defined
-    // derivatives. Every texel of a canopy tile pays for them; a tile with no
-    // wood on it anywhere pays for none. The amount is zero off the crowns, so
-    // the arithmetic is a no-op there.
-    if (uCanopy > 0.01 || uHasWood > 0.5) {
+    // And only where there is a crown to stand up. Off the crowns the amount is
+    // nought and all of it comes to nothing, but the four reads are dear: sharp
+    // ones, along ground seen edge on. Every texel of a square with a wood
+    // anywhere near it used to pay for them, and that was a third of a frame on
+    // Low. Which way the picture runs across the screen is asked up here, because
+    // inside a branch that some of the spots side by side do not take there is
+    // no telling.
+    vec2 uvAcross = dFdx(uv);
+    vec2 uvDown = dFdy(uv);
+    float amount = wood * uWoodStrength;
+    if (amount > 0.0 && (uCanopy > 0.01 || uHasWood > 0.5)) {
       // Half a crown, in this tile's own texture coordinates: uTileSpan is how
       // wide the tile is on the ground and uUvScale the slice of the texture it
       // wears, so this holds at every zoom and every latitude.
@@ -759,9 +767,8 @@ ${whenBest(AIR_GLSL + HAZE_GLSL + LAND_LIGHT_GLSL + DITHER_GLSL)}${whenBest(WATE
       float e = max(CROWN_HALF_M * uUvScale / max(uTileSpan, 1.0), texel);
       vec2 lo = uUvOffset + 0.002 * uUvScale;
       vec2 hi = uUvOffset + 0.998 * uUvScale;
-      vec3 crown = crownRelief(uv, lo, hi, e);
+      vec3 crown = crownRelief(uv, lo, hi, e, uvAcross, uvDown);
       float around = max(crown.x, 0.004);
-      float amount = wood * uWoodStrength;
       // Two things, and the second is the one that reads. Tilting the normal
       // along the crown's own slope is what makes the sunward side of a crown
       // brighter than its far side; +u runs east and +v runs south on every
@@ -1167,6 +1174,8 @@ export function squareUniforms() {
     uWalk: { value: 0 },
     uSink: { value: 0 },
     uDepthPush: { value: 0 },
+    /** What lets the graphics card turn away what is hidden. See depthBound.js. */
+    uDepthLine: depthLine(),
     uCellsLo: { value: 0xffffffff },
     uCellsHi: { value: 0xffffffff },
     uMorph: { value: 1 },
@@ -1213,6 +1222,7 @@ export function createTerrainMaterial(shared, own = squareUniforms()) {
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
+    defines: earlyDefines(),
   }));
 }
 
@@ -1226,7 +1236,7 @@ export function createPrintsMaterial(ground) {
     uniforms: ground.uniforms,
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
-    defines: { SNOW_TRAIL: '' },
+    defines: { SNOW_TRAIL: '', ...earlyDefines() },
   }));
 }
 
@@ -1368,6 +1378,9 @@ const SKY_VERT = /* glsl */ `
   void main() {
     vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // As far off as there is, and painted after the ground: only where there is
+    // nothing in front of it. It used to come first, and most of it was painted over.
+    gl_Position.z = gl_Position.w;
   }
 `;
 
@@ -1578,7 +1591,6 @@ export function createSkyMaterial(shared) {
     fragmentShader: SKY_FRAG,
     side: THREE.BackSide,
     depthWrite: false,
-    depthTest: false,
     fog: false,
   }));
 }
@@ -1608,7 +1620,6 @@ function createSpaceSkyMaterial(shared) {
     fragmentShader: SPACE_SKY_FRAG,
     side: THREE.BackSide,
     depthWrite: false,
-    depthTest: false,
     fog: false,
   });
 }

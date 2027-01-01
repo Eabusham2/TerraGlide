@@ -221,7 +221,8 @@ export class Sky {
     this.material = createSkyMaterial(shared);
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), this.material);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1000;
+    // After everything solid: see SKY_VERT.
+    this.mesh.renderOrder = 5000;
     this.mesh.scale.setScalar(100);
     scene.add(this.mesh);
 

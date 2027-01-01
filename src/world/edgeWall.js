@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { AIR_GLSL, DITHER_GLSL, airUniforms, wearLook, whenBest } from './bestGraphics.js';
+import { EARLY_FRAG_PARS, EARLY_VERT, EARLY_VERT_PARS, depthLine, earlyDefines, lineBetween } from './depthBound.js';
 
 /**
  * The wall at the edge of the loaded world.
@@ -49,7 +50,7 @@ const WALL_VERT = /* glsl */ `
   attribute float aRadius;
   varying float vDepth;
   varying vec3 vDir;
-
+${EARLY_VERT_PARS}
   void main() {
     vec3 local = vec3(position.x * aRadius, position.y, position.z * aRadius);
     vec4 world = modelMatrix * vec4(local, 1.0);
@@ -64,7 +65,7 @@ const WALL_VERT = /* glsl */ `
     vDir = normalize(world.xyz - cameraPosition);
     gl_Position = projectionMatrix * viewMatrix * world;
     #include <logdepthbuf_vertex>
-  }
+${EARLY_VERT}  }
 `;
 
 const WALL_FRAG = /* glsl */ `
@@ -72,7 +73,7 @@ const WALL_FRAG = /* glsl */ `
 
   #include <common>
   #include <logdepthbuf_pars_fragment>
-
+${EARLY_FRAG_PARS}
   uniform vec3 uFogColor;
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
@@ -179,9 +180,11 @@ export class EdgeWall {
         uScatterStrength: shared.uScatterStrength,
         uNight: shared.uNight,
         ...airUniforms(shared),
+        uDepthLine: depthLine(),
       },
       vertexShader: WALL_VERT,
       fragmentShader: WALL_FRAG,
+      defines: earlyDefines(),
       // Both, so the ring reads the same whichever side of it you end up on —
       // a sector that reaches further than its neighbours is seen edge-on from
       // outside as well as inside.
@@ -217,12 +220,20 @@ export class EdgeWall {
       this.smoothed[i] = Math.max(500, (a + b * 2 + c) / 4);
     }
     const array = this.radiusAttribute.array;
+    let nearest = Infinity;
+    let furthest = 0;
     for (let i = 0; i <= n; i++) {
       const r = this.smoothed[i % n];
       array[i] = r;
       array[n + 1 + i] = r;
+      nearest = Math.min(nearest, r);
+      furthest = Math.max(furthest, r);
     }
     this.radiusAttribute.needsUpdate = true;
+    // Most of it stands behind the ground. So that the graphics card can leave
+    // that out: how far ahead what you see of it can be, which in a corner of the
+    // screen is a good deal less than how far off it is.
+    lineBetween(nearest * 0.4, furthest, this.material.uniforms.uDepthLine.value);
 
     this.mesh.position.set(camera.position.x, camera.position.y - WALL_DEPTH_M / 2, camera.position.z);
     this.mesh.scale.set(1, WALL_DEPTH_M, 1);
