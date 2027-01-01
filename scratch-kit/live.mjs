@@ -36,6 +36,11 @@ const TEXTS = {
   'the photograph and nothing else': [['vec3 albedo = texture2D(uMap, uv).rgb;', 'vec3 albedo = texture2D(uMap, uv).rgb; gl_FragColor = vec4(albedo, 1.0); if (albedo.r > -1.0) return;']],
 };
 
+/* The flat deck's lumps as they were, worked out at every dot and not looked up. */
+const SINES = [['float cloudNoise(vec2 p) {', `float cloudHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float cloudNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(cloudHash(i), cloudHash(i + vec2(1.0, 0.0)), u.x), mix(cloudHash(i + vec2(0.0, 1.0)), cloudHash(i + vec2(1.0, 1.0)), u.x), u.y); }
+  float cloudNoiseNow(vec2 p) {`]];
+
 /* And for the crowns of trees: what the four looks at the photograph round a spot cost, and why. */
 const LOOKS = (body) => [['vec3 crownRelief(vec2 here', `vec4 lookAt(vec2 p, vec2 dx, vec2 dy) { ${body} }\n  vec3 crownRelief(vec2 here`], ['dot(textureGrad(uMap, clamp(', 'dot(lookAt(clamp(']];
 const WOODS = {
@@ -86,7 +91,7 @@ for (const run of RUNS) {
     const air = asked.startsWith('air-'); const set = air ? asked.slice(4) : asked;
     await page.evaluate(async ({ at, third, air }) => { L.step = null; g.input.keys.clear(); S.set('perspective', third ? 'third' : 'first'); await g.teleportTo(at.lat, at.lon, { reason: 'server', quiet: true, flying: air, ...(air ? { altitude: 3400 } : {}), yaw: 185 * Math.PI / 180 }); g.player.yaw = 185 * Math.PI / 180; g.player.pitch = -0.05; }, { at: SNOW, third: set.startsWith('trail'), air });
     await sleep(Number(flag('settle', '20')) * 1000);
-    const made = await page.evaluate(async ({ set: which, TEXTS: texts, WOODS: woods }) => {
+    const made = await page.evaluate(async ({ set: which, TEXTS: texts, WOODS: woods, SINES: sines }) => {
       const pass = g.terrain.pass; const { renderer, snow } = g; const T = await import('/vendor/three/three.module.js'); const gl = renderer.getContext(); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // First some steps, so that there is a trail and whatever it takes has been made.
       g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft'); await wait(4000); g.input.keys.clear(); await wait(1500);
@@ -142,10 +147,27 @@ for (const run of RUNS) {
         add('not painted', { on: () => { snow.draw = () => {}; }, off: () => { delete snow.draw; snow.drawnAt = -Infinity; } });
         add('no ground drawn by the shader for prints', { on: () => { L.prints = pass.prints; pass.prints = null; }, off: () => { pass.prints = L.prints; } });
       }
+      if (which === 'clouds') {
+        add('as it is', asIs);
+        if (C && S.get('bestGraphics')) {
+          if (C.cells) { const all = { on: () => { C.cells.sort = function () { this.whole(); return this; }; }, off: () => { delete C.cells.sort; } }; add('over the whole of the screen in four coats, as before', all); add('the same, not laid on', both(all, without('clouds'))); }
+          add('not laid on', without('clouds')); add('no passes for the clouds', noCloudPass); add('no clouds at all', both(without('clouds'), noCloudPass));
+        } else {
+          const deck = g.weather.deck; const old = deck.material.clone(); old.uniforms = deck.material.uniforms; old.fragmentShader = old.fragmentShader.split(sines[0][0]).join(sines[0][1]); renderer.compile(deck, g.camera, g.scene); const now = deck.material; const t = await twins(sines); if (t.lost.length) lost['the lumps as before'] = t.lost; const u = await twins(texts['light: no shadow of a cloud']);
+          const sheet = { on: () => { deck.material = old; }, off: () => { deck.material = now; } }; const gone = { on: () => { deck.__was = deck.layers.mask; deck.layers.disableAll(); }, off: () => { deck.layers.mask = deck.__was; } };
+          add('lumps worked out at every dot, ground and deck, as before', both(t, sheet)); add('the same, only on the ground', t); add('no shadow of a cloud on the ground', u); add('no deck', gone); add('no deck and no shadow', both(u, gone));
+        }
+        add('as it is, again', asIs);
+      }
+      if (which === 'who') {
+        const all = things.player; const of = (test) => { const l = all.filter(test); return { n: l.length, on: () => l.forEach((o) => { o.__who ??= o.layers.mask; o.layers.disableAll(); }), off: () => l.forEach((o) => { if (o.__who !== undefined) { o.layers.mask = o.__who; delete o.__who; } }) }; };
+        const hand = (o) => /view-model/.test(path(o)); const body = (o) => o.isSkinnedMesh;
+        add('as it is', asIs); add('no player', of(() => true)); add('no skinned body', of(body)); add('no hands', of(hand)); add('only the skinned body', of((o) => !body(o))); add('only the hands', of((o) => !hand(o))); add('neither of those', of((o) => !hand(o) && !body(o))); add('as it is, again', asIs);
+      }
       if (which === 'woods') { add('as it is', asIs); add('the corners of the ground and no dots', corners); for (const [name, asked] of Object.entries(woods)) { const t = await twins(asked); if (t.lost.length) lost[name] = t.lost; add(name, t); } add('as it is, again', asIs); }
       if (which === 'snow') { add('as it is', asIs); let n = 0; for (const [name, asked] of Object.entries(texts)) { const t = await twins(asked); if (t.lost.length) lost[name] = t.lost; add(name, t); if (++n === 6) add('as it is, again', asIs); } }
       return { modes: M.map((m) => m.name), lost, kinds: [...new Set(pass.fits)].map((k) => k.parts), things: Object.fromEntries(Object.entries(things).map(([k, v]) => [k, v.filter((o) => o.visible).length])), weather: g.weather.state?.kind, sinks: +snow.you.sink.toFixed(2), error: gl.getError() };
-    }, { set, TEXTS, WOODS });
+    }, { set, TEXTS, WOODS, SINES });
     console.log(`\n-- ${asked}`, JSON.stringify({ kinds: made.kinds, things: made.things, weather: made.weather, lost: made.lost, error: made.error }));
     const from = await page.evaluate(({ block }) => {
       const M = L.modes; let n = 0; let at = -1; const hold = () => { g.player.yaw = 185 * Math.PI / 180; g.player.pitch = -0.05; g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft'); };
