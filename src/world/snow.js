@@ -67,6 +67,9 @@ const PIECE_M = 0.4;
 export const PRINTS_TO_M = 60;
 /** How far round the middle of the picture is drawn at its finest, metres: see trodden() below. */
 const FINE_M = 6;
+/** How often all of the picture is drawn again, and for how long what you waded through is still falling in, seconds. */
+const WHOLE_EVERY_S = 0.12;
+const FALLS_IN_S = 0.8;
 /** How far the middle may be from you before the picture is laid out again round you. */
 const RELAY_M = 1.2;
 
@@ -398,8 +401,9 @@ export class Trail {
     this.slides = new Float32Array(size * 2);
     this.next = 0;
     this.newest = -Infinity;
-    /** Set by any change, for whoever draws it to clear. */
-    this.changed = false;
+    /** Which have changed, or all of them, for whoever draws it to clear. */
+    this.touched = new Set();
+    this.moved = false;
   }
 
   /** Press something into the snow. Returns its number, for stretching it. */
@@ -411,7 +415,7 @@ export class Trail {
     this.slides[i * 2] = slide?.x ?? 0;
     this.slides[i * 2 + 1] = slide?.z ?? 0;
     this.newest = Math.max(this.newest, now);
-    this.changed = true;
+    this.touched.add(i);
     return i;
   }
 
@@ -427,7 +431,7 @@ export class Trail {
     }
     this.marks[m + 2] = now;
     this.newest = Math.max(this.newest, now);
-    this.changed = true;
+    this.touched.add(i);
   }
 
   /** How far down a spot is still pressed: what the shader draws, for the tests and for nobody else. */
@@ -464,14 +468,50 @@ export class Trail {
       this.ends[i * 2] += dx;
       this.ends[i * 2 + 1] += dz;
     }
-    this.changed = true;
+    this.moved = true;
   }
 
   forget() {
     this.marks.fill(0);
     this.next = 0;
     this.newest = -Infinity;
-    this.changed = true;
+    this.moved = true;
+  }
+
+  /**
+   * Which part of the picture a mark is in, as MARK_VERT has it: from the left and from the
+   * bottom, to the right and to the top, in texels. Nothing, if it has closed.
+   *
+   * @param {{x: number, y: number}} at round where the picture is laid out
+   * @param {number} size how many texels across it is
+   */
+  spotOf(i, now, at, size) {
+    const [deep, wide, born, kind] = this.marks.subarray(i * 4, i * 4 + 4);
+    const old = (now - born) / CLOSES_S;
+    if (!(deep > 0) || old >= 1) return null;
+    const ax = this.ends[i * 4] - at.x + this.slides[i * 2] * old;
+    const az = this.ends[i * 4 + 1] - at.y + this.slides[i * 2 + 1] * old;
+    const bx = this.ends[i * 4 + 2] - at.x + this.slides[i * 2] * old;
+    const bz = this.ends[i * 4 + 3] - at.y + this.slides[i * 2 + 1] * old;
+    const far = Math.hypot(bx - ax, bz - az);
+    const tx = far > 1e-4 ? (bx - ax) / far : 0;
+    const tz = far > 1e-4 ? (bz - az) / far : 1;
+    const midX = (ax + bx) / 2;
+    const midZ = (az + bz) / 2;
+    const room = wide + roomFor(deep, old, kind < 0.5) + (4 * (Math.hypot(midX, midZ) + FINE_M) ** 2) / (FINE_M * size);
+    const spot = [size, size, 0, 0];
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const x = midX + tx * u * (far / 2 + room) - tz * v * room;
+      const z = midZ + tz * u * (far / 2 + room) + tx * v * room;
+      const r = Math.hypot(x, z) + FINE_M;
+      const px = (0.5 + (0.5 * x) / r) * size;
+      const py = (0.5 + (0.5 * z) / r) * size;
+      spot[0] = Math.min(spot[0], px);
+      spot[1] = Math.min(spot[1], py);
+      spot[2] = Math.max(spot[2], px);
+      spot[3] = Math.max(spot[3], py);
+    }
+    return spot;
   }
 }
 
@@ -522,6 +562,8 @@ export class Snow {
     this.holds = 1;
     this.serial = null;
     this.drawnAt = -Infinity;
+    /** Where in the picture each mark was when it was last drawn. */
+    this.spots = [];
   }
 
   /**
@@ -794,16 +836,49 @@ export class Snow {
     if (!was || !near) this.drawnAt = -Infinity;
   }
 
-  /** The picture of the trail, before a frame that reads it: see PrintedGround.seen. */
+  /**
+   * The picture of the trail, before a frame that reads it: see PrintedGround.seen.
+   *
+   * All of it eight times a second, for how it closes. In between only the part of it
+   * with whatever is being trodden or still falling in: that is every frame, in snow you
+   * wade through.
+   */
   draw(renderer) {
-    const { target, shared } = this;
+    const { target, shared, trail } = this;
     const at = shared.uTrailAt.value;
-    if (!at.w || (!this.trail.changed && Math.abs(this.clock - this.drawnAt) < 0.12)) return;
-    if (this.trail.changed) {
+    if (!at.w) return;
+    const whole = trail.moved || Math.abs(this.clock - this.drawnAt) >= WHOLE_EVERY_S;
+    const { clock } = this;
+    const busy = (i) => trail.touched.has(i) || (trail.marks[i * 4 + 3] > 0 && clock - trail.marks[i * 4 + 2] < FALLS_IN_S);
+    if (!whole && !trail.touched.size && clock - trail.newest >= FALLS_IN_S) return;
+    if (trail.moved || trail.touched.size) {
       for (const name of ['ends', 'mark', 'slide']) this.mesh.geometry.attributes[name].needsUpdate = true;
-      this.trail.changed = false;
     }
-    this.drawnAt = this.clock;
+    if (whole) {
+      this.drawnAt = this.clock;
+      for (let i = 0; i < trail.size; i++) this.spots[i] = trail.spotOf(i, this.clock, at, this.size);
+    }
+    target.scissorTest = !whole;
+    if (!whole) {
+      // Where they are, and where they were. And what has just been waded through, which falls in quickly.
+      const part = [this.size, this.size, 0, 0];
+      for (let i = 0; i < trail.size; i++) {
+        if (!busy(i)) continue;
+        const is = trail.spotOf(i, this.clock, at, this.size);
+        for (const spot of [this.spots[i], is]) {
+          if (!spot) continue;
+          for (let k = 0; k < 2; k++) {
+            part[k] = Math.min(part[k], Math.floor(spot[k]) - 1);
+            part[k + 2] = Math.max(part[k + 2], Math.ceil(spot[k + 2]) + 1);
+          }
+        }
+        this.spots[i] = is;
+      }
+      if (part[2] <= part[0]) return;
+      target.scissor.set(part[0], part[1], Math.max(0, part[2] - part[0]), Math.max(0, part[3] - part[1]));
+    }
+    trail.touched.clear();
+    trail.moved = false;
     const u = this.mesh.material.uniforms;
     u.uAt.value.set(at.x, at.y, FINE_M, this.size);
     u.uNow.value = this.clock;

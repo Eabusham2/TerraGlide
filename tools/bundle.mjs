@@ -19,6 +19,8 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
+import { strip } from './strip.mjs';
 
 /**
  * Write a whole file or nothing: to a temporary name beside it, then renamed
@@ -37,6 +39,7 @@ const OUT = join(ROOT, 'terraglide.html');
 
 const modules = new Map(); // id -> transformed source
 const order = [];
+const needs = new Map(); // id -> the ids it imports
 
 const IMPORT_NS = /^import\s+\*\s+as\s+([A-Za-z0-9_$]+)\s+from\s+['"]([^'"]+)['"];?\s*$/;
 const IMPORT_NAMED = /^import\s+\{([\s\S]*?)\}\s+from\s+['"]([^'"]+)['"];?\s*$/;
@@ -170,12 +173,28 @@ async function load(path) {
   // <site>/src/tiles/tileWorker.js, which is where the file is.
   body = body.replace(/import\.meta\.url/g, `__tg_url(${JSON.stringify(id)})`);
 
-  modules.set(
-    id,
-    `__tg_modules[${JSON.stringify(id)}] = function (__tg_exports) {\n${body}\n};`,
-  );
+  const wrapped = (text) => `__tg_modules[${JSON.stringify(id)}] = function (__tg_exports) {\n${text}\n};`;
+  // Without its comments, and if anything at all is wrong with that, with them.
+  let module = wrapped(body);
+  try {
+    const lean = wrapped(strip(body));
+    new Script(lean);
+    module = lean;
+  } catch (error) {
+    console.warn(`${id} goes in with its comments: ${error.message}`);
+  }
+  modules.set(id, module);
+  needs.set(id, deps);
   order.push(id);
   return id;
+}
+
+/** A module and everything it cannot do without. */
+function withAllItNeeds(id, found = new Set()) {
+  if (found.has(id)) return found;
+  found.add(id);
+  for (const dep of needs.get(id)) withAllItNeeds(dep, found);
+  return found;
 }
 
 /**
@@ -196,9 +215,11 @@ const DYNAMIC = [
   'src/world/tiles3d.js',
   'vendor/three/loaders/GLTFLoader.js',
 ];
+/** And one that nobody imports: what the tile worker runs. See below. */
+const WORKER = 'src/tiles/tileWorker.js';
 
 const entryId = await load(ENTRY);
-for (const id of DYNAMIC) await load(join(ROOT, id));
+for (const id of [...DYNAMIC, WORKER]) await load(join(ROOT, id));
 const css = await readFile(join(ROOT, 'styles/main.css'), 'utf8');
 const html = await readFile(join(ROOT, 'index.html'), 'utf8');
 
@@ -249,6 +270,28 @@ function __tg_require(id) {
 }
 `;
 
+/*
+  The tile worker, out of what the page has already.
+
+  It is the worker that asks for the map, so until it runs there is no ground. And as
+  a file of its own it is a module that imports a module that imports five more, and so
+  on down to the twelfth: six trips to the server and back, one after the other, before
+  the first tile could be asked for. On a slow line that was a second. All twelve are
+  in here, so the page writes them out as one script and starts that.
+
+  Which also works in the copy you double-click. A page from the file system may not
+  start a worker from a file, but it may from what it has written itself.
+*/
+const worker = `
+window.__TERRAGLIDE_WORKER__ = function () {
+  var text = 'var __tg_modules = {}, __tg_cache = {}, __tg_base = ' + JSON.stringify(__tg_base) + ';\\n' + __tg_url + '\\n' + __tg_require + '\\n';
+  ${JSON.stringify([...withAllItNeeds(WORKER)])}.forEach(function (id) {
+    text += '__tg_modules[' + JSON.stringify(id) + '] = ' + __tg_modules[id] + ';\\n';
+  });
+  return text + '__tg_require(${JSON.stringify(WORKER)});';
+};
+`;
+
 const bundle = `<!doctype html>
 <html lang="en">
 <head>
@@ -272,10 +315,11 @@ ${css}
 <body>
 ${body}
 <script>
-// file:// cannot start a Web Worker, so tile jobs run in the page here.
+// There are no files beside this one, and where there can be no worker either the tile jobs run in the page.
 window.__TERRAGLIDE_INLINE_WORKER__ = true;
 ${runtime}
 ${order.map((id) => modules.get(id)).join('\n')}
+${worker}
 // Everything the game loads on demand is in here too. Code that would say
 // \`await import('./world/tiles3d.js')\` asks this instead when it exists, so
 // the on-demand features are on-demand rather than absent.
@@ -339,6 +383,7 @@ const script = `/*
 */
 ${runtime}
 ${order.map((id) => modules.get(id)).join('\n')}
+${worker}
 window.__TERRAGLIDE_REQUIRE__ = function (id) {
   var path = String(id);
   while (path.indexOf('../') === 0) path = path.slice(3);

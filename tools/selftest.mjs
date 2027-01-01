@@ -986,6 +986,22 @@ console.log('\nthe quality dial can climb back, not only fall');
     ok('and holding it for two minutes clears the count', kept === 3 && steady.falls.high === 0);
   }
 
+  // What is over in a moment is not how fast it is.
+  {
+    settings.set('autoTier', 'high');
+    const auto = new AutoQuality();
+    for (let i = 0; i < 60 * 60; i++) auto.update(i % 240 === 100 ? 0.9 : 1 / 60);
+    ok('standing still now and then is not being slow', settings.get('autoTier') !== 'medium' && auto.falls.high === undefined && auto.falls.best === undefined);
+    settings.set('autoTier', 'high');
+    settings.autoBest(true);
+    const late = new AutoQuality();
+    for (let i = 0; i < 45 * 12; i++) late.update(1 / 20, true);
+    ok('nor is it, for as long as the ground is coming in', settings.get('autoTier') === 'high' && settings.get('bestGraphics') && late.lastChange === null);
+    // Every third frame one beat of the screen late is another thing: that is every frame too long.
+    for (let i = 0; i < 300; i++) late.update(i % 3 ? 1 / 60 : 1 / 30);
+    ok('but a frame too long every third time is', late.lastChange?.best === false && late.lastChange.fps === 45, JSON.stringify(late.lastChange));
+  }
+
   settings.set('graphics', 'auto');
   settings.set('autoTier', 'high');
 }
@@ -4454,6 +4470,21 @@ console.log('\nThe scanned body is a body, and it moves like one');
   rig.root.updateMatrixWorld(true);
   for (const mesh of rig.scanSkins) mesh.bind(new THREE.Skeleton(rig.scanBoneList));
 
+  // The scan is put on over several frames, and there are frames drawn in between.
+  {
+    const player = {
+      position: new THREE.Vector3(), renderPosition: new THREE.Vector3(), velocity: new THREE.Vector3(),
+      height: 1.83, scale: 1, pitch: 0, yaw: 0, mode: 'walk', onGround: true,
+      swimming: false, groundSlope: 0, elytraDeployed: false, horizontalSpeed: 0,
+      selectedSlot: 0, rocketsFired: 0, swings: 0,
+    };
+    let posed = true;
+    try { for (let i = 0; i < 5; i += 1) rig.update(player, 1 / 60, null, {}); } catch { posed = false; }
+    ok('a figure with the scan half on goes on being posed', posed && rig.model === null);
+    ok('and three.js is told where the middle of the scan is and does not work it out corner by corner',
+      rig.scanSkins.every((skin) => skin.boundingSphere?.radius > 0));
+  }
+
   const jointNames = SCAN_JOINT_NAMES;
   const index = rig.scanSkins[0].geometry.getAttribute('skinIndex');
   const weightOf = rig.scanSkins[0].geometry.getAttribute('skinWeight');
@@ -7700,7 +7731,7 @@ console.log('\nThe game clock keeps up with the wall clock');
   // the tier everyone now starts on could never once move. The dial's own
   // checks all called update() directly with the right units and passed
   // throughout; only the call site was wrong.
-  ok('auto quality is handed seconds', /autoQuality\.update\(elapsed\)/.test(game));
+  ok('auto quality is handed seconds', /autoQuality\.update\(elapsed[,)]/.test(game));
   ok('and the frame governor too', /perf\.update\(elapsed\)/.test(game));
 }
 
@@ -11760,6 +11791,36 @@ console.log('\na worker that cannot start says nothing, so something has to ask'
     delete globalThis.self;
     ok('which is the first thing the worker says', said.length === 1 && said[0] === WORKER_ALIVE);
   }
+}
+
+console.log('\nwhat is built has the code in it and not what was written about it');
+{
+  const { strip } = await import('./strip.mjs');
+  const { Script, createContext } = await import('node:vm');
+  const same = (name, from, to) => ok(name, strip(from) === to, JSON.stringify(strip(from)));
+  same('a comment goes, and the line it was on ends where it did', 'a(); // one\n  /* two */ b();\n', 'a();\nb();\n');
+  same('two slashes in a string are not one', "x = 'http://a'; // b", "x = 'http://a'; ");
+  same('nor in a regular expression', 'x = a.replace(/[/*]\\/\\//g, 1) // b', 'x = a.replace(/[/*]\\/\\//g, 1) ');
+  same('and dividing is not a regular expression', 'x = (a + b) / 2 // c / d\ny = e[0] / f / 3', 'x = (a + b) / 2\ny = e[0] / f / 3');
+  same('after a condition it is', 'if (a) /b\\/\\//.test(c); // d', 'if (a) /b\\/\\//.test(c); ');
+  same('a template is left as it is', 'x = `a // ${b /* c */ + `/* ${d} */`} // e`;', 'x = `a // ${b + `/* ${d} */`} // e`;');
+  same('but for a shader', 'x = /* glsl */ `\n  a; // b\n  /* c\n  d */\n  #define E ${f} // g ${h}\n  i;\n`;', 'x = `\na;\n#define E ${f} // g ${h}\ni;\n`;');
+  same('two lines stay two, and two words two', 'return/* a\n*/b; let/**/c;', 'return\nb; let c;');
+  same('a licence stays with what it is for', '/* @license X */ a; // b', '/* @license X */ a; ');
+
+  // What the page starts the tile worker from: see WORKER in tools/bundle.mjs.
+  const script = readFileSync(new URL('../terraglide.bundle.js', import.meta.url), 'utf8');
+  ok('the bundle is without its comments', [...script.matchAll(/^\/\*[^]*?\*\//gm)].every(([c]) => /licen[cs]e|built from/i.test(c)) && script.length < 4e6, `${script.length}`);
+  const page = createContext({ URL, document: undefined });
+  new Script(`${script.slice(0, script.indexOf('window.__TERRAGLIDE_REQUIRE__'))}`.replaceAll('window.', 'globalThis.')).runInContext(page);
+  const text = new Script('__TERRAGLIDE_WORKER__()').runInContext(page);
+  const said = [];
+  const thread = { URL, URLSearchParams, performance, postMessage: (what) => said.push(what) };
+  thread.self = thread;
+  new Script(text).runInContext(createContext(thread));
+  const { WORKER_ALIVE } = await import('../src/tiles/tileJobs.js');
+  ok('and has a whole tile worker in it, which runs by itself', said.length === 1 && said[0] === WORKER_ALIVE && typeof thread.onmessage === 'function');
+  ok('with nothing in it that it does not need', text.length < 400000 && !/three\.module/.test(text), `${text.length}`);
 }
 
 console.log('\nthe mesh is no finer than the elevation under it');

@@ -1698,6 +1698,7 @@ export class Avatar {
     const from = reach.length() * SCAN_HAND_FROM;
     const hand = new THREE.Group();
     const p = new THREE.Vector3();
+    const away = new THREE.Vector3();
     for (const skinned of this.scanSkins) {
       const source = skinned.geometry;
       const position = source.getAttribute('position');
@@ -1710,10 +1711,12 @@ export class Avatar {
       const keep = new Int32Array(position.count).fill(-1);
       const out = { position: [], normal: [], uv: [] };
       let kept = 0;
+      const first = skinIndex.array;
+      const share = skinWeight.array;
       for (let v = 0; v < position.count; v += 1) {
-        if (skinIndex.getX(v) !== arm || skinWeight.getX(v) < 0.999) continue;
+        if (first[v * 4] !== arm || share[v * 4] < 0.999) continue;
         p.fromBufferAttribute(position, v);
-        if (p.clone().sub(shoulder).dot(down) < from) continue;
+        if (away.copy(p).sub(shoulder).dot(down) < from) continue;
         p.sub(grip);
         out.position.push(p.dot(across), p.dot(down), p.dot(front));
         if (normal) {
@@ -1725,11 +1728,13 @@ export class Avatar {
         kept += 1;
       }
       const triangles = [];
-      for (let t = 0; t < index.count; t += 3) {
-        const a = keep[index.getX(t)];
-        const b = keep[index.getX(t + 1)];
-        const c = keep[index.getX(t + 2)];
-        if (a >= 0 && b >= 0 && c >= 0) triangles.push(a, b, c);
+      const corners = index.array;
+      for (let t = 0; t < corners.length; t += 3) {
+        const a = keep[corners[t]];
+        if (a < 0) continue;
+        const b = keep[corners[t + 1]];
+        const c = keep[corners[t + 2]];
+        if (b >= 0 && c >= 0) triangles.push(a, b, c);
       }
       if (!triangles.length) continue;
       const geometry = new THREE.BufferGeometry();
@@ -1946,7 +1951,12 @@ export class Avatar {
         loadBakedBody(`${base}player.bend`),
       ]);
       const model = gltf.scene;
+      // Everything from here on is done on the page, and on a slow machine it was half a
+      // second in one go. A frame can be drawn between any two of these.
+      const aFrame = () => new Promise((resolve) => { setTimeout(resolve); });
+      await aFrame();
       const place = this.placeTheScan(model);
+      await aFrame();
 
       /*
         Paper is not a mirror and neither is a person.
@@ -2002,12 +2012,21 @@ export class Avatar {
         instead, the scan ignored all of it and stood bolt upright while
         gliding, which is most of what "it does not work with movement" is.
       */
-      this.model = this.rigTheScan(model, place, baked);
-      this.body.add(this.model);
+      const scanned = this.rigTheScan(model, place, baked);
+      scanned.visible = false;
+      this.body.add(scanned);
       this.root.updateMatrixWorld(true);
       // Bound after it is in the scene and while every joint is still at rest,
       // because that pose is what the weights are measured against.
       for (const skinned of this.scanSkins) skinned.bind(new THREE.Skeleton(this.scanBoneList));
+      // And its hands for the view from its own eyes, before there is a view of it at all.
+      const hands = {};
+      for (const side of ['R', 'L']) {
+        await aFrame();
+        hands[side] = this.makeScanHand(side);
+      }
+      this.scanHands = hands;
+      this.model = scanned;
       this.applyModelMode();
       return true;
     } catch {
@@ -2182,19 +2201,14 @@ export class Avatar {
     const point = new THREE.Vector3();
     for (const skin of skins) {
       const position = skin.geometry.getAttribute('position');
-      const index = skin.geometry.getAttribute('skinIndex');
-      const weight = skin.geometry.getAttribute('skinWeight');
+      const index = skin.geometry.getAttribute('skinIndex').array;
+      const weight = skin.geometry.getAttribute('skinWeight').array;
       for (let v = 0; v < position.count; v += 1) {
-        let best = -1;
-        let most = 0;
-        for (let k = 0; k < 4; k += 1) {
-          if (weight.getComponent(v, k) <= most) continue;
-          most = weight.getComponent(v, k);
-          best = index.getComponent(v, k);
-        }
         // Mostly the head's, so the neck and the collar do not drag the middle
-        // of the ball down into the shoulders.
-        if (best !== joint || most < 0.6) continue;
+        // of the ball down into the shoulders. The four shares make one.
+        let share = 0;
+        for (let k = v * 4; k < v * 4 + 4; k += 1) if (index[k] === joint) share = Math.max(share, weight[k]);
+        if (share < 0.6) continue;
         head.push(point.clone().set(
           position.getX(v), position.getY(v) - stand, position.getZ(v),
         ));
@@ -2220,11 +2234,15 @@ export class Avatar {
     // numbers were chosen against a radius of 0.071, so that is what they are
     // in fractions of.
     const of = radius / 0.071;
-    const reachOf = (dir) => {
+    // Asked a hundred and twenty-five times, so the list is a plain one: x, y, z, and the
+    // least of it that has to be in that direction - within ~30 degrees.
+    const list = new Float64Array(head.length * 4);
+    head.forEach((at, i) => list.set([at.x, at.y, at.z, at.length() * 0.86], i * 4));
+    const reachOf = ({ x, y, z }) => {
       let far = radius;
-      for (const at of head) {
-        if (at.dot(dir) < at.length() * 0.86) continue;   // within ~30 degrees
-        far = Math.max(far, at.dot(dir));
+      for (let i = 0; i < list.length; i += 4) {
+        const along = list[i] * x + list[i + 1] * y + list[i + 2] * z;
+        if (along >= list[i + 3] && along > far) far = along;
       }
       return far;
     };
@@ -2428,6 +2446,9 @@ export class Avatar {
       if (!wearBakedBody(geometry, baked, mesh.geometry)) this.weighScan(geometry, mesh.material?.map);
       const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
       skinned.frustumCulled = false;   // it is one figure, and it deforms
+      // three.js sorts what it draws by how far the middle of it is, and would put every
+      // corner through the bones to find that: a quarter of a second on a slow machine.
+      skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1);
       // Always carrying the cut, which in third person is set to cut nothing,
       // so switching view does not recompile the material.
       this.scanClip ??= new THREE.Plane(_clipNone, 1e9);
@@ -4829,7 +4850,7 @@ export class Avatar {
     // And from inside it, set back to the face and cut through the eye - see
     // SCAN_FIRST_PERSON. The head is gone, but the collar and the chest were
     // all round the camera, and looking down put it inside the jacket.
-    if (this.scanClip) {
+    if (this.scanClip && this.model) {
       const inside = this.firstPerson && !!this.model?.visible && !!camera;
       this.model.position.z = inside ? SCAN_FIRST_PERSON.back : 0;
       if (inside) {

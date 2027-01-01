@@ -126,7 +126,7 @@ export const EARLY_FRAG_PARS = /* glsl */ `
  * what is hidden by itself, whatever extensions it has.
  */
 export const CORNER_DEPTH_VERT = /* glsl */ `
-    gl_Position.z = (min(log2(1.0 + gl_Position.w) * ${(DOUBLING * 2).toExponential(9)}, ${(2 * 0.99998).toFixed(5)}) - 1.0) * gl_Position.w;
+    gl_Position.z = (min(log2(1.0 + max(gl_Position.w, 0.0)) * ${(DOUBLING * 2).toExponential(9)}, ${(2 * 0.99998).toFixed(5)}) - 1.0) * gl_Position.w;
 `;
 
 /** How near, for cells how big, it is still worth that: below it the depth is written dot by dot. */

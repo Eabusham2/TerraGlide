@@ -144,6 +144,10 @@ const GROUND_STILL_M = 5;
 const START_PATIENCE_MS = 9000;
 /** How many times as much of the ground is built in a frame while the loading screen is still up. */
 const HIDDEN_BUDGET = 3;
+/** How long what you carry waits for the ground, seconds: see fetchCarried(). */
+const CARRIED_BY_S = 20;
+/** For how long after an arrival how slow it is may be put down to the ground coming in, seconds. */
+const ARRIVING_S = 12;
 /** Random teleports drop you here, high enough to open the wings. */
 const SPAWN_HEIGHT_M = 420;
 /** Seconds of oxygen left at which the suit says so: a toast and a tone. */
@@ -301,8 +305,10 @@ export class Game {
     this.rocketTrail = new RocketTrail(this.scene);
     this.avatar.loadTextures();
     this.avatar.loadModel();
-    this.avatar.loadRocketModel();
-    if (ONLINE) this.avatar.loadSwordModel();
+    /** Whether what you carry has been asked for. */
+    this.carried = false;
+    /** When you got to where you are, or when the loading screen went. */
+    this.arrivedAt = performance.now();
     // The held view model rides the camera, so it is hung off it rather than
     // off the scene root.
     this.avatar.attachTo(this.camera);
@@ -1418,6 +1424,26 @@ export class Game {
     }
   }
 
+  /** Whether any of the ground in view has yet to come in as sharp as it gets, so many seconds after you got here and no longer. */
+  arriving(most) {
+    const { exact, stretched, bare } = this.streamer.stats;
+    return (!exact || stretched > 0 || bare > 0) && performance.now() - this.arrivedAt < most * 1000;
+  }
+
+  /**
+   * The scanned firework, and online the sword, once the ground in view is all there.
+   *
+   * Seven megabytes between them, as much as everything you see from where you start, and
+   * they came down the same line at the same time: on a slow one the ground stood
+   * blurred for it. What is in your hand until then is the firework that is built here.
+   */
+  fetchCarried() {
+    if (this.carried || this.arriving(CARRIED_BY_S)) return;
+    this.carried = true;
+    this.avatar.loadRocketModel();
+    if (ONLINE) this.avatar.loadSwordModel();
+  }
+
   loop(now) {
     if (!this.running) return;
 
@@ -1445,7 +1471,8 @@ export class Game {
     // tier everyone now starts on never once moved.
     // Not before there is anything to see: that is not how fast the game runs.
     const { open } = this.ahead;
-    const tierChange = open ? this.autoQuality.update(elapsed) : null;
+    if (!open) this.arrivedAt = now;
+    const tierChange = open ? this.autoQuality.update(elapsed, this.arriving(ARRIVING_S)) : null;
     if (tierChange) {
       const { to, fps, best } = tierChange;
       this.toast(best === undefined ? `Graphics: ${to} (${fps} fps)`
@@ -1477,6 +1504,7 @@ export class Game {
     this.streamer.hidden = !open;
     this.update(this.paused ? 0 : elapsed * cheats.gameSpeed);
     if (this.vr.presenting) this.vrFrame(elapsed);
+    this.fetchCarried();
     // Until all of it can be drawn nothing is, and the loading screen stays where it is.
     if (!open && !this.ahead.behind(!this.avatar.loadingModel)) return;
     this.drawAhead();
@@ -2398,6 +2426,7 @@ export class Game {
    */
   async teleportTo(lat, lon, { reason = 'manual', quiet = false, flying, altitude, yaw } = {}) {
     this.teleporting = true;
+    this.arrivedAt = performance.now();
     // Being somewhere else makes the old destination somebody else's problem.
     this.autopilot.disengage();
     const player = this.player;
