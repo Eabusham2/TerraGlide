@@ -16150,10 +16150,12 @@ console.log('\nwhat has not changed is not worked out again');
     };
     const made = [];
     globalThis.document = { createElement: element, documentElement: element('html') };
+    const windowed = globalThis.window;
+    globalThis.window = { devicePixelRatio: 2, innerWidth: 1440, innerHeight: 900 };
     try {
       const { Minimap } = await import('../src/ui/minimap.js');
       const tellers = [];
-      const tiles = { generation: 0, onTileLoaded: (fn) => tellers.push(fn), get: () => null, getBest: () => null, request() {} };
+      const tiles = { generation: 0, onTileLoaded: (fn) => tellers.push(fn), resolve: () => null, descend: () => [] };
       const been = new Exploration({ stored: false });
       const map = new Minimap(element('div'), { tiles, street: null, exploration: been, waypointStore: { on() {}, waypoints: [] }, trail: { legs: [] } });
       const you = { lat: 46.6, lon: 8, heading: 0 };
@@ -16178,6 +16180,7 @@ console.log('\nwhat has not changed is not worked out again');
       ok('a square that comes in is drawn', beats(1)[0] === 1);
     } finally {
       if (kept === undefined) delete globalThis.document; else globalThis.document = kept;
+      if (windowed === undefined) delete globalThis.window; else globalThis.window = windowed;
     }
   }
 
