@@ -4470,6 +4470,21 @@ console.log('\nThe scanned body is a body, and it moves like one');
   rig.root.updateMatrixWorld(true);
   for (const mesh of rig.scanSkins) mesh.bind(new THREE.Skeleton(rig.scanBoneList));
 
+  // The scan is put on over several frames, and there are frames drawn in between.
+  {
+    const player = {
+      position: new THREE.Vector3(), renderPosition: new THREE.Vector3(), velocity: new THREE.Vector3(),
+      height: 1.83, scale: 1, pitch: 0, yaw: 0, mode: 'walk', onGround: true,
+      swimming: false, groundSlope: 0, elytraDeployed: false, horizontalSpeed: 0,
+      selectedSlot: 0, rocketsFired: 0, swings: 0,
+    };
+    let posed = true;
+    try { for (let i = 0; i < 5; i += 1) rig.update(player, 1 / 60, null, {}); } catch { posed = false; }
+    ok('a figure with the scan half on goes on being posed', posed && rig.model === null);
+    ok('and three.js is told where the middle of the scan is and does not work it out corner by corner',
+      rig.scanSkins.every((skin) => skin.boundingSphere?.radius > 0));
+  }
+
   const jointNames = SCAN_JOINT_NAMES;
   const index = rig.scanSkins[0].geometry.getAttribute('skinIndex');
   const weightOf = rig.scanSkins[0].geometry.getAttribute('skinWeight');
