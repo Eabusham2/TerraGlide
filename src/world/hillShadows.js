@@ -232,7 +232,7 @@ export class HillShadows {
       const y1 = Math.min(n - 1, Math.floor((ny + half) * n));
       for (let y = y0; y <= y1; y++) {
         for (let x = Math.floor((nx - half) * n); x <= x1; x++) {
-          elevation.request({ z, x: wrapTileX(x, z), y }, LAST + Math.abs(x + 0.5 - nx * n) + Math.abs(y + 0.5 - ny * n));
+          elevation.request({ z, x: wrapTileX(x, z), y }, LAST + Math.abs(x + 0.5 - nx * n) + Math.abs(y + 0.5 - ny * n), true);
         }
       }
     }

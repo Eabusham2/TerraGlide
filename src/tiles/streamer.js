@@ -123,6 +123,11 @@ export class ImageryStreamer extends Emitter {
     /** Set when something is queued, so pump only re-sorts when it must. */
     this.queueDirty = false;
     this.active = 0;
+    /** How many squares in view are still to get a photograph of their own, as of this frame. */
+    this.wanting = 0;
+    /** How many photographs have been sent for, and when the last one came. See ElevationField.photosComing. */
+    this.sent = 0;
+    this.cameAt = -Infinity;
     this.nextId = 1;
     this.jobs = new Map();
     this.frame = 0;
@@ -374,6 +379,9 @@ export class ImageryStreamer extends Emitter {
     this.jobs.clear();
     this.queue.length = 0;
     this.active = 0;
+    // Nothing is here, so whatever you are about to see is wanted.
+    this.wanting = 1;
+    this.cameAt = performance.now();
     this.stats.loaded = 0;
     this.stats.failed = 0;
     this.consecutiveFailures = 0;
@@ -530,6 +538,7 @@ export class ImageryStreamer extends Emitter {
     this.stats.stretched = 0;
     this.stats.steps = 0;
     this.stats.bare = 0;
+    this.wanting = 0;
     // Requests are collected fresh each frame; stale ones simply never re-queue.
     this.queue.length = 0;
     // Both halves of "the deepest square asked for", together. Resetting the
@@ -540,10 +549,6 @@ export class ImageryStreamer extends Emitter {
     this.probeDeeper();
   }
 
-  /**
-   * Ask for a tile. Returns the entry (possibly pending). `priority` is a
-   * screen-space cost — smaller loads first.
-   */
   /**
    * Mark a square as having nothing to draw, and remember when.
    *
@@ -560,7 +565,12 @@ export class ImageryStreamer extends Emitter {
     return entry;
   }
 
-  request(tile, priority) {
+  /**
+   * Ask for a tile. Returns the entry (possibly pending). `priority` is a
+   * screen-space cost — smaller loads first. `inView` is for a square that is
+   * on the screen now, and would wear it.
+   */
+  request(tile, priority, inView = false) {
     const key = nameOf(tile);
     const moment = this.clock ?? now();
     let entry = this.entries.get(key);
@@ -611,6 +621,7 @@ export class ImageryStreamer extends Emitter {
       this.queue.push(entry);
       this.queueDirty = true;
     }
+    if (inView && (entry.state === 0 || entry.state === STATE_PENDING)) this.wanting++;
     return entry;
   }
 
@@ -672,10 +683,13 @@ export class ImageryStreamer extends Emitter {
    * above them were never anybody's leaf. One coarse tile covers thousands of
    * fine ones, so a handful of these turns a blank hillside into a soft one
    * within a single round trip, and the sharp tiles replace it as they land.
+   *
+   * Only up to the first that is here already, since what is above that would
+   * never be looked at, and no further than `coarsest`.
    */
-  requestAncestors(tile, priority, steps = 8) {
+  requestAncestors(tile, priority, coarsest = tile.z - 8) {
     let above = tile;
-    for (let i = 0; i < steps && above.z > 1; i++) {
+    for (let i = 0; above.z > Math.max(1, coarsest); i++) {
       above = parentOf(above);
       // Ahead of the leaf that asked for them, and the coarser the further
       // ahead. That looks backwards and is not: this is only called when there
@@ -684,7 +698,8 @@ export class ImageryStreamer extends Emitter {
       // leaves in the queue meant they were never dispatched — the queue is
       // rebuilt every frame and the sharp tiles refill it from the front — so
       // whole hillsides stayed blank while single sharp tiles trickled in.
-      this.request(above, priority * Math.pow(0.5, i + 1));
+      const entry = this.request(above, priority * Math.pow(0.5, i + 1));
+      if (entry.state === STATE_READY && !entry.stale) return;
     }
   }
 
@@ -819,7 +834,9 @@ export class ImageryStreamer extends Emitter {
     entry.state = STATE_PENDING;
     entry.jobId = id;
     this.jobs.set(id, entry);
+    if (this.active === 0) this.cameAt = performance.now();
     this.active++;
+    this.sent++;
     this.stats.pending = this.active;
     // Whatever else the job needs that a URL cannot carry. For a planetary
     // picture that is the whole plan — which tiles of NASA's equirectangular
@@ -976,6 +993,7 @@ export class ImageryStreamer extends Emitter {
       return;
     }
     this.consecutiveFailures = 0;
+    this.cameAt = performance.now();
     // Something arrived, so "nothing is reaching any provider" is no longer
     // true. Said here rather than anywhere cleverer because that is exactly
     // what the flag claims and exactly what has just been disproved.

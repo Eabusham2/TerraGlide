@@ -2371,12 +2371,9 @@ export class Game {
     // The sparks you left behind belong to the sky you were in.
     this.rocketTrail?.clear();
 
-    // Prime elevation for the new area, coarse first so there is always
-    // something to stand on.
-    const nx = lonToNormX(lon);
-    const ny = latToNormY(lat);
-    this.elevation.ensureAround(nx, ny, 10, 1);
-    this.elevation.ensureAround(nx, ny, Math.min(13, this.elevation.maxZoom), 1);
+    // Prime elevation for the new area: the ground under your feet, and the
+    // shape of everything you can see from there.
+    this.elevation.ensureAround(lonToNormX(lon), latToNormY(lat), this.elevation.maxZoom, this.terrain.sight());
 
     // Sea level is a floor on Earth, where below it is water. Elsewhere there
     // is no sea, and below the datum is just ground: Tranquility Base is at

@@ -9620,7 +9620,7 @@ console.log('\nOther worlds: NASA\u2019s maps moved into the game\u2019s tiles')
   const { ElevationField } = await import('../src/tiles/elevation.js');
   const flatField = new ElevationField({ postMessage() {}, addEventListener() {} });
   flatField.setSource(null, { flat: true });
-  flatField.ensureAround(0.3, 0.4, 10, 1);
+  flatField.ensureAround(0.3, 0.4, 10, { metres: 4e7, reach: 9500, x: 0, z: -1 });
   ok('a world nobody has measured is flat and known to be, so nothing waits on it',
     flatField.hasDataAt(0.3, 0.4) && flatField.hasData(0.3, 0.4) && flatField.zoomAt(0.3, 0.4) === flatField.maxZoom
     && flatField.sampleNorm(0.3, 0.4) === 0 && flatField.hasRelief);
@@ -11781,9 +11781,10 @@ console.log('\nno seam where two zooms meet');
   // Beside a tile that did get its own photograph, that is a hard straight
   // line across the sea, and no amount of geometry work would have removed it.
   ok('a heavily stretched tile still asks for the zooms in between',
-    /if \(resolved\.scale < 0\.25\) this\.streamer\.requestAncestors\(node\.tile, priority\);/.test(terrain));
+    /if \(resolved\.scale < 0\.25\) this\.askOver\(node\.tile, priority\);/.test(terrain)
+    && /askOver\(square, priority\) \{\s*this\.streamer\.requestAncestors\(square, priority,/.test(terrain));
   ok('and a tile with nothing at all still asks for them too',
-    /uHasTexture\.value = 0;[\s\S]{0,700}requestAncestors\(node\.tile, priority\)/.test(terrain));
+    /uHasTexture\.value = 0;[\s\S]{0,700}askOver\(node\.tile, priority\)/.test(terrain));
 }
 
 console.log('\nApple Maps, for the parts Apple actually publishes');
@@ -13531,6 +13532,213 @@ console.log('\nevery level round you is held, whichever way you face');
   ok('at the price of a drawn square that far off, not ahead of the queue', asked.every((a) => a.priority > 0));
   const terrainSrc = readFileSync(new URL('../src/world/terrain.js', import.meta.url), 'utf8');
   ok('and asked for every frame', /this\.holdCoverAround\(this\._norm\.nx, this\._norm\.ny, maxZoom\);/.test(terrainSrc));
+}
+
+console.log('\nheights read all at once are the same as read one by one');
+{
+  const { ElevationField } = await import('../src/tiles/elevation.js');
+  const field = new ElevationField({ postMessage() {}, addEventListener() {} });
+  field.source = { ready: true, maxZoom: 14, urlFor: () => 'u', decode: 'terrarium' };
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const put = (z, x, y) => {
+    const heights = new Float32Array(65 * 65);
+    const base = rnd() * 3000 - 200;
+    for (let i = 0; i < heights.length; i++) heights[i] = base + Math.sin(i * 0.37 + x) * 40 + rnd() * 25;
+    const [id] = [9000 + field.tiles.size];
+    const entry = { key: `${z}/${x}/${y}`, tile: { z, x, y }, state: 1, heights: null, used: 0 };
+    field.tiles.set(entry.key, entry);
+    field.noteTile(z, x, y, entry);
+    field.jobs.set(id, entry);
+    field.active++;
+    field.onMessage({ channel: 'elevation', id, ok: true, heights });
+  };
+  // A patchy lot of them, as they are while arriving: coarse ones here and
+  // there, fine ones with and without neighbours, and places with none at all.
+  const X = 8556; const Y = 5763;
+  for (let i = 0; i < 60; i++) {
+    const z = 11 + Math.floor(rnd() * 4);
+    const s = 14 - z;
+    put(z, (X >> s) + Math.floor(rnd() * 7) - 3, (Y >> s) + Math.floor(rnd() * 7) - 3);
+  }
+  let differ = 0; let points = 0; let outside = 0; let bare = 0;
+  const across = 17;
+  const out = new Float32Array(across * across);
+  const range = { lo: 0, hi: 0 };
+  for (let i = 0; i < 260; i++) {
+    const z = 11 + Math.floor(rnd() * 8);
+    const k = 2 ** (z - 14);
+    const tile = { z, x: Math.floor((X + rnd() * 30 - 15) * k), y: Math.floor((Y + rnd() * 30 - 15) * k) };
+    field.sampleSquare(tile, across, out);
+    const known = field.rangeOf(z, tile.x, tile.y, range);
+    if (!known) bare++;
+    const n = 2 ** z;
+    for (let gy = 0; gy < across; gy++) {
+      for (let gx = 0; gx < across; gx++) {
+        const nx = tile.x / n + gx * (1 / n / (across - 1));
+        const ny = tile.y / n + gy * (1 / n / (across - 1));
+        const one = Math.fround(field.sampleFrom(field.maxZoom, nx - Math.floor(nx), ny));
+        points++;
+        if (one !== out[gy * across + gx]) differ++;
+        // Its own last row and column are the first of the squares next door.
+        if (known && gx < across - 1 && gy < across - 1 && (one < range.lo - 0.01 || one > range.hi + 0.01)) outside++;
+      }
+    }
+  }
+  ok(`a square of them, over tiles with and without neighbours and over none  (${differ} of ${points} differ, ${bare} squares bare)`,
+    differ === 0 && points === 260 * 289 && bare > 5 && bare < 200);
+  ok('and never higher or lower than the square was said to be', outside === 0, `${outside}`);
+  let lines = 0;
+  const line = new Float32Array(33);
+  for (let i = 0; i < 400; i++) {
+    const z = 11 + Math.floor(rnd() * 8);
+    const n = 2 ** z;
+    const nx = (X + rnd() * 6 - 3) / 2 ** 14;
+    const ny = (Y + rnd() * 6 - 3) / 2 ** 14;
+    const alongX = rnd() < 0.5;
+    const step = 1 / n / 32;
+    field.sampleLine(z, nx, ny, step, alongX, 33, line);
+    for (let j = 0; j < 33; j++) {
+      const one = Math.fround(field.sampleFrom(field.maxZoom, nx + (alongX ? step * j : 0), ny + (alongX ? 0 : step * j)));
+      if (one !== line[j]) lines++;
+    }
+  }
+  ok('nor does a line of them', lines === 0, `${lines} of ${400 * 33}`);
+}
+
+console.log('\nwhat you see is loaded first');
+{
+  const { ElevationField, heightPrice, ROUGH_M } = await import('../src/tiles/elevation.js');
+  const { ImageryStreamer: IS } = await import('../src/tiles/streamer.js');
+  const { Terrain } = await import('../src/world/terrain.js');
+  const METRES = 40075016;
+  const N = { nx: 0.5223, ny: 0.3518 };
+  const at = (z) => `${z}/${Math.floor(N.nx * 2 ** z)}/${Math.floor(N.ny * 2 ** z)}`;
+  /** A field that remembers what it sent for, in order. */
+  const fresh = () => {
+    const sent = [];
+    const field = new ElevationField({ postMessage(m) { sent.push(m); }, addEventListener() {} });
+    field.source = { ready: true, maxZoom: 14, urlFor: () => 'u', decode: 'terrarium' };
+    return { field, sent, names: () => sent.map((m) => `${m.tile.z}/${m.tile.x}/${m.tile.y}`) };
+  };
+  const answer = (field, height = 100) => {
+    const [id] = field.jobs.keys();
+    field.onMessage({ channel: 'elevation', id, ok: true, heights: new Float32Array(65 * 65).fill(height) });
+  };
+
+  ok('ground twice as far off, or a level finer already, can wait twice as long',
+    heightPrice(800, 12) === 2 * heightPrice(400, 12) && heightPrice(400, 13) === 2 * heightPrice(400, 12)
+    && heightPrice(300, 14) === 300);
+
+  // On foot, looking north, ten kilometres to be seen.
+  const sight = { metres: METRES, reach: 9500, x: 0, z: -1 };
+  const a = fresh();
+  a.field.maxActive = 1;
+  a.field.ensureAround(N.nx, N.ny, 14, sight);
+  while (a.field.active > 0) answer(a.field);
+  const order = a.names();
+  const levels = order.map((n) => Number(n.split('/')[0]));
+  ok('first the heights under your feet, then the tile that holds the middle of the view',
+    order[0] === at(14) && order[1] === at(12), order.slice(0, 3).join(' '));
+  const lastOf = (test) => levels.reduce((l, z, i) => (test(z, i) ? i : l), -1);
+  ok('all there is to see has a shape before anything is only made better',
+    levels.slice(1, 5).every((z) => z === 12), levels.slice(0, 12).join(' '));
+  ok('what is coarser than that shows nowhere, and comes when there is nothing else to do',
+    levels.findIndex((z) => z < 12) > lastOf((z) => z === 14) && levels.slice(-27).every((z) => z < 12)
+    && levels.slice(-9).every((z) => z === 6), levels.join(' '));
+  ok('nine at every second level, each once', order.length === 45 && new Set(order).size === 45, `${order.length}`);
+
+  // The same while photographs are on their way.
+  const b = fresh();
+  const photos = { wanting: 200, sent: 0, cameAt: performance.now() };
+  b.field.photos = photos;
+  b.field.ensureAround(N.nx, N.ny, 14, sight);
+  ok('two at once at most while photographs of what you see are coming', b.field.active === 2, `${b.field.active}`);
+  for (let i = 0; i < 60; i++) if (b.field.active > 0) answer(b.field);
+  const urgent = b.sent.length;
+  const nowWaiting = [...b.field.tiles.values()].filter((e) => e.state === 0);
+  ok('and only those the ground is wrong without, or soft enough to see',
+    urgent >= 6 && urgent < 20 && nowWaiting.every((e) => e.later), `${urgent} sent, ${nowWaiting.length} waiting`);
+  photos.sent += 31;
+  b.field.pump();
+  const before32 = b.sent.length;
+  photos.sent += 1;
+  b.field.pump();
+  ok('then one for every thirty-two photographs', before32 === urgent && b.sent.length === urgent + 1
+    && b.field.active === 1, `${before32 - urgent}, ${b.sent.length - urgent}`);
+  photos.wanting = 0;
+  b.field.pump();
+  ok('and the rest at once when no photograph is missing', b.field.active === b.field.maxActive, `${b.field.active}`);
+  const c = fresh();
+  c.field.photos = { wanting: 200, sent: 0, cameAt: performance.now() - 2000 };
+  c.field.ensureAround(N.nx, N.ny, 14, sight);
+  ok('nothing waits for photographs that have stopped coming', c.field.active === c.field.maxActive);
+
+  // Two levels over a square is one tile for sixteen like it.
+  const asked = [];
+  const t = Object.create(Terrain.prototype);
+  t.elevation = { blanket: -1, maxZoom: 14, request: (tile, price, later) => asked.push([`${tile.z}`, price, later]) };
+  const square = { z: 14, x: 8556, y: 5763 };
+  t.heightsOf = (q) => q;
+  t.askHeights(square, 500, -1, true);
+  ok('bare ground asks for the tile two levels up first, and its own after',
+    asked.length === 2 && asked[0][0] === '12' && asked[1][0] === '14' && asked[0][1] < asked[1][1] && !asked[0][2] && !asked[1][2],
+    JSON.stringify(asked));
+  asked.length = 0;
+  t.askHeights(square, 4 * ROUGH_M * 2, 12, true);
+  ok('ground that is good enough from where you stand waits for the photographs', asked.length === 1 && asked[0][2] === true);
+  asked.length = 0;
+  t.askHeights(square, 10, 12, false);
+  ok('and so does what is not in view', asked.length === 1 && asked[0][2] === true);
+  asked.length = 0;
+  t.askHeights(square, 4 * ROUGH_M / 2, 12, true);
+  ok('but not ground that stands visibly in the wrong place', asked.length === 1 && asked[0][2] === false);
+
+  // Photographs: what is still missing of what you see, and how far up to ask.
+  const st = new IS({ addEventListener() {}, postMessage() {} }, null);
+  st.source = { ready: true, maxZoom: 19, minZoom: 1, urlFor: () => 'u', id: 'x' };
+  st.beginFrame();
+  st.request({ z: 15, x: 100, y: 100 }, 5, true);
+  st.request({ z: 15, x: 101, y: 100 }, 5);
+  ok('a square in view without its photograph is counted, one behind you is not', st.wanting === 1, `${st.wanting}`);
+  st.pump();
+  const sentNow = st.sent;
+  st.beginFrame();
+  st.request({ z: 15, x: 100, y: 100 }, 5, true);
+  ok('on its way, it is still missing', st.wanting === 1 && sentNow === 2, `${st.wanting} ${sentNow}`);
+  st.entries.get('15/100/100').state = 2;
+  st.beginFrame();
+  st.request({ z: 15, x: 100, y: 100 }, 5, true);
+  ok('and once it is here it is not', st.wanting === 0);
+  const over = (x, coarsest) => {
+    const names = [];
+    const real = st.request;
+    st.request = (tile) => { names.push(`${tile.z}`); return st.entries.get(`${tile.z}/${tile.x}/${tile.y}`) ?? { state: 0 }; };
+    st.requestAncestors({ z: 18, x, y: 800 }, 5, coarsest);
+    st.request = real;
+    return names.join(' ');
+  };
+  ok('photographs over a square are asked for up to the level that holds the view', over(1600, 13) === '17 16 15 14 13', over(1600, 13));
+  ok('and only up to the first that is here', over(800, 10) === '17 16 15', over(800, 10));
+  st.clear();
+  ok('arriving somewhere else, everything you are about to see is missing', st.wanting === 1 && performance.now() - st.cameAt < 1000);
+
+  // And nothing slopes down to the sea because what is under it has not come.
+  const d = fresh();
+  const put = (z, x, y, height) => {
+    const entry = { key: `${z}/${x}/${y}`, tile: { z, x, y }, state: 2, heights: new Float32Array(65 * 65).fill(height), used: 0, lo: height, hi: height };
+    d.field.tiles.set(entry.key, entry);
+    d.field.noteTile(z, x, y, entry);
+    d.field.forgetLookups();
+  };
+  put(14, 8556, 5763, 1000);
+  const edge = (8556 + 0.01) / 2 ** 14;
+  const mid = (5763 + 0.5) / 2 ** 14;
+  const alone = d.field.sampleFrom(14, edge, mid);
+  put(12, 8556 >> 2, 5763 >> 2, 600);
+  const onto = d.field.sampleFrom(14, edge, mid);
+  ok('heights with nothing coarser under them stay what they are out to the edge', alone === 1000, `${alone}`);
+  ok('and fade into what there is once it comes', onto > 599 && onto < 620, `${onto}`);
 }
 
 console.log('\nwhat is hidden is not painted first and thrown away afterwards');
