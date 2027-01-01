@@ -15258,8 +15258,7 @@ console.log('\na cloud has no edge where a mountain stands in it');
   // What the shader gives coat n of a cloud that hides so much of what is behind it.
   const coat = (hides, n) => hides / coats / (1 - n * (hides / coats));
   ok('it is laid on in coats, by the sum these numbers are for', coats === 4
-    && /float coat = min\(1\.0, c\.a\) \/ \$\{COATS\.toFixed\(1\)\};/.test(clouds)
-    && /coat \/ \(1\.0 - vCoat \* coat\)/.test(clouds) && /geometry\.instanceCount = COATS;/.test(clouds));
+    && /coat \/= \$\{COATS\.toFixed\(1\)\}; coat \/= 1\.0 - vCoat \* coat;/.test(clouds) && /this\.cells\.geometry\(COATS\)/.test(clouds));
   let worst = 0;
   let step = 0;
   for (const hides of [0.05, 0.3, 0.7, 0.97, 1]) {
@@ -16262,6 +16261,162 @@ console.log('\nwhat has not changed is not worked out again');
       && /selectedSlot/.test(body) && /get\('units'\)/.test(body));
     ok('and written again when its slots were made anew', /this\.cache\.delete\('hotbar'\)/.test(hud));
   }
+}
+
+console.log('\nthe clouds are drawn where they can be seen, and nowhere else');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const { CloudCells, COLUMNS, ROWS } = await import('../src/world/cloudCells.js');
+  const { CLOUD_NOISE_GLSL, cloudDice } = await import('../src/world/cloudNoise.js');
+  const { createSharedUniforms, createTerrainMaterial } = await import('../src/world/shaders.js');
+  const { Clouds } = await import('../src/world/clouds.js');
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+
+  // Mountains up to 3.4 kilometres with valleys between them, cut into squares.
+  const land = (x, z) => 1700 + 900 * Math.sin(x / 2300) * Math.cos(z / 1900) + 500 * Math.sin(x / 830 + z / 1100) + 300 * Math.cos(z / 610);
+  const squares = [];
+  for (let size = 600, reach = 1200, inner = 0; reach < 24000; inner = reach, reach *= 2, size *= 2) {
+    for (let x = -reach; x < reach; x += size) {
+      for (let z = -reach; z < reach; z += size) {
+        if (x >= -inner && x < inner && z >= -inner && z < inner) continue;
+        let lowest = Infinity;
+        let highest = -Infinity;
+        for (let i = 0; i <= 24; i++) for (let j = 0; j <= 24; j++) {
+          const h = land(x + (i / 24) * size, z + (j / 24) * size);
+          lowest = Math.min(lowest, h);
+          highest = Math.max(highest, h);
+        }
+        const give = size / 24;
+        squares.push({
+          size, lowest: lowest - give, highest: highest + give,
+          mesh: { matrixWorld: new THREE.Matrix4().setPosition(x, 0, z) },
+          material: { uniforms: { uSink: { value: 0 }, uDepthPush: { value: 0 }, uCellsLo: { value: 0xffffffff }, uCellsHi: { value: 0xffffffff } } },
+        });
+      }
+    }
+  }
+
+  const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5);
+  const view = { uAhead: { value: new THREE.Vector3() }, uAcross: { value: new THREE.Vector3() }, uUpwards: { value: new THREE.Vector3() } };
+  const aim = (yaw, pitch, roll = 0) => {
+    camera.rotation.set(pitch, yaw, roll, 'YXZ');
+    camera.updateMatrixWorld();
+    const m = camera.matrixWorld.elements;
+    const p = camera.projectionMatrix.elements;
+    view.uAhead.value.set(-m[8], -m[9], -m[10]);
+    view.uAcross.value.set(m[0], m[1], m[2]).divideScalar(p[0]);
+    view.uUpwards.value.set(m[4], m[5], m[6]).divideScalar(p[5]);
+  };
+  const BEND = 1 / (2 * 6371000);
+  const sky = { eye: { x: 0, y: 0, z: 0 }, floor: 0, roof: 0, far: 85500, bend: BEND, entry: 0.0025 };
+  const cells = new CloudCells();
+  /** How far off, along the level, a line of sight is as high as the clouds: never, if they are left behind first. */
+  const meets = (slope, up) => {
+    const inside = slope * slope + 4 * BEND * up;
+    const at = (2 * up) / (slope + Math.sqrt(inside));
+    return at > 0 ? at : Infinity;
+  };
+  const share = (n) => cells.coats.reduce((sum, c) => sum + (c === n), 0) / cells.coats.length;
+
+  let missed = 0;
+  let thin = 0;
+  let asked = 0;
+  const kinds = [0, 0, 0, 0, 0];
+  let seed = 7;
+  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [x, z, over, floor, yaw, pitch, roll] of [
+    [300, -900, 2, 3300, 0.3, 0.05, 0], [-2200, 1500, 2, 3000, 2.4, 0.3, 0], [900, 700, 400, 3500, 4, -0.1, 0.5], [0, 0, 2, 2900, 5.2, 0.6, 0], [1500, -400, 60, 4200, 1.1, 1.2, -0.3],
+  ]) {
+    Object.assign(sky.eye, { x, y: land(x, z) + over, z });
+    sky.floor = floor;
+    sky.roof = floor + 1500;
+    aim(yaw, pitch, roll);
+    cells.sort(view, sky, squares, []);
+    const up = floor - sky.eye.y;
+    for (let cell = 0; cell < cells.coats.length; cell++) {
+      const coats = cells.coats[cell];
+      kinds[coats]++;
+      if (coats === 4) continue;
+      for (let n = 0; n < 2; n++) {
+        const sx = (((cell % COLUMNS) + chance()) / COLUMNS) * 2 - 1;
+        const sy = ((Math.floor(cell / COLUMNS) + chance()) / ROWS) * 2 - 1;
+        const ray = view.uAhead.value.clone().addScaledVector(view.uAcross.value, sx).addScaledVector(view.uUpwards.value, sy);
+        const flat = Math.hypot(ray.x, ray.z);
+        const slope = ray.y / flat;
+        let hit = Infinity;
+        for (let d = 20; d < 9000 && hit === Infinity; d += 30) {
+          if (sky.eye.y + slope * d + BEND * d * d < land(x + (ray.x / flat) * d, z + (ray.z / flat) * d)) hit = d;
+        }
+        asked++;
+        // The nearest coat there can be: of the cloud an entry or two further up, and a bit this side of it.
+        const nearest = meets(slope + 2.5 * sky.entry * (1 + slope * slope), up) - 220 / Math.hypot(1, slope);
+        if (coats === 0 && nearest < Math.min(hit, 85500)) missed++;
+        if (coats === 1 && hit < Infinity && hit > nearest) thin++;
+      }
+    }
+  }
+  ok(`nothing that could be seen is left out, over ${asked} lines of sight  (${missed})`, missed === 0 && asked > 5000);
+  ok(`and where one coat does nothing solid is among the clouds  (${thin})`, thin === 0);
+  const all = kinds.reduce((a, b) => a + b);
+  ok(`which is most of the screen, looking up as often as along  (${Math.round((kinds[0] / all) * 100)}% has none to draw, ${Math.round((kinds[1] / all) * 100)}% takes one coat)`,
+    kinds[0] / all > 0.2 && (kinds[0] + kinds[1]) / all > 0.5);
+
+  Object.assign(sky.eye, { x: 300, y: land(300, -900) + 2, z: -900 });
+  Object.assign(sky, { floor: 3300, roof: 4800 });
+  aim(3.6, 0.05);
+  const none = share.bind(null, 0);
+  const nothing = cells.sort(view, sky, squares, []) && none();
+  cells.sort(view, sky, [], []);
+  ok('with no ground in yet the sky down to the horizon is drawn', none() < nothing && none() > 0.3 && share(4) === 0);
+  for (const s of squares) s.material.uniforms.uCellsLo.value = 1;
+  cells.sort(view, sky, squares, []);
+  ok('and a square with pieces cut out of it hides nothing', none() < nothing);
+  for (const s of squares) s.material.uniforms.uCellsLo.value = 0xffffffff;
+  cells.sort(view, sky, squares, [], false);
+  ok('with a scanned city in, whose mountains nobody knows, it is four coats everywhere', share(1) === 0 && none() === nothing);
+  aim(0.3, 0.5);
+  cells.sort(view, sky, [], []);
+  const clear = share(4);
+  cells.sort(view, sky, [], [{ x: 300 - Math.sin(0.3) * 2000, y: 3300, z: -900 - Math.cos(0.3) * 2000, r: 30 }]);
+  ok('and round somebody who is up there', clear === 0 && share(4) > 0 && share(4) < 0.2);
+  aim(0, -1.2);
+  cells.sort(view, sky, [], []);
+  ok('looking down at your feet there is nothing to draw at all', cells.some === false && share(0) === 1);
+  sky.eye.y = 3300 + 900;
+  aim(0.3, 0);
+  cells.sort(view, sky, squares, []);
+  ok('in among them all of it is four coats', share(4) === 1 && cells.some);
+  sky.eye.y = 9000;
+  cells.sort(view, sky, squares, []);
+  ok(`from over them nothing above the horizon is  (${Math.round(none() * 100)}%)`, none() > 0.45 && none() < 0.52 && share(1) === 0);
+  cells.whole();
+  ok('and for a headset the whole of it', share(4) === 1);
+  const four = cells.geometry(4);
+  ok('each corner of a cell says what the cell does', four.getAttribute('aCoats').count === COLUMNS * ROWS * 4 && four.instanceCount === 4
+    && cells.geometry().getAttribute('position') === four.getAttribute('position'));
+
+  // Together the cells are the screen: the same corners to the last bit, or there would be lines of sky between them.
+  const at = cells.corners.array;
+  const rows = new Set();
+  const columns = new Set();
+  for (let i = 0; i < at.length; i += 2) { columns.add(at[i]); rows.add(at[i + 1]); }
+  ok('with no gap between one and the next', columns.size === COLUMNS + 1 && rows.size === ROWS + 1 && columns.has(-1) && columns.has(1) && rows.has(-1) && rows.has(1));
+  const clouds = new Clouds(new THREE.Scene(), createSharedUniforms());
+  ok('all three of the clouds\' shaders go by the cells', [clouds.walk, clouds.evenOut, clouds.lay].every((m) => /attribute float aCoats/.test(m.vertexShader))
+    && clouds.walked.geometry.getAttribute('aCoats') === clouds.mesh.geometry.getAttribute('aCoats'));
+
+  const { data, width, height } = cloudDice().image;
+  const mean = data.reduce((a, b) => a + b, 0) / data.length / 255;
+  const tenths = new Array(10).fill(0);
+  for (const v of data) tenths[Math.min(9, Math.floor(v / 25.6))]++;
+  ok(`the flat deck's lumps are thrown evenly  (${mean.toFixed(3)})`, Math.abs(mean - 0.5) < 0.01
+    && tenths.every((n) => Math.abs(n / data.length - 0.1) < 0.01) && width === 256 && height === 256);
+  ok('once, and the same every time', cloudDice() === cloudDice() && data[0] !== data[1]);
+  const text = createTerrainMaterial(createSharedUniforms()).fragmentShader;
+  ok('no dot of the ground or the deck works one out for itself any more', !/43758/.test(text) && !/43758/.test(src('world/weather.js'))
+    && text.includes(CLOUD_NOISE_GLSL) && /\$\{CLOUD_NOISE_GLSL\}/.test(src('world/weather.js')));
+  ok('and whatever is in the deck\'s shadow is given them', /uCloudDice = shared\.uCloudDice/.test(src('player/effects.js'))
+    && createSharedUniforms().uCloudDice.value === cloudDice());
 }
 
 console.log('\nthe grain has no pattern in it');

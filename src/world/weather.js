@@ -3,6 +3,7 @@ import { clamp, damp } from '../core/math.js';
 import { settings } from '../core/settings.js';
 import { LOOK } from './bestGraphics.js';
 import { Rain } from './rain.js';
+import { CLOUD_NOISE_GLSL, cloudDice } from './cloudNoise.js';
 import { BEND_PARS_GLSL } from './shaders.js';
 import { WORLD_RADIUS } from '../geo/mercator.js';
 
@@ -69,23 +70,12 @@ uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 uniform vec3 uCameraPos;
 
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-
+${CLOUD_NOISE_GLSL}
 float fbm(vec2 p) {
   float total = 0.0;
   float amplitude = 0.5;
   for (int i = 0; i < 5; i++) {
-    total += noise(p) * amplitude;
+    total += cloudNoise(p) * amplitude;
     p *= 2.03;
     amplitude *= 0.5;
   }
@@ -141,6 +131,7 @@ export class Weather {
         uSunColor: { value: new THREE.Color(1, 1, 1) },
         uAmbient: { value: new THREE.Color(0.4, 0.44, 0.5) },
         uCameraPos: { value: new THREE.Vector3() },
+        uCloudDice: { value: cloudDice() },
         uEarthRadius: shared?.uEarthRadius ?? { value: WORLD_RADIUS },
         uCurvature: shared?.uCurvature ?? { value: 1 },
       },

@@ -1541,7 +1541,25 @@ export class Game {
       terrain: this.terrain,
       sunlight: this.sky.cloudSun,
       sky: this.sky.cloudSky,
+      things: this.solidThings(),
+      // A scanned city brings its mountains with it, and how high they are nobody has said.
+      sure: !this.tiles3d,
     });
+  }
+
+  /** What is solid and is not ground, for the clouds to be laid round: the buildings, and everybody else. */
+  solidThings() {
+    const list = (this.solid ??= []);
+    list.length = 0;
+    for (const { geometry, matrixWorld } of this.buildings?.group.children ?? []) {
+      const ball = geometry?.boundingSphere;
+      const { elements: at } = matrixWorld;
+      if (ball) list.push({ x: at[12] + ball.center.x, y: at[13] + ball.center.y, z: at[14] + ball.center.z, r: ball.radius });
+    }
+    for (const { avatar } of this.session?.remote.players.values() ?? []) {
+      if (avatar?.root) list.push({ x: avatar.root.position.x, y: avatar.root.position.y, z: avatar.root.position.z, r: 30 });
+    }
+    return list;
   }
 
   /* ------------------------------------------------------------------ tick */
