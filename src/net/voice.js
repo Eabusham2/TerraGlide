@@ -375,7 +375,7 @@ export class ProximityVoice extends Emitter {
   isMuted(id) {
     if (this.mutedIds.has(id)) return true;
     const key = this.nameKey(id);
-    return !!key && this.mutedNames.has(key);
+    return !!key && (this.mutedNames.has(key) || !!this.session?.isMuted?.(key));
   }
 
   /** Everyone currently muted, by id. */
@@ -705,6 +705,8 @@ export class ProximityVoice extends Emitter {
   wanted(target) {
     const p = typeof target === 'object' ? target : this.remoteById(target);
     if (!p) return 'gone';
+    // Somebody playing where there is no voice has nothing to answer a call with.
+    if (p.voice === false) return 'no';
     // Your party, however far, on whichever world: the server introduces
     // party members to each other wherever they are.
     if (this.partyMember(p) && !p.dead) return 'open';
@@ -1441,8 +1443,8 @@ export class ProximityVoice extends Emitter {
   }
 
   nameKey(id) {
-    const name = this.remoteById(id)?.name;
-    return name ? String(name).toLowerCase() : null;
+    const p = this.remoteById(id);
+    return p ? String(p.key ?? p.name ?? '').toLowerCase() || null : null;
   }
 
   contact(id) {

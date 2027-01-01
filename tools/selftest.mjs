@@ -916,8 +916,24 @@ console.log('\nthe quality dial can climb back, not only fall');
   // The middle band holds still: fast enough not to drop, not fast enough to
   // count towards a climb. This is the flapping the old headroom guarded
   // against, and it still has to be guarded against.
-  ok(`fifty-five fps against sixty stays put  (${run(55, 120, 'high')})`,
-    run(55, 120, 'high') === 'high');
+  ok(`fifty-six fps against sixty stays put  (${run(56, 120, 'high')})`,
+    run(56, 120, 'high') === 'high');
+
+  // Best graphics and Ultra are the same world drawn finer: they take more holding than a level
+  // that has more of the world in it. A Mac went on at fifty-one with them, every sixth frame late.
+  {
+    const after = (fps, tier, best) => {
+      settings.set('autoTier', tier);
+      settings.autoBest(best);
+      const auto = new AutoQuality();
+      for (let i = 0; i < fps * 5; i++) auto.update(1 / fps);
+      return `${settings.get('autoTier')}${settings.get('bestGraphics') ? ' with Best' : ''}`;
+    };
+    const four = [after(53, 'high', true), after(53, 'ultra', true), after(53, 'high', false), after(53, 'medium', false)];
+    ok(`fifty-three is too slow for Best graphics and for Ultra, and not for a level  (${four.join(', ')})`,
+      four.join() === 'high,high with Best,high,medium');
+    settings.autoBest(true);
+  }
 
   // An unbroken run is required: meeting the target every other window is not
   // evidence of headroom.
@@ -980,9 +996,9 @@ console.log('\nthe quality dial can climb back, not only fall');
     settings.set('autoTier', 'high');
     const steady = new AutoQuality();
     steady.falls.high = 3;
-    for (let i = 0; i < 55 * 100; i++) steady.update(1 / 55);
+    for (let i = 0; i < 56 * 100; i++) steady.update(1 / 56);
     const kept = steady.falls.high;
-    for (let i = 0; i < 55 * 35; i++) steady.update(1 / 55);
+    for (let i = 0; i < 56 * 35; i++) steady.update(1 / 56);
     ok('and holding it for two minutes clears the count', kept === 3 && steady.falls.high === 0);
   }
 
@@ -16394,6 +16410,8 @@ console.log('\nthe clouds are drawn where they can be seen, and nowhere else');
   const four = cells.geometry(4);
   ok('each corner of a cell says what the cell does', four.getAttribute('aCoats').count === COLUMNS * ROWS * 4 && four.instanceCount === 4
     && cells.geometry().getAttribute('position') === four.getAttribute('position'));
+  ok('and both say where they are, as three.js cannot work that out from two numbers a corner',
+    [four, cells.geometry()].every((g) => g.boundingSphere?.center.length() === 0 && Number.isFinite(g.boundingSphere.radius)));
 
   // Together the cells are the screen: the same corners to the last bit, or there would be lines of sky between them.
   const at = cells.corners.array;
@@ -16436,6 +16454,48 @@ console.log('\nthe grain has no pattern in it');
     }
   }
   ok(`and every patch of it as light as the next  (within ${(worst * 100).toFixed(1)}%)`, worst < 0.05);
+}
+
+console.log('\nother places the game is played from');
+{
+  const { spawnSync } = await import('node:child_process');
+  const at = (file) => new URL(`../src/${file}`, import.meta.url).href;
+  // Read once, as the page does: so each of these is a page of its own.
+  const page = (platform) => {
+    const script = `
+      globalThis.__TERRAGLIDE_PLATFORM__ = ${platform};
+      const p = await import(${JSON.stringify(at('core/platform.js'))});
+      const a = await import(${JSON.stringify(at('core/ads.js'))});
+      const wait = a.interlude('teleport');
+      console.log(JSON.stringify({ ads: a.CUSTOM_ADS, voice: p.HAS_VOICE, accounts: p.HAS_ACCOUNTS,
+        chat: p.chatAllowed(), sound: p.soundAllowed(), waits: !!wait, slot: a.openSlot('map', {}) }));`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+    try {
+      return JSON.parse(run.stdout.trim().split('\n').pop());
+    } catch {
+      return { failed: run.stderr };
+    }
+  };
+  const plain = page('undefined');
+  ok('the normal game has its own ads switched on, with nothing wired to them',
+    plain.ads === true && plain.waits === false && plain.slot === false, JSON.stringify(plain));
+  ok('and voice, accounts, chat and sound', plain.voice && plain.accounts && plain.chat && plain.sound);
+  const other = page(`{ customAds: false, voice: false, accounts: false, chat: false, muted: true,
+    interlude: async () => {}, slot: () => true }`);
+  ok("a platform's page forces them off and fills the same places itself",
+    other.ads === false && other.waits === true && other.slot === true, JSON.stringify(other));
+  ok('and can go without voice, accounts, chat and sound',
+    other.voice === false && other.accounts === false && other.chat === false && other.sound === false);
+  ok('a platform that throws stops nothing', page("{ interlude() { throw new Error('no'); } }").waits === false);
+
+  const { identify, splitHandle } = await import('../src/net/protocol.js');
+  ok('a guest is told apart from the account of the same name',
+    identify({ name: 'Alex', tag: 'guest', key: 'guest_0123456789ab' }).shown === '[guest] Alex'
+      && identify({ name: 'Alex' }).shown === 'Alex' && identify({ name: 'Alex', tag: 'guest' }).handle === 'guest:Alex');
+  ok('and somebody from CrazyGames from both', identify({ name: 'Alex', tag: 'crazygames' }).shown === '[crazy game] Alex');
+  ok('a name with its tag reads back', splitHandle('cg:Alex').name === 'Alex' && splitHandle('cg:Alex').tag === 'crazygames');
+  const source = ['core/platform.js', 'core/ads.js', 'game.js'].map((f) => readFileSync(new URL(at(f)), 'utf8')).join('');
+  ok('nothing of any ad network or platform SDK is in the game itself', !/sdk\.crazygames|requestAd|adsbygoogle/i.test(source));
 }
 
 console.log('\nevery module still parses');

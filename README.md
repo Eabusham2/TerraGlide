@@ -316,8 +316,10 @@ and *offline* when the connection is down. Beside it, live, how many are
 playing on the server and how many of your friends are on, of all of them.
 
 In the game, press `K` (or **Play online** in the toolbar) and press **Play on
-the public server**, or type another server's address. Every player signs up
-with a username and a password the first time and signs in after that; the
+the public server**, or type another server's address. **Play as a guest** needs
+only a name: you explore, fly with everybody and chat as `[guest] Alex`, and
+nothing you explore is kept for next time or added to the world's total. To keep
+it, sign up with a username and a password the first time and signs in after that; the
 server keeps the account (the password only as a salted hash), the session and
 everything the player does there. Signing in from a second place signs the
 first one out. **Change password** is in the Online panel (`K`), or
@@ -711,6 +713,15 @@ instead of popping in as a hole. And the render scale adapts between 55% and
 **Settings → Graphics** along with render distance, maximum zoom, mesh detail,
 field of view and the rest.
 
+What costs nothing to leave out is left out. Each square of ground is drawn by
+the smallest shader that holds everything it can show, so a mountain does not
+pay for the sea and the far side of the valley does not pay for your footprints.
+Clouds are drawn in the parts of the screen where a cloud could be seen over the
+hills, falling snow only as far as it is big enough to show, and your trail is
+painted again only where it changed. On arrival what you are looking at is asked
+for first, and your own body, the shaders and the far hills are put together a
+piece at a time between frames. None of it changes the picture.
+
 ---
 
 ## Settings
@@ -747,6 +758,9 @@ goes below three quarters, because a world drawn small and stretched back up is
 a different, worse-looking game; past that floor the horizon comes in, and only
 when there is no horizon left to give does the preset move a step — quickly
 downwards, slowly back up, and slower again each time a step up has not held.
+A step up that is clearly too much is taken back after four seconds, and **Best
+graphics** and Ultra go sooner than a level below them would: they are the same
+world drawn finer, so they are for a machine with the time to spare.
 The first of those steps down from High is **Best graphics** and the last one
 back is too, unless you have switched it yourself. It says so when it does, and
 picking one by hand takes it from there.
@@ -788,6 +802,7 @@ npm run check               # build the single files, then check.mjs and selftes
 node tools/check.mjs        # parse every module, verify every import resolves
 node tools/selftest.mjs     # the maths and the rules, headlessly (run after a build)
 node tools/servertest.mjs   # the multiplayer server, driven by bots over real WebSockets
+node tools/guesttest.mjs    # guests, CrazyGames logins, tags, reports and ad pauses
 node tools/onlinecheck.mjs  # two real browsers on one server: sign-up, chat, teleports, a sword fight
 node tools/flightcheck.mjs  # honest flying on every world, judged by the server's speed checks
 node tools/padcheck.mjs     # a game controller and an emulated VR headset, in a real browser

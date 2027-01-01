@@ -14,7 +14,9 @@
  */
 
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { distinctColour, nameKey, nameProblem, passwordProblem } from '../src/net/protocol.js';
+import { PLATFORM_COLOURS, distinctColour, nameKey, nameProblem, passwordProblem } from '../src/net/protocol.js';
+import { crazyKey } from './crazygames.mjs';
+import { isRudeName } from './wordfilter.mjs';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 /** Wrong admin access codes one account takes an hour and a day, from every address together. See checkAdminCode. */
@@ -66,7 +68,7 @@ function tokenHash(token) {
 /**
  * A sliding window of attempts per key, for the rate limits below.
  */
-class Limiter {
+export class Limiter {
   constructor(max, windowMs) {
     this.max = max;
     this.windowMs = windowMs;
@@ -155,6 +157,37 @@ export class Accounts {
     return Object.values(this.accounts);
   }
 
+  /** The accounts made here, with a password: not the ones a platform vouches for. */
+  own() {
+    return this.all().filter((account) => !account.tag);
+  }
+
+  /** An account from a platform, by the name it has there. */
+  onPlatform(tag, name) {
+    const wanted = nameKey(name);
+    return this.all().find((account) => account.tag === tag && nameKey(account.name) === wanted) ?? null;
+  }
+
+  /**
+   * The account of somebody CrazyGames vouched for (CrazyGames.check), made
+   * the first time. Keyed by their id there, which never changes; the name is
+   * theirs there, and follows if they change it. It is never an admin,
+   * whatever it is called, and has no password to guess.
+   */
+  crazyGames({ id, name }) {
+    const key = crazyKey(id);
+    let account = this.accounts[key];
+    const fresh = !account;
+    if (fresh) {
+      account = { name, key, tag: 'crazygames', colour: PLATFORM_COLOURS.crazygames, created: Date.now(), lastSeen: Date.now() };
+      this.accounts[key] = account;
+    }
+    account.name = name;
+    account.colour = PLATFORM_COLOURS.crazygames;
+    this.save();
+    return { account, fresh };
+  }
+
   /**
    * Make an account. Resolves to { account } or { error }.
    *
@@ -166,6 +199,7 @@ export class Accounts {
   async signup(name, password, address, code, adminCode) {
     const nameError = nameProblem(name);
     if (nameError) return { error: nameError };
+    if (isRudeName(name)) return { error: 'Pick another name' };
     const passwordError = passwordProblem(password);
     if (passwordError) return { error: passwordError };
     // A name kept for an admin is theirs: with an access code set, nobody can
@@ -198,7 +232,7 @@ export class Accounts {
     if (!this.config.openSignups) return { error: 'This server is not taking new accounts' };
     const key = nameKey(name);
     if (this.accounts[key]) return { error: 'That name is taken' };
-    if (this.config.maxAccounts && this.all().length >= this.config.maxAccounts) {
+    if (this.config.maxAccounts && this.own().length >= this.config.maxAccounts) {
       return { error: 'This server is full up on accounts' };
     }
     if (!this.signups.allow(address)) {
@@ -213,14 +247,16 @@ export class Accounts {
       key,
       // Kept apart from the people who actually play, not from every account
       // ever made: on a public server those crowd out every hue.
-      colour: distinctColour(this.all().filter((a) => Date.now() - (a.lastSeen ?? 0) < 30 * 86400 * 1000).map((a) => a.colour)),
+      // And nowhere near a platform's colour, which says where somebody plays.
+      colour: distinctColour([...Object.values(PLATFORM_COLOURS),
+        ...this.own().filter((a) => Date.now() - (a.lastSeen ?? 0) < 30 * 86400 * 1000).map((a) => a.colour)]),
       hash,
       created: Date.now(),
       lastSeen: Date.now(),
       // The first account, when nobody has been named: with `admins` set, the
       // owner is known, and on a public server the first to arrive is anybody.
       admin: this.isConfiguredAdmin(name)
-        || (this.all().length === 0 && this.config.firstAccountIsAdmin !== false && !(this.config.admins ?? []).length),
+        || (this.own().length === 0 && this.config.firstAccountIsAdmin !== false && !(this.config.admins ?? []).length),
     };
     this.accounts[key] = account;
     // An admin's name made with the access code: this address typed it.
@@ -235,7 +271,8 @@ export class Accounts {
 
   /** Is this account an admin, by the list or by its own flag? */
   isAdmin(account) {
-    return !!account && (!!account.admin || this.isConfiguredAdmin(account.name));
+    // A guest or a platform's player can have an admin's name; never the powers.
+    return !!account && !account.tag && (!!account.admin || this.isConfiguredAdmin(account.name));
   }
 
   /**
@@ -321,7 +358,9 @@ export class Accounts {
     if (!this.failures.allow(address, Date.now()) && this.failures.wait(address) > 0) {
       return { error: `Too many tries — wait ${this.failures.wait(address)} s` };
     }
-    const account = this.get(name);
+    // One without a password is not signed in to with one.
+    const named = this.get(name);
+    const account = named?.hash ? named : null;
     const key = nameKey(name);
     const pair = `${key}\n${address}`;
     if (account) {
@@ -419,6 +458,7 @@ export class Accounts {
   }
 
   async changePassword(account, oldPassword, newPassword, keepToken) {
+    if (account.tag) return { error: account.tag === 'guest' ? 'Guests have no password' : 'This account signs in without a password' };
     const problem = passwordProblem(newPassword);
     if (problem) return { error: problem };
     const wait = this.changeFailures.wait(account.key);

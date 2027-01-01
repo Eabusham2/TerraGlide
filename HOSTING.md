@@ -134,8 +134,9 @@ Running it is one deploy and one setting — in this order:
 
 Settings that suit a public server: leave `openSignups` on and `joinCode`
 empty; keep `signupsPerHour` low (5) so nobody fills the account list;
-`maxPlayers` as high as the machine takes (a shared-cpu 256 MB machine is
-comfortable to about 50; give it 512 MB and raise it for more). Memory
+there is no limit on players unless you set one with `maxPlayers` (a
+shared-cpu 256 MB machine is comfortable to about 50; give it 512 MB for
+more). Memory
 follows who is *online*, not how many accounts have ever been made: an
 offline player is a line of a few dozen bytes in a small index
 (`index.json`, beside their records), and their whole record is only read
@@ -831,11 +832,15 @@ committed without giving them away.
 | `host` | `"0.0.0.0"` | Which network interface to listen on. `0.0.0.0` is every IPv4 address; `127.0.0.1` only this machine (use it behind a tunnel or proxy on the same machine); `::` IPv6 as well on most systems. |
 | `port` | `8080` | The port for the game and the WebSocket. |
 | `dataDir` | `"data"` | Where accounts and players are saved. A relative path is relative to the `server/` folder, so the default is `server/data/`. |
-| `maxPlayers` | `50` | Most people online at once. Past it: *"The server is full — try again in a bit"*. |
+| `maxPlayers` | `0` | Most people online at once; `0` for no limit. Past it: *"The server is full — try again in a bit"*. |
 | `maxAccounts` | `0` | Most accounts the server will hold; `0` for no limit. |
 | `openSignups` | `true` | Whether anyone can make an account. `false` freezes the list; existing accounts still sign in. |
 | `joinCode` | `""` | If set, making an account needs this code — a private server for friends. Signing in to an existing account does not. |
 | `signupsPerHour` | `5` | New accounts allowed per address per hour. Everyone behind one public address shares it — a household, a school, an office — so a class making accounts together from school needs it raised for the day (say `40`). `0` means no limit; to stop sign-ups altogether use `openSignups: false`. |
+| `guests` | `true` | Whether anyone can come in as a [guest](#guests-and-other-platforms): a name, no password, nothing kept. Never on a server with a `joinCode`, nor with `openSignups` off. |
+| `guestsPerHour` | `40` | New guests allowed per address per hour; `0` for no limit. Coming back as the same guest does not count. |
+| `chatFilter` | `true` | Star out the worst words in chat, and refuse them in names and marks. |
+| `crazygamesGameId` | `""` | The game's ID on CrazyGames, from its developer portal. While it is empty nobody can sign in with a CrazyGames login, and players there come in as guests. An admin can also set it in the [admin panel](#the-admin-panel), with no restart. |
 | `admins` | `[]` | Account names that are admins, e.g. `["Alex", "Sam"]` (any case). See the warning under [Admins](#admins). |
 | `adminCode` | `""` | The admin access code. When set, an admin's powers — the [admin panel](#the-admin-panel) and the admin commands — are locked until they type it into the panel, and a name in `admins` can only be made into an account with it. A secret: put it in `config.json` or `TERRAGLIDE_ADMIN_CODE` on the server, never in the repository. |
 | `firstAccountIsAdmin` | `true` | Whether the very first account on a server with no accounts becomes an admin — only while `admins` is empty: with admins named, the first account is anybody's. |
@@ -865,9 +870,13 @@ committed without giving them away.
 | `TERRAGLIDE_TRUST_PROXY` | `trustProxy` | `1` for on, `0` for off. **Any value other than `0` means on** — even `false`. |
 | `TERRAGLIDE_PROXY_HEADER` | `proxyHeader` | e.g. `cf-connecting-ip`. |
 | `TERRAGLIDE_MOTD` | `motd` | |
-| `TERRAGLIDE_MAX_PLAYERS` | `maxPlayers` | A number. Anything else is ignored with a warning in the log. |
+| `TERRAGLIDE_MAX_PLAYERS` | `maxPlayers` | A number; `0` for no limit. Anything else is ignored with a warning in the log. |
 | `TERRAGLIDE_MAX_ACCOUNTS` | `maxAccounts` | A number; `0` for no limit. |
 | `TERRAGLIDE_SIGNUPS_PER_HOUR` | `signupsPerHour` | A number. |
+| `TERRAGLIDE_GUESTS` | `guests` | As `TERRAGLIDE_OPEN_SIGNUPS`. |
+| `TERRAGLIDE_GUESTS_PER_HOUR` | `guestsPerHour` | A number; `0` for no limit. |
+| `TERRAGLIDE_CHAT_FILTER` | `chatFilter` | As `TERRAGLIDE_OPEN_SIGNUPS`. |
+| `TERRAGLIDE_CRAZYGAMES_ID` | `crazygamesGameId` | |
 | `TERRAGLIDE_OPEN_SIGNUPS` | `openSignups` | `1`, `true`, `yes` or `on` for on; `0`, `false`, `no` or `off` for off. Anything else is ignored with a warning. |
 | `TERRAGLIDE_FIRST_ACCOUNT_ADMIN` | `firstAccountIsAdmin` | As `TERRAGLIDE_OPEN_SIGNUPS`. |
 | `TERRAGLIDE_PVP` | `pvp` | As `TERRAGLIDE_OPEN_SIGNUPS`: `TERRAGLIDE_PVP=0` turns sword damage between players off. |
@@ -931,11 +940,41 @@ A public server behind Caddy, accounts closed after everyone has joined:
   plain `http://` on a home network they do not — fine at home, not on a
   café's wifi.
 
+### Guests and other platforms
+
+- **Guests** pick a name and play, with no password. They explore, chat and
+  teleport like anybody, and are shown as `[guest] Alex`. What they explore is
+  theirs for the visit and is not added to everybody's map or the world's
+  percentage. Nothing of theirs is written to disk; for a day after they leave
+  their browser can pick up where it was, until the server restarts. Making an
+  account from the Online panel keeps what they have explored.
+- **A guest's name** is theirs only while they are in the game: no two guests
+  there share one. They may have the same name as an account, which the
+  `[guest]` in front tells apart, and nothing of the account's comes with it.
+- **CrazyGames players** sign in with their CrazyGames login. The server checks
+  that login's signature against CrazyGames' public keys, and that it was made
+  for your `crazygamesGameId`. They are shown as `[crazy game] Alex`, what they
+  explore is kept and counts, and everybody from CrazyGames, guests too, has
+  one colour. They have no password here and can never be admins.
+- **In commands** two people can have the same name, so a guest is
+  `guest:Alex` and a CrazyGames player `cg:Alex`: `/tpa guest:Alex`,
+  `/ban cg:Alex`. A plain name is the account first.
+- **Ads.** A page that stops for a full-screen ad tells the server, which holds
+  that player where they are: nobody can hit them, and they cannot move, for
+  two minutes at most, once every two minutes, and never in the middle of a
+  fight.
+- **Mute and report.** Anyone can mute a player for themselves with `/mute` or
+  in the Players panel. `/report <player> <why>` keeps a note, with the last
+  things they said, in `reports.json`; admins read them in the admin panel or
+  with `/reports`.
+
 ### Rate limits
 
 | What | Limit |
 | --- | --- |
 | New accounts | `signupsPerHour` (5) per address per hour |
+| New guests | `guestsPerHour` (40) per address per hour |
+| Reports | 5 per 10 minutes per player; the newest 300 are kept |
 | Sign-in attempts | 8 per address per 5 minutes; a successful sign-in starts the count again |
 | Wrong passwords for one account | 5 per 15 minutes from one address, then that address waits. 30 an hour from anywhere, then only addresses that have not been getting it wrong may try — its owner signing in from home is not locked out by someone else guessing |
 | Wrong current password when changing it | 5 per 15 minutes per account |
@@ -1118,6 +1157,8 @@ server/data/
   index.json            a line per player: which worlds they have been on and
                         how much they explored there, read instead of their
                         files. Rebuilt from players/ if deleted
+  reports.json          what players have reported, with the last lines of
+                        chat of whoever it was about; the newest 300
   cheats.json           the anti-cheat's book: per account, what is held
                         against it, its kicks of the last week and a timed
                         ban (with the address it holds, if any); per
@@ -1211,6 +1252,8 @@ start is unambiguous (`/tpa ale` for Alexandra).
 | `/near <message>` | Say something only to players within 3 km of you on your world. Also `/l`, `/local`. |
 | `/me <action>` | Describe what you are doing. |
 | `/list` | Who is online, grouped by world. |
+| `/mute <player>` / `/unmute <player>` | Stop seeing anything a player says or asks, for you alone. |
+| `/report <player> <why>` | Tell the admins about a player, with the last things they said. |
 | `/spawn` | Go back to this world's spawn. Once every `spawnCooldownS` (15 s). |
 | `/rtp` | Random teleport, to a place the server chooses: a populated place on Earth, a named feature elsewhere. Once every `rtpCooldownS` (60 s). |
 | `/travel <world>` | Go to another world: `/travel moon`, `/travel mars`… Also `/planet`, `/world`. |
@@ -1242,6 +1285,7 @@ start is unambiguous (`/tpa ale` for Alexandra).
 | `/cheats` | What the [anti-cheat](#anti-cheat) has seen lately, newest first: each kind of impossible thing with how many and the score, every kick and ban (floods are only in its log). |
 | `/cheats <player>` | One account's standing, online or not: its score and what it is made of, its kicks in the last week, and a ban with the time left. |
 | `/pardon <player>` | Clear an account's anti-cheat score, kicks and any ban it made. |
+| `/reports` | What players have reported, newest first. |
 | `/heal [player]` | Restore full health, to you or someone else. |
 | `/setspawn` | Make where you are standing this world's spawn point. |
 | `/say <message>` | An announcement to everyone, shown as `[YourName] message`. |
@@ -1760,6 +1804,7 @@ curl http://localhost:8080/api/status       # {"terraglide":true,"name":…,"onl
 The repository's own tests (for people changing the server):
 
 ```sh
+node tools/guesttest.mjs      # guests, CrazyGames logins, tags, mutes and reports
 node tools/servertest.mjs     # the real server on a spare port with a throwaway
                               # data folder, driven over real WebSockets: sign-up,
                               # chat, teleport requests and their timeout, a sword

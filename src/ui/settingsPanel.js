@@ -17,6 +17,7 @@ import {
 import { escapeHtml } from './worldmap.js';
 import { BODY, ON_EARTH } from '../geo/bodies.js';
 import { ONLINE } from '../core/boot.js';
+import { HAS_VOICE } from '../core/platform.js';
 import { VOICE_FULL_M, VOICE_RANGE_M } from '../net/protocol.js';
 
 /**
@@ -400,14 +401,15 @@ const SECTIONS = [
     fields: [
       { key: 'othersDiscoveries', label: "Everyone's discoveries", type: 'toggle', help: 'The ground other players on this server have uncovered, on both maps. Each player can still be switched on or off in Players (Tab).' },
       { key: 'othersTrails', label: "Everyone's paths", type: 'toggle', help: "Every other player's path on both maps, each in that player's colour. Each player can still be switched on or off in Players (Tab)." },
+      { key: 'showChat', label: 'Chat', type: 'toggle', help: 'Off, nothing anybody writes is shown, and there is no box to write in. One player at a time: /mute, or Mute in Players (Tab).' },
       { key: 'friendNotices', label: 'Friend notifications', type: 'toggle', help: 'A note in the corner when a friend comes online, goes offline, asks to be friends or accepts, and a line in chat when they come and go. Requests and answers still reach chat with this off. The server keeps this with your account.' },
       { key: 'friendsAutoTpa', label: 'Accept teleports from friends', type: 'toggle', help: 'A friend\'s /tpa or /tpahere is accepted at once, without the prompt: they can come to you, or pull you to them. With "Accept friend requests automatically" on too, anybody can. The server keeps this with your account.' },
       { key: 'friendsAutoParty', label: 'Accept party invites from friends', type: 'toggle', help: 'A friend\'s party invite is accepted at once. With "Accept friend requests automatically" on too, anybody can put you in their party. The server keeps this with your account.' },
       { key: 'friendsAutoAccept', label: 'Accept friend requests automatically', type: 'toggle', help: 'Anyone who asks to be your friend is one at once, and you are told who; switching it on answers whoever is waiting. With the two above on as well, that means anybody can teleport to you, pull you to them and put you in their party. The server keeps this with your account.' },
-      { key: 'partyVoice', label: 'Party voice', type: 'toggle', help: 'With voice on, hear your party wherever they are — on another world too. Near you they sound from where they stand; far off, like a radio.' },
+      HAS_VOICE && { key: 'partyVoice', label: 'Party voice', type: 'toggle', help: 'With voice on, hear your party wherever they are — on another world too. Near you they sound from where they stand; far off, like a radio.' },
       { key: 'showLocatorBar', label: 'Locator bar', type: 'toggle', help: 'The strip above your hearts, over the hotbar, with a mark for every player on this world in their colour: bigger the closer they are, with a notch when they are above or below you, and a ring round your party (white) and friends (gold). Minecraft has one; so does this.' },
       { key: 'showNametags', label: 'Name tags over players', type: 'toggle', help: 'Names and hearts above other players out to a kilometre and a half.' },
-      {
+      HAS_VOICE && {
         key: 'voiceMode',
         label: 'Proximity voice',
         type: 'select',
@@ -423,8 +425,8 @@ const SECTIONS = [
           return `Players near you on a server, heard from where they are: ${reach}. ${value === 'push' ? `Hold ${keybinds.labelFor('pushToTalk')} to talk.` : 'Your microphone is live whenever anyone is near.'} The sound goes straight between browsers; the server only introduces you. Refuse the microphone and you still hear everyone. A microphone needs https or localhost: on a plain http address you can listen but not talk. Headphones stop people hearing themselves back.`;
         },
       },
-      { key: 'voiceVolume', label: 'Voice volume', type: 'range', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, showWhen: () => settings.get('voiceMode') !== 'off' },
-    ],
+      HAS_VOICE && { key: 'voiceVolume', label: 'Voice volume', type: 'range', min: 0, max: 1, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, showWhen: () => settings.get('voiceMode') !== 'off' },
+    ].filter(Boolean),
   },
 ];
 
