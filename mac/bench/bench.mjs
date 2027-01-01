@@ -265,7 +265,7 @@ for (const scene of ALL) {
     performance.mark('bench-sync');
     const B = window.__bench; const g = window.terraglide; B.hook = null; g.input.keys.clear();
     const keep = (l) => l.filter((x) => x[0] >= from);
-    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
+    return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), helper: [g.worker, g.streamer?.worker, g.tileWorker].filter(Boolean).map((w) => ({ onPage: w.inline, proven: w.proven, when: w.__fellBack }))[0] ?? null, first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
   }, mark);
   if (profileOn && PROFILE === scene) {
     const { profile } = await cdp.send('Profiler.stop'); profileOn = false; await cdp.detach().catch(() => {});
@@ -293,7 +293,7 @@ for (const scene of ALL) {
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
     firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
     auto, seconds: d.secs,
-    from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
+    helper: d.helper, from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
   };
   const { seconds, frameList, from, ...line } = out; console.log(MACHINE, scene, JSON.stringify(line));
 }
