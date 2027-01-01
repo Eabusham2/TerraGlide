@@ -1,0 +1,72 @@
+potato arrive {"fps":34.4,"low1":7.1,"medianMs":33.3,"p95Ms":50,"worstMs":166.7,"frames":414,"overTwiceMedian":7,"over50":12,"lostS":0.8,"cpuMs":16.5,"cpuP95Ms":35.6,"gpuMs":14,"gpuRawMs":2.33,"gpuP90":2.6,"gpuTimer":true,"longTasks":9,"longMs":642,"built":813,"drawn":301,"sharp":0.63,"calls":180,"tris":211878,"px":1049088,"heapMB":49,"firstGroundS":5.6,"underfootS":3.5,"settledS":null,"auto":[[1,"low x1"]],"over17Share":55.3,"over34Share":10.4,"helper":{"onPage":false,"proven":true}}
+potato glide {"fps":21.4,"low1":10.3,"medianMs":50,"p95Ms":66.7,"worstMs":116.7,"frames":427,"overTwiceMedian":1,"over50":64,"lostS":0.1,"cpuMs":33,"cpuP95Ms":53.3,"gpuMs":21.1,"gpuRawMs":3.51,"gpuP90":3.8,"gpuTimer":true,"longTasks":38,"longMs":2291,"built":1517,"drawn":272,"sharp":0.89,"calls":248,"tris":409384,"px":1049088,"heapMB":48,"settledS":null,"auto":[[1,"low x1"]],"over17Share":100,"over34Share":62.1,"helper":{"onPage":false,"proven":true}}
+potato loading screen 3475 started 2552 hidden frames 34
+potato boot 3481 net {"hits":1355,"misses":1,"failed":0,"MB":34.5} errors 0 load 5.9 > 5.1
+-- all, 20094 ms
+     3617.1   18.0%  (program) :0
+      636.3    3.2%  visit :67656
+      614.8    3.1%  one :66798
+      485.4    2.4%  texSubImage2D :0
+      458.3    2.3%  (idle) :0
+      400.1    2.0%  drawImage :0
+      369.8    1.8%  ready :66632
+      327.4    1.6%  bindTexture :0
+      316.5    1.6%  draw :66771
+      277.1    1.4%  nodeAt :68397
+      270.4    1.3%  needs :66559
+      263.9    1.3%  resolve :59970
+      261.4    1.3%  drawWaypoints :71628
+      251.3    1.3%  get :33804
+      250.9    1.2%  sampleFrom :58703
+      250.2    1.2%  childrenBarren :59928
+      243.4    1.2%  intersectsBox :11875
+      243.0    1.2%  (garbage collector) :0
+      227.1    1.1%  update :81658
+      223.6    1.1%  bindVertexArray :0
+      207.2    1.0%  setValueM4 :32106
+      195.1    1.0%  evict :68603
+      187.9    0.9%  updateMatrixWorld :5814
+      185.9    0.9%  draw :67896
+      173.4    0.9%  update :67354
+      168.6    0.8%  postMessage :0
+      163.4    0.8%  show :68116
+      157.2    0.8%  GroundPass.mesh.onBeforeRender :66354
+      145.2    0.7%  send :66788
+      139.3    0.7%  setText :72907
+      136.6    0.7%  arraysEqual :31990
+      133.5    0.7%  GuardedWorker.onMessage :60993
+      129.1    0.6%  invalidateStale :68478
+      127.8    0.6%  viewDistance :67616
+      123.3    0.6%  WebGLRenderer.renderBufferDirect :38957
+      118.4    0.6%  copyArray :31997
+      115.8    0.6%  pump :60009
+      114.3    0.6%  nearestFirst :66282
+      106.2    0.5%  build :68210
+      105.1    0.5%  place :66702
+       99.4    0.5%  uniformMatrix4fv :0
+-- the 5 slowest frames (103, 86, 86, 78, 76 ms)
+       64.0   15.4%  (garbage collector) :0
+       30.8    7.4%  texSubImage2D :0
+       20.8    5.0%  draw :67896
+       16.2    3.9%  sampleFrom :58703
+       15.9    3.8%  fillSquare :59193
+       13.1    3.2%  one :66798
+       12.1    2.9%  build :68210
+       10.7    2.6%  ready :66632
+        8.8    2.1%  visit :67656
+        8.6    2.1%  (program) :0
+        7.7    1.9%  lookUnder :68567
+        6.8    1.6%  wire :66749
+        6.7    1.6%  askHeights :68094
+        6.2    1.5%  shape :66985
+        5.0    1.2%  heightAt :67294
+        5.0    1.2%  bindVertexArray :0
+        4.3    1.0%  setValueV3f :32039
+        4.2    1.0%  sampleLine :59176
+        4.1    1.0%  getBindingState :30003
+        4.0    1.0%  sampleSquare :59153
+        4.0    1.0%  edgeDrop :66962
+        3.8    0.9%  invalidateStale :68478
+        3.8    0.9%  update :31739
+        3.7    0.9%  show :68116
+        3.7    0.9%  update :81658

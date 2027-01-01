@@ -1,0 +1,25 @@
+(node:80931) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+==== high+best@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":true}
+
+-- clouds {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":39,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+  14.48    15.5    4.6  27.68%  46.99 fps  n  224  as it is
+  15.76    16.8    4.2  37.05%  43.78 fps  n  224  over the whole of the screen in four coats, as before
+  13.92   15.59    4.4  27.68%  46.99 fps  n  224  the same, not laid on
+   14.1   15.18      5  24.55%  48.18 fps  n  224  not laid on
+  12.26   13.53    4.1  15.18%  52.09 fps  n  224  no passes for the clouds
+  11.33   12.56    3.7   8.25%  55.43 fps  n  206  no clouds at all
+  14.48   15.45    4.4  24.49%   48.2 fps  n  196  as it is, again
+
+-- air-who {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":1,"player":37,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+     14   14.61    4.1  22.45%     49 fps  n  196  as it is
+   13.6    14.8    4.5  22.96%   48.8 fps  n  196  no player
+  13.95   15.14    4.2  26.02%  47.61 fps  n  196  no skinned body
+  13.57   14.19    4.4  20.92%  49.62 fps  n  196  no hands
+  13.54   13.89      4   19.9%  50.04 fps  n  196  only the skinned body
+  14.08   14.88    4.2  26.53%  47.42 fps  n  196  only the hands
+  14.08   14.57    4.4  25.68%  47.74 fps  n  183  neither of those
+  13.99   14.58    4.1   24.4%  48.23 fps  n  168  as it is, again
+THREE.BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The "position" attribute is likely to have NaN values. BufferGeometry
+THREE.BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The "position" attribute is likely to have NaN values. InstancedBufferGeometry

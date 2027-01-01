@@ -1,0 +1,17 @@
+(node:81593) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+==== high@1440x900x2 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"timer":true,"tier":"high","best":false}
+
+-- clouds {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":1,"rest":3},"weather":"rain","lost":{},"error":0}
+  10.32   12.23      4   2.21%  58.71 fps  n  271  as it is
+  13.17   20.16    4.1   8.73%  54.99 fps  n  252  lumps worked out at every dot, ground and deck, as before
+  12.09   14.76      4  10.32%  54.39 fps  n  252  the same, only on the ground
+   9.41   10.75      4   1.19%   59.3 fps  n  252  no shadow of a cloud on the ground
+  10.14    11.2    3.9   2.38%  58.61 fps  n  252  no deck
+   9.39   11.43    4.1   2.38%   58.6 fps  n  252  no deck and no shadow
+  10.41   12.13      4   3.97%  57.72 fps  n  252  as it is, again
+
+==== medium@1920x1080x1 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1920,"high":1080,"timer":true,"tier":"medium","best":false}
+
+-- clouds {"kinds":[4,5,6,31,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":1,"rest":2},"weather":"rain","lost":{},"error":0}
