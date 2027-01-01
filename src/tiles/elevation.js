@@ -580,8 +580,9 @@ export class ElevationField {
    */
   noteChange(tile) {
     this.changes++;
-    const patch = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+    const patch = { z: 0, x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
     if (tile) {
+      patch.z = tile.z;
       const n = POW2[tile.z];
       patch.x0 = (tile.x - EDGE_BAND) / n;
       patch.x1 = (tile.x + 1 + EDGE_BAND) / n;
@@ -600,12 +601,14 @@ export class ElevationField {
    * Whether what the heights say in this square may have changed since.
    *
    * @param {number} since what `changes` was when it was last looked at
+   * @param {number} [topZoom] for an answer read with sampleCoarse: nothing finer has a say in it
    */
-  changedSince(since, x0, y0, x1, y1) {
+  changedSince(since, x0, y0, x1, y1, topZoom = Infinity) {
     if (since === this.changes) return false;
     if (!(this.changes - since < PATCHES)) return true;
     for (let i = since + 1; i <= this.changes; i++) {
       const p = this.patches[i % PATCHES];
+      if (p.z > topZoom) continue;
       if (p.x1 >= x0 && p.x0 <= x1 && p.y1 >= y0 && p.y0 <= y1) return true;
     }
     return false;

@@ -4,7 +4,7 @@ import { keybinds } from '../core/keybinds.js';
 import { clamp } from '../core/math.js';
 import { settings } from '../core/settings.js';
 import { formatDistance } from '../core/units.js';
-import { drawMap, metresPerPixel } from './mapRenderer.js';
+import { drawMap, metresPerPixel, project, turnYou } from './mapRenderer.js';
 
 /**
  * Minimap.
@@ -13,10 +13,28 @@ import { drawMap, metresPerPixel } from './mapRenderer.js';
  * everything you have not, so the world is always legible and the photography
  * fills in behind you as you travel. Zoom with the hotkeys or the wheel, click
  * it to open the big map — the key for which is printed underneath.
- * Redraws at 20 Hz rather than every frame — it is a map, not a viewport.
+ * Redraws at 20 Hz rather than every frame — it is a map, not a viewport. And
+ * only when there is something new to draw: see `update`.
  */
 
 const REDRAW_INTERVAL = 1 / 20;
+
+/**
+ * How far the ground under the middle of the map may have slid since it was
+ * drawn before it is drawn again, in the canvas's own pixels.
+ *
+ * At zoom 14 you walk a fifth of a pixel a second, so the map was being drawn a
+ * hundred times for every pixel it moved — tiles, fog, blur and all. A sixteenth
+ * of a pixel is a step nobody can see.
+ */
+const SLIDE_PX = 1 / 16;
+
+/**
+ * Drawn anyway after this many of its turns without: once a second. Reading the
+ * tiles is what keeps them in the cache, and if anything can change the map
+ * without saying so, this is how late it can be.
+ */
+const REST_TURNS = 20;
 
 /** A phone, either way up: the same question main.css asks ("small screens"). */
 export const PHONE = '(max-width: 700px), (max-height: 460px) and (max-width: 1000px)';
@@ -104,15 +122,69 @@ export class Minimap {
       { passive: false },
     );
 
-    // A street tile arriving changes unexplored ground, so redraw for it too.
-    this.tiles.onTileLoaded(() => {
+    // Everything that changes the map without you moving says so here. A street
+    // tile arriving changes unexplored ground, so redraw for it too.
+    const redraw = () => {
       this.timer = REDRAW_INTERVAL;
-    });
+    };
+    this.tiles.onTileLoaded(redraw);
+    this.street?.onTileLoaded?.(redraw);
+    this.exploration?.on?.('change', redraw);
+    this.waypointStore?.on?.('change', redraw);
 
     settings.on('change', ({ key }) => {
       if (key.startsWith('minimap')) this.applySettings();
+      redraw();
     });
+    /** What the map showed when it was last drawn, and how many turns ago. See sameMap. */
+    this.drawn = {
+      x: NaN, y: NaN, rotation: 0, heading: 0, turns: Infinity, photos: -1, streets: -1, leg: null, points: -1, shared: null, revision: -1,
+    };
+    /** The map without your arrow on it, for turning on the spot; `kept` while it is the one on show. */
+    this.under = null;
+    this.kept = false;
     this.applySettings();
+  }
+
+  /**
+   * Whether the map would come out as it is now, your arrow apart.
+   *
+   * With anybody else on it, it is drawn every time as it always was: they move.
+   * What everybody together has explored (the overlay called `*`) is no such
+   * thing, it is a record with a count of its changes.
+   */
+  sameMap({ centerLat, centerLon, zoom, rotation }) {
+    const was = this.drawn;
+    const { others, trail } = this;
+    const at = project(centerLat, centerLon, zoom);
+    const shared = others?.shared();
+    const leg = trail?.legs[trail.legs.length - 1];
+    const points = leg?.length ?? 0;
+    const same = was.turns < REST_TURNS
+      && Math.max(Math.abs(at.x - was.x), Math.abs(at.y - was.y)) * this.dpr < SLIDE_PX
+      && rotation === was.rotation
+      && this.tiles.generation === was.photos
+      && this.street?.generation === was.streets
+      && leg === was.leg
+      && points === was.points
+      && shared === was.shared
+      && shared?.revision === was.revision
+      && !(others && (others.list().length || others.marks().length || others.overlays().some((o) => o.key !== '*')));
+    if (same) {
+      was.turns++;
+      return true;
+    }
+    was.x = at.x;
+    was.y = at.y;
+    was.rotation = rotation;
+    was.photos = this.tiles.generation;
+    was.streets = this.street?.generation;
+    was.leg = leg;
+    was.points = points;
+    was.shared = shared;
+    was.revision = shared?.revision;
+    was.turns = 0;
+    return false;
   }
 
   applySettings() {
@@ -163,6 +235,8 @@ export class Minimap {
 
   update(player, dt) {
     if (!settings.get('minimapVisible')) return;
+    // Put there by hand, by something that has changed the map: see the constructor.
+    if (this.timer >= REDRAW_INTERVAL) this.drawn.turns = Infinity;
     this.timer += dt;
     if (this.timer < REDRAW_INTERVAL) return;
     this.timer = 0;
@@ -171,53 +245,69 @@ export class Minimap {
     const rotate = settings.get('minimapRotates');
     const rotation = rotate ? -player.heading : 0;
 
+    const view = {
+      centerLat: player.lat,
+      centerLon: player.lon,
+      zoom,
+      width: this.size,
+      height: this.size,
+      rotation,
+    };
+    const same = this.sameMap(view);
+    if (same && player.heading === this.drawn.heading) return;
+    this.drawn.heading = player.heading;
+    // You have only turned. What is under your arrow is kept the first time that
+    // happens, and not before: on the move there would be no use for it.
+    if (same) this.under ??= document.createElement('canvas');
+
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    drawMap(
-      ctx,
-      {
-        centerLat: player.lat,
-        centerLon: player.lon,
-        zoom,
-        width: this.size,
-        height: this.size,
-        rotation,
+    const layers = {
+      tiles: this.tiles,
+      street: this.street,
+      exploration: this.exploration,
+      waypointStore: this.waypointStore,
+      trail: this.trail,
+      others: this.others,
+      player: { lat: player.lat, lon: player.lon, heading: player.heading },
+      options: {
+        // On a server the ground you have not explored stays hidden: the
+        // setting is a preference for your own world, not a way to see theirs.
+        fog: ONLINE || settings.get('minimapFog'),
+        trail: settings.get('showTrail'),
+        waypoints: settings.get('minimapShowWaypoints'),
+        // Off the minimap, a waypoint is pinned to its edge rather than lost.
+        pinWaypoints: true,
+        pinShape: settings.get('minimapShape'),
+        labels: this.size >= 200,
+        playerSize: 7,
+        pathWidth: 1.3,
+        compass: true,
+        // Eight per cent of a 240 px minimap is a nineteen-pixel letter, which
+        // is bigger than the place names underneath it and reads as a label
+        // for the map rather than a mark on it. Five and a half, floored at
+        // ten so it stays legible on a phone.
+        compassSize: Math.max(10, Math.round(this.size * 0.055)),
+        under: same ? this.under : null,
       },
-      {
-        tiles: this.tiles,
-        street: this.street,
-        exploration: this.exploration,
-        waypointStore: this.waypointStore,
-        trail: this.trail,
-        others: this.others,
-        player: { lat: player.lat, lon: player.lon, heading: player.heading },
-        options: {
-          // On a server the ground you have not explored stays hidden: the
-          // setting is a preference for your own world, not a way to see theirs.
-          fog: ONLINE || settings.get('minimapFog'),
-          trail: settings.get('showTrail'),
-          waypoints: settings.get('minimapShowWaypoints'),
-          // Off the minimap, a waypoint is pinned to its edge rather than lost.
-          pinWaypoints: true,
-          pinShape: settings.get('minimapShape'),
-          labels: this.size >= 200,
-          playerSize: 7,
-          pathWidth: 1.3,
-          compass: true,
-          // Eight per cent of a 240 px minimap is a nineteen-pixel letter, which
-          // is bigger than the place names underneath it and reads as a label
-          // for the map rather than a mark on it. Five and a half, floored at
-          // ten so it stays legible on a phone.
-          compassSize: Math.max(10, Math.round(this.size * 0.055)),
-        },
-      },
-    );
+    };
+    if (same && this.kept) {
+      turnYou(ctx, view, layers);
+      return;
+    }
+    drawMap(ctx, view, layers);
+    this.kept = same;
 
     const mpp = metresPerPixel(player.lat, zoom);
     const barPx = 56;
     this.scaleBar.style.width = `${barPx}px`;
-    this.scaleLabel.textContent = formatDistance(mpp * barPx, settings.get('units'), 0);
-    this.zoomLabel.textContent = `z${zoom}`;
+    // Written only when it says something else: putting the same words back has
+    // the browser lay the page out again all the same.
+    const write = (label, text) => {
+      if (label.textContent !== text) label.textContent = text;
+    };
+    write(this.scaleLabel, formatDistance(mpp * barPx, settings.get('units'), 0));
+    write(this.zoomLabel, `z${zoom}`);
     // One north marker, not two. There used to be an HTML "N" pinned over the
     // corner as well as the compass the canvas draws, so a rotated minimap had
     // two of them disagreeing about which way north was — the HTML one turned

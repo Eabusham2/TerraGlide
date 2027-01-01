@@ -401,6 +401,7 @@ export function drawMap(ctx, view, layers) {
     }
   }
 
+  if (options.under) keepUnder(ctx, options.under);
   if (layers.player) {
     const p = toScreen(layers.player.lat, layers.player.lon);
     drawPlayer(ctx, p.x, p.y, layers.player.heading, options.playerSize ?? 7);
@@ -415,6 +416,37 @@ export function drawMap(ctx, view, layers) {
   if (options.compass) drawCompass(ctx, width, height, rotation, options.compassSize ?? 22);
 
   return { centre, toScreen };
+}
+
+/** A copy of the map as it stands, pixel for pixel, for turnYou to put back. */
+function keepUnder(ctx, under) {
+  const { canvas } = ctx;
+  if (under.width !== canvas.width || under.height !== canvas.height) {
+    under.width = canvas.width;
+    under.height = canvas.height;
+  }
+  under.getContext('2d').drawImage(canvas, 0, 0);
+}
+
+/**
+ * The same map again with you facing another way: everything under your arrow
+ * as it was kept (`options.under`, see drawMap), then the arrow and the compass.
+ * For a map with you in the middle of it.
+ */
+export function turnYou(ctx, view, layers) {
+  const { width, height } = view;
+  const { options } = layers;
+  const rotation = view.rotation ?? 0;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(options.under, 0, 0);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  if (rotation) ctx.rotate(rotation);
+  drawPlayer(ctx, 0, 0, layers.player.heading, options.playerSize ?? 7);
+  ctx.restore();
+  if (options.compass) drawCompass(ctx, width, height, rotation, options.compassSize ?? 22);
 }
 
 /**
