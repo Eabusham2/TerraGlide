@@ -1492,8 +1492,9 @@ export class Game {
   drawAhead() {
     // Before the first step into it: there is some near enough to walk to.
     if (LOOK.snow && this.terrain.pass?.nearSnow && !this.snow.target) this.snow.send(this.renderer);
-    this.snow.draw(this.renderer);
+    this.snow.frameTrail(this.renderer);
     this.printed.follow(this);
+    if (this.printed.seen) this.snow.draw(this.renderer);
     this.terrain.pass?.follow(this);
     if (!LOOK.best) {
       // Switched off with a sky full of them, they would hang there for good.
@@ -1501,7 +1502,9 @@ export class Game {
       return;
     }
     this.pinned.follow(this.frame, this.camera.position);
-    this.waves.update(this.renderer, this.weather.time, this.weatherState?.windKph ?? CALM_WIND_KPH, this.pinned);
+    // A river runs through a scanned city, and how high nobody has said.
+    const water = Boolean(this.tiles3d) || (this.terrain.pass?.seaInView() ?? true);
+    this.waves.update(this.renderer, this.weather.time, this.weatherState?.windKph ?? CALM_WIND_KPH, this.pinned, water);
     this.clouds?.update(this.renderer, this.camera, {
       cover: this.shared.uCloudCover.value,
       rain: this.weatherState?.precipitation ?? 0,

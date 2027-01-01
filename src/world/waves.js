@@ -398,8 +398,9 @@ export class Waves {
    * @param {number} seconds the weather's own clock, which stops when the world does
    * @param {number} windKph
    * @param {{x:number, z:number}} pinned see world/pinned.js
+   * @param {boolean} [seen] whether there is any water in view for them to be on
    */
-  update(renderer, seconds, windKph, pinned) {
+  update(renderer, seconds, windKph, pinned, seen = true) {
     if (!LOOK.water) return;
     if (!this.target) this.make(renderer);
     const now = this.material.uniforms.uNow.value;
@@ -416,7 +417,7 @@ export class Waves {
     const windMs = Math.min(Math.max(windKph, 0), 90) / 3.6;
     this.shared.uSeaSlope.value = seaSlope(windMs);
     this.shared.uWaveShare.value.set(...waveShares(windMs));
-    drawInto(renderer, this.target, this.material);
+    if (seen) drawInto(renderer, this.target, this.material);
   }
 
   dispose() {

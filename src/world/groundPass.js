@@ -172,6 +172,9 @@ const seen = (square, eye) => {
   const up = over / near - over / (near + size) + (0.5 * (square.highest - square.lowest)) / middle;
   return Math.min(0.5, up) * Math.min(1.6, size / middle);
 };
+/** How far down it goes, and whether that is as far as the sea comes up. See the shader. */
+const lowestOf = (square) => Math.min(square.lowest, square.hem) - SURE_M;
+const canBeSea = (square) => ON_EARTH && square.material.uniforms.uMeasured.value > 0 && lowestOf(square) < (LOOK.water ? 50 : 2);
 /** `near` is in hundreds of metres, and every step of this is half as far again. */
 const turnOf = (near, parts) => Math.floor(Math.log2(1 + near) * 1.7) * (EVERYTHING + 1) + parts;
 
@@ -478,10 +481,10 @@ export class GroundPass {
     const { shared } = this;
     const { size } = square;
     const { 12: x, 14: z } = square.mesh.matrixWorld.elements;
-    const low = Math.min(square.lowest, square.hem) - SURE_M;
+    const low = lowestOf(square);
     const high = square.highest + SURE_M;
     let needs = 0;
-    if (ON_EARTH && own.uMeasured.value > 0 && low < (LOOK.water ? 50 : 2)) needs |= SEA;
+    if (canBeSea(square)) needs |= SEA;
     if (shared.uWoodStrength.value > 0) {
       const score = own.uCanopy.value;
       const surveyed = shared.uHasWood.value > 0.5;
@@ -497,6 +500,11 @@ export class GroundPass {
       || !cornersWillDo(nearest, size / (square.grid - 1))
       || this.shaded(x, low, z, x + size, top, z + size)) needs |= CLOSE;
     return needs;
+  }
+
+  /** Whether there could be any sea in view: if not, nobody has to make waves. */
+  seaInView() {
+    return this.squares.some((square) => square.inView && canBeSea(square));
   }
 
   /** Where the shadows of whoever throws one can fall, this frame. See playerShadow in shaders.js. */
@@ -579,8 +587,9 @@ export class GroundPass {
       kind.used = true;
       kind.usedAt = now;
       square.kind = kind;
-      // Too far off to look down into any of them, or standing in for another, it is drawn whole.
-      square.split = Boolean(square.parts && prints && (needs & (CLOSE | PARTS)) === CLOSE);
+      // With none of them in view, or too far off to look down into any, or standing in for
+      // another, it is drawn whole.
+      square.split = Boolean(square.parts?.seen && prints && (needs & (CLOSE | PARTS)) === CLOSE);
       if (square.split) split.push(square);
       square.turn = turnOf(square.mesh.renderOrder, kind.parts);
       if (early && view && kind.parts & CLOSE) lineBetween(reach.nearest, reach.furthest, square.material.uniforms.uDepthLine.value);

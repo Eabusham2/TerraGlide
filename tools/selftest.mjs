@@ -15243,13 +15243,23 @@ console.log('\nonly the ground right at the footprints pays for them');
   const square = (x, z) => {
     const mesh = new THREE.Object3D();
     mesh.position.set(x, 0, z);
-    return { mesh, material: { uniforms: { uDepthPush: { value: 0 } } }, size, grid, whole, parts: null };
+    // A thousand metres up, and level.
+    const block = new Float32Array(verts * verts * 8);
+    for (let i = 0; i < verts * verts; i++) block[i * 3 + 1] = block[verts * verts * 7 + i] = 1000;
+    return { mesh, material: { uniforms: { uDepthPush: { value: 0 }, uWalk: { value: 0 }, uMorph: { value: 1 } } }, size, grid, block, whole, parts: null };
   };
   const terrain = { drawn: [square(0, 0), square(size, 0), square(0, size), square(size, size)] };
   const snow = new Snow(shared);
   Object.assign(snow, { on: true, line: 100, size: 2048 });
   shared.uTrailAt.value.set(8, 8, 6, 0);
-  const camera = { position: new THREE.Vector3(8, 1002, 8) };
+  const camera = new THREE.PerspectiveCamera(70, 1.6, 0.1, 1e5);
+  // Straight down on all four of them, and then from the height of an eye and straight ahead.
+  const look = (x, y, z, ahead) => {
+    camera.position.set(x, y, z);
+    camera.lookAt(x, ahead ? y : 0, ahead ? z - 1 : z - 0.01);
+    camera.updateMatrixWorld();
+  };
+  look(16, 1040, 16, false);
   const printed = new PrintedGround();
   const frame = () => printed.follow({ terrain, snow, camera });
   const parted = () => terrain.drawn.filter((one) => one.parts);
@@ -15282,6 +15292,20 @@ console.log('\nonly the ground right at the footprints pays for them');
   ok('one where four squares meet is dug out of all four', parted().length === 4 && parts.edition > first);
   ok('and out of the curtains that hang between them', cells(parts.ground, parts.prints).has(cellAt(5, 5)));
   ok('no two orders are the same one', new Set(parted().map((one) => one.parts.edition)).size === 4);
+  ok('from above all of it is in view', printed.seen && parted().every((one) => one.parts.seen));
+  // Standing where the first print is and looking north, the other way from the second.
+  look(6, 1001.7, 6, true);
+  frame();
+  ok('with your eyes ahead what is at your feet and behind you is not', !printed.seen && parted().length === 4 && parted().every((one) => !one.parts.seen));
+  camera.rotation.set(-0.9, 0, 0);
+  camera.updateMatrixWorld();
+  frame();
+  ok('looking down it is, and only what is there', printed.seen && parted().filter((one) => one.parts.seen).length === 1 && terrain.drawn[0].parts.seen);
+  look(6, 1001.7, 20, true);
+  frame();
+  ok('and a few steps back from them both are, one right ahead and one to the side', printed.seen && terrain.drawn[0].parts.seen);
+  printed.follow({ terrain, snow, camera, renderer: { xr: { isPresenting: true } } });
+  ok('in a headset nobody asks which way', parted().every((one) => one.parts.seen));
   terrain.drawn[3].material.uniforms.uDepthPush.value = 0.5;
   frame();
   ok('a square that only stands in for one still to come is left whole', parted().length === 3 && !terrain.drawn[3].parts);
