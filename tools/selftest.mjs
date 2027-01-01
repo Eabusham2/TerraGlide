@@ -7684,8 +7684,14 @@ console.log('\nA wood reads as a canopy');
 
   ok('the ground shader reads it at the photograph\u2019s own resolution',
     /uniform sampler2D uWoodMask/.test(shaders)
-    && /vec3 crownRelief\(vec2 here, vec2 lo, vec2 hi, float e\)/.test(shaders)
-    && /texture2D\(uMap, clamp\(here \+ vec2\(e, 0\.0\)/.test(shaders));
+    && /vec3 crownRelief\(vec2 here, vec2 lo, vec2 hi, float e, vec2 dx, vec2 dy\)/.test(shaders)
+    && /textureGrad\(uMap, clamp\(here \+ vec2\(e, 0\.0\), lo, hi\), dx, dy\)/.test(shaders));
+  // Four sharp reads a spot, which was a third of a frame on Low: only where they
+  // come to anything. Which way the picture runs is asked before that is decided,
+  // because inside a branch there is no telling.
+  ok('and only where there is a crown to stand up',
+    /float amount = wood \* uWoodStrength;\s+if \(amount > 0\.0 && \(uCanopy > 0\.01 \|\| uHasWood > 0\.5\)\) \{/.test(shaders)
+    && shaders.indexOf('vec2 uvAcross = dFdx(uv);') < shaders.indexOf('if (amount > 0.0'));
   // The crowns are in the photograph and reading them off it is the only way
   // they can line up with actual trees. A noise field cannot, whatever its
   // scale, which is exactly what "it is like a pattern on the ground, not a
@@ -12556,12 +12562,13 @@ console.log('\nEvery hand-written shader writes depth on the same scale');
     files.length >= 5);
   for (const file of files) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-    // The sky is the one honest exception and it says so itself: depthTest is
-    // off and it is drawn behind everything, so it neither reads nor writes.
-    const exempt = /depthTest: false/.test(source) && /depthWrite: false/.test(source);
+    // Two honest exceptions: what neither reads depth nor writes it, and the
+    // stars, which are as far off as there is on any scale and write nothing.
+    const exempt = /depthWrite: false/.test(source)
+      && (/depthTest: false/.test(source) || /gl_Position\.z = gl_Position\.w/.test(source));
     const missing = needed.filter((chunk) => !source.includes(chunk));
     ok(`${file.replace('src/world/', '')} writes depth like everything else`
-      + (exempt && missing.length ? '  (exempt: depth off entirely)' : ''),
+      + (exempt && missing.length ? '  (exempt: writes none)' : ''),
       missing.length === 0 || exempt,
       missing.length ? `missing ${missing.join(', ')}` : '');
   }
@@ -12633,8 +12640,19 @@ console.log('\nother worlds: the sun where the orbit puts it, and the stars');
   ok(`brightest first, and the brightest is Sirius  (RA ${firstRa.toFixed(1)}, mag ${firstMag.toFixed(2)})`,
     Math.abs(firstRa - 101.3) < 0.2 && Math.abs(firstMag + 1.46) < 0.05);
   // Added over the dome, not marked transparent: three draws those last of all.
-  ok('the stars stay out of the transparent pass, so the ground covers them',
-    /transparent: false,/.test(starsSrc) && /renderOrder = -999/.test(starsSrc));
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Sky } = await import('../src/world/sky.js');
+  const { createSharedUniforms } = await import('../src/world/shaders.js');
+  const above = new Sky(new THREE.Scene(), createSharedUniforms());
+  const { points } = above.stars;
+  ok('the stars stay out of the transparent pass, so a cloud covers them',
+    points.material.transparent === false && points.renderOrder > above.mesh.renderOrder);
+  // The sky used to be painted first and then painted over. It comes last of what
+  // is solid now, as far off as there is, and so do the stars: only where there is
+  // nothing in front of them.
+  ok('and sky and stars are only painted where nothing is in front of them',
+    [above.mesh, points].every((o) => o.renderOrder > 1000 && o.material.depthTest && !o.material.depthWrite)
+    && /gl_Position\.z = gl_Position\.w;/.test(above.material.vertexShader));
 }
 
 console.log('\nother worlds: gravity and air');
@@ -13403,13 +13421,80 @@ console.log('\nevery level round you is held, whichever way you face');
   ok('and asked for every frame', /this\.holdCoverAround\(this\._norm\.nx, this\._norm\.ny, maxZoom\);/.test(terrainSrc));
 }
 
+console.log('\nwhat is hidden is not painted first and thrown away afterwards');
+{
+  const THREE = await import('../vendor/three/three.module.js');
+  const bound = await import('../src/world/depthBound.js');
+  const { createTerrainMaterial, createSharedUniforms } = await import('../src/world/shaders.js');
+  // What every shader writes, and what the card works out for itself from
+  // gl_Position.z: the second may never be more than the first.
+  const written = (w) => Math.log2(1 + w) / Math.log2(1 + bound.FAR_M);
+  const worked = (line, w) => ((line.x * w + line.y) / w + 1) / 2;
+  const cases = [[-40, 300], [0.5, 90], [30, 400], [200, 420], [900, 1900], [5000, 9000], [21000, 41000], [90000, 310000], [1, 400000]];
+  let least = Infinity;
+  let most = 0;
+  let cutTooSoon = 0;
+  for (const [nearest, furthest] of cases) {
+    const line = bound.lineBetween(nearest, furthest, {});
+    for (let w = 0.05; w < bound.FAR_M; w *= 1.003) {
+      least = Math.min(least, written(w) - worked(line, w));
+      if (nearest > 150 && w >= nearest && w <= Math.min(furthest, bound.FAR_M)) most = Math.max(most, written(w) - worked(line, w));
+      // Nothing that is to be seen is cut away: with room to spare for what is nearer than was said.
+      if (w >= Math.max(bound.NEAR_M * 1.001, nearest * 0.6 - 2) && worked(line, w) < 0) cutTooSoon++;
+    }
+  }
+  ok('the line a card goes by is never over what the shader writes', least > 1e-5, least.toExponential(1));
+  ok('and close under it where the square is  (in doublings of the distance)', most * Math.log2(1 + bound.FAR_M) < 1.3, (most * Math.log2(1 + bound.FAR_M)).toFixed(2));
+  ok('nothing in sight is cut away by it', cutTooSoon === 0, `${cutTooSoon}`);
+  const anywhere = bound.depthLine().value;
+  ok('the one that is good for anything ends exactly where the camera stops seeing',
+    Math.abs(worked(anywhere, bound.NEAR_M)) < 1e-9 && worked(anywhere, bound.NEAR_M * 1.01) > 0);
+  // How far ahead a box is, against asking each of its corners.
+  const camera = new THREE.PerspectiveCamera(70, 1.6, bound.NEAR_M, bound.FAR_M);
+  camera.position.set(40, 900, -70);
+  camera.rotation.set(-0.3, 1.1, 0, 'YXZ');
+  camera.updateMatrixWorld(true);
+  const reach = bound.aheadOf(camera.matrixWorldInverse.elements, 500, 100, -900, 1012, 420, -388, 0, {});
+  const corners = [];
+  for (const x of [500, 1012]) for (const y of [100, 420]) for (const z of [-900, -388]) corners.push(-new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse).z);
+  ok('how far ahead a square is comes out as its corners have it',
+    Math.abs(reach.nearest - Math.min(...corners)) < 1e-6 && Math.abs(reach.furthest - Math.max(...corners)) < 1e-6);
+
+  // A card without the promise gets the shaders it always got.
+  const plain = createTerrainMaterial(createSharedUniforms());
+  ok('a card that cannot be told gets what it always got', !bound.earlyDepth() && !('EARLY_DEPTH' in plain.defines));
+  const card = (has, compiles) => {
+    const sent = [];
+    return { sent, FRAGMENT_SHADER: 1, COMPILE_STATUS: 2, getExtension: (name) => (has && name === 'EXT_conservative_depth' ? {} : null),
+      createShader: () => ({}), shaderSource: (_, text) => sent.push(text), compileShader() {}, getShaderParameter: () => compiles, deleteShader() {} };
+  };
+  ok('nor does one that says it can and then chokes on it', bound.allowEarlyDepth({ getContext: () => card(true, false) }) === false && !bound.earlyDepth());
+  const able = card(true, true);
+  ok('one that can is told', bound.allowEarlyDepth({ getContext: () => able }) && bound.earlyDepth());
+  const told = createTerrainMaterial(createSharedUniforms());
+  const top = `#version 300 es\n#define EARLY_DEPTH \nout vec4 colour;\n`;
+  able.sent.length = 0;
+  able.shaderSource({}, top + told.fragmentShader);
+  able.shaderSource({}, top + told.vertexShader);
+  able.shaderSource({}, `#version 300 es\nout vec4 colour;\n${plain.fragmentShader}`);
+  ok('in the first line of a shader that makes the promise, and of no other',
+    'EARLY_DEPTH' in told.defines && /^#version 300 es\n#extension GL_EXT_conservative_depth : require\n/.test(able.sent[0])
+    && !able.sent[1].includes('#extension') && !able.sent[2].includes('#extension'));
+  ok('context lost and found, it is not put in twice', bound.allowEarlyDepth({ getContext: () => able }) && (() => {
+    able.sent.length = 0;
+    able.shaderSource({}, top + told.fragmentShader);
+    return able.sent[0].split('#extension').length === 2;
+  })());
+  bound.allowEarlyDepth({ getContext: () => card(false, false) });
+}
+
 console.log('\na stand-in never covers ground that is built');
 {
   const { Terrain } = await import('../src/world/terrain.js');
   const shaderSrc = readFileSync(new URL('../src/world/shaders.js', import.meta.url), 'utf8');
   ok('the ground shader can push a square back for the depth test only',
     /uniform float uDepthPush;/.test(shaderSrc)
-    && /gl_FragDepth = min\(1\.0, gl_FragDepth \+ uDepthPush \* logDepthBufFC \* 0\.5\)/.test(shaderSrc)
+    && /gl_FragDepth = min\(0\.99998, gl_FragDepth \+ uDepthPush \* logDepthBufFC \* 0\.5\)/.test(shaderSrc)
     && /uDepthPush: \{ value: 0 \}/.test(shaderSrc));
   const t = Object.create(Terrain.prototype);
   t._camY = 150;

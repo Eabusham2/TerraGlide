@@ -410,6 +410,8 @@ export class Exploration extends Emitter {
     this.compact = compact;
     this.cells = compact ? new CellRuns() : new Set();
     this.dirty = false;
+    /** Goes up whenever a square is added or all of them go, for a map to know that what it drew of them is out of date. */
+    this.revision = 0;
     this.saveTimer = 0;
     this.lastVisit = null;
     /** Coverage folded up to zooms coarser than we record. See `coarse()`. */
@@ -964,6 +966,7 @@ export class Exploration extends Emitter {
 
     if (added > 0) {
       this.dirty = true;
+      this.revision++;
       this.coarseCache.clear();
       this.emit('change', this.detailCount);
     }
@@ -1001,6 +1004,7 @@ export class Exploration extends Emitter {
   merged(added) {
     if (added > 0) {
       this.dirty = true;
+      this.revision++;
       this.coarseCache.clear();
       this.emit('change', this.detailCount);
     }
@@ -1140,6 +1144,7 @@ export class Exploration extends Emitter {
     this.landCovered = 0;
     this.lastVisit = null;
     this.dirty = true;
+    this.revision++;
     this.save();
     this.emit('change', 0);
   }

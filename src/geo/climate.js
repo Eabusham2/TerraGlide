@@ -14,6 +14,13 @@ import { DEG, clamp } from '../core/math.js';
 const SEASONS_NORTH = ['Winter', 'Winter', 'Spring', 'Spring', 'Spring', 'Summer', 'Summer', 'Summer', 'Autumn', 'Autumn', 'Autumn', 'Winter'];
 const SEASONS_SOUTH = ['Summer', 'Summer', 'Autumn', 'Autumn', 'Autumn', 'Winter', 'Winter', 'Winter', 'Spring', 'Spring', 'Spring', 'Summer'];
 
+/**
+ * The months as the climate corner writes them. Asked of the browser
+ * (toLocaleString) they come out the same, and that one call was five sixths of
+ * what the sky cost the page each frame.
+ */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /** Peak-warmth day of year, ~3 weeks after the solstice. */
 const PEAK_DAY_NORTH = 202;
 
@@ -59,7 +66,7 @@ export function climateAt({ lat, elevationM = 0, date = new Date(), landFraction
   return {
     season,
     month,
-    monthName: date.toLocaleString('en', { month: 'short', timeZone: 'UTC' }),
+    monthName: MONTHS[month],
     hemisphere: south ? 'S' : 'N',
     /** Average temperature for this season at this spot, Celsius. */
     avgC: seasonAvg,

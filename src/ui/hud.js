@@ -223,6 +223,7 @@ export class HUD {
     // As many slots as there are, for the widths beside the bar (main.css).
     this.element.style.setProperty('--slots', String(this.slots.length));
     this.element.dataset.slots = String(this.slots.length);
+    this.cache.delete('hotbar');
     host.innerHTML = this.slots.map((item, index) => {
       const key = keybinds.labelFor(`hotbar${index + 1}`);
       return `
@@ -735,6 +736,11 @@ export class HUD {
   updateHotbar(player) {
     const host = this.refs.hotbar;
     if (!host) return;
+    // All a slot says hangs on these two, and looking every slot up in the page
+    // to find it saying so already is not worth doing sixty times a second.
+    const says = `${player.selectedSlot} ${settings.get('units')}`;
+    if (this.cache.get('hotbar') === says) return;
+    this.cache.set('hotbar', says);
     host.querySelectorAll('.slot').forEach((slot, index) => {
       const selected = index === player.selectedSlot;
       if (slot.classList.contains('selected') !== selected) {

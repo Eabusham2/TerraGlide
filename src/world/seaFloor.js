@@ -71,6 +71,17 @@ const MASK_ZOOM = 9;
 const MASK_ROWS_PER_FRAME = 8;
 
 /**
+ * And how much of it once it says what it should: a row a frame, a sweep every
+ * couple of seconds.
+ *
+ * Every sweep reads sixteen thousand points, and standing still over ground
+ * that has arrived every one of them comes out as it did a quarter of a second
+ * before. Not nothing, though: reading a height is what keeps its tile from
+ * being dropped for not being used.
+ */
+const MASK_ROWS_AT_REST = 1;
+
+/**
  * How high the ground may be and still count as sea.
  *
  * Not zero: the elevation is bilinear between posts up to ninety metres apart,
@@ -218,7 +229,29 @@ export class SeaFloor {
     this.sweepRow = MASK; // nothing in flight
     this.sweepOrigin = new THREE.Vector2();
     this.sweepSpan = 1;
+    /** What the sweep in flight was begun for, to know when there is something new to sweep for. */
+    this.sweepFor = { x: Infinity, z: Infinity, anchor: -1, changes: -1, resting: false };
+    /** Whether the mask has any sea in it: without, every pixel of the sheet is thrown away, so it is not drawn. */
+    this.anySea = false;
     this.norm = { nx: 0, ny: 0 };
+    this.far = { nx: 0, ny: 0 };
+  }
+
+  /**
+   * Whether a sweep begun now could come out any different from the last one:
+   * you have gone somewhere, the ground is drawn further or less far, the world
+   * has been laid out round another point, or heights as coarse as the mask
+   * reads have come or gone under it.
+   */
+  stirred({ frame, elevation }, { position }, span) {
+    const last = this.sweepFor;
+    if (last.anchor !== frame.anchorSerial) return true;
+    // Half a texel, of a mask that reaches further than the sheet by several.
+    if (Math.max(Math.abs(position.x - last.x), Math.abs(position.z - last.z)) > span / MASK / 2) return true;
+    if (Math.abs(span - this.sweepSpan) > span * 0.01) return true;
+    const from = frame.worldToNorm(position.x - span / 2, position.z - span / 2, this.norm);
+    const to = frame.worldToNorm(position.x + span / 2, position.z + span / 2, this.far);
+    return elevation.changedSince(last.changes, from.nx, from.ny, to.nx, to.ny, MASK_ZOOM);
   }
 
   /**
@@ -230,15 +263,27 @@ export class SeaFloor {
    */
   updateMask(terrain, camera, reach) {
     const span = Math.max(2000, reach * 2.2);
-    if (this.sweepRow >= MASK) {
+    const last = this.sweepFor;
+    // A sweep that had nothing to say gives way to one that has. One that is
+    // after something is let finish, or tiles landing one after another would
+    // have it begin again for ever - unless it was being laid out round a point
+    // that is not the world's middle any more.
+    const done = this.sweepRow >= MASK;
+    const stirred = (done || last.resting || last.anchor !== terrain.frame.anchorSerial) && this.stirred(terrain, camera, span);
+    if (done || stirred) {
       // Between sweeps: start another one, centred where the camera is now.
       this.sweepSpan = span;
       this.sweepOrigin.set(camera.position.x - span / 2, camera.position.z - span / 2);
       this.sweepRow = 0;
+      last.x = camera.position.x;
+      last.z = camera.position.z;
+      last.anchor = terrain.frame.anchorSerial;
+      last.changes = terrain.elevation.changes;
+      last.resting = !stirred;
     }
 
     const step = this.sweepSpan / MASK;
-    const end = Math.min(MASK, this.sweepRow + MASK_ROWS_PER_FRAME);
+    const end = Math.min(MASK, this.sweepRow + (last.resting ? MASK_ROWS_AT_REST : MASK_ROWS_PER_FRAME));
     for (let row = this.sweepRow; row < end; row++) {
       const z = this.sweepOrigin.y + (row + 0.5) * step;
       for (let col = 0; col < MASK; col++) {
@@ -261,6 +306,8 @@ export class SeaFloor {
       this.material.uniforms.uMaskOrigin.value.copy(this.sweepOrigin);
       this.material.uniforms.uMaskSpan.value = this.sweepSpan;
       this.material.uniforms.uHasMask.value = 1;
+      this.anySea = this.pending.includes(255);
+      this.mesh.visible = this.anySea;
     }
   }
 
@@ -269,6 +316,7 @@ export class SeaFloor {
    * @param {number} reach how far the ground is drawn, in metres
    */
   update(camera, reach) {
+    this.mesh.visible = this.anySea;
     this.material.uniforms.uReach.value = Math.max(1000, reach * 1.05);
     this.mesh.position.set(camera.position.x, -DEPTH_M, camera.position.z);
     this.mesh.updateMatrix();
