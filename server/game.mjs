@@ -54,14 +54,18 @@ import {
   TPA_COOLDOWN_S,
   TPA_TIMEOUT_S,
   VOICE_CONNECT_M,
+  PLATFORM_COLOURS,
   TWIN_DISTANCE,
   colourDistance,
   decodeState,
   distinctColour,
+  handleOf,
   nameKey,
   parseCommand,
   separation,
   snapshotRow,
+  splitHandle,
+  taggedName,
 } from '../src/net/protocol.js';
 import { explorationScheme, readCells } from '../src/ui/exploration.js';
 import { CellRuns } from './cells.mjs';
@@ -69,8 +73,31 @@ import { AntiCheat, BAN_STEPS_MS, CHEATS, KICK_AT, duration } from './cheats.mjs
 import { MAX_WAYPOINTS, PlayerRecord, circumferenceOf, radiusOf } from './records.mjs';
 import { runCommand } from './commands.mjs';
 import { MAX_FRIENDS, Social } from './social.mjs';
+import { CrazyGames } from './crazygames.mjs';
+import { Guests, isGuestKey } from './guests.mjs';
+import { cleanText } from './wordfilter.mjs';
+
 
 const TICK_MS = 100;
+/**
+ * A page that stops for something in front of the game - a full-screen ad -
+ * says so, and is left alone for as long as that can take: nothing hits it
+ * and its tank does not run down. Not in a fight, and not twice in two
+ * minutes, so it is no way out of one.
+ */
+const AWAY_MAX_MS = 120 * 1000;
+const AWAY_EVERY_MS = 120 * 1000;
+/** After it, a moment to look round before anybody can hit them. */
+const AWAY_GRACE_MS = 2000;
+/** What a player said last, kept for a report about them. */
+const SAID_KEPT = 12;
+const SAID_FOR_MS = 30 * 60 * 1000;
+const REPORTS_KEPT = 300;
+const REPORTS_PER_10_MIN = 5;
+/** The messages a page signs in with, each its own way. */
+const SIGN_INS = new Set(['signup', 'login', 'resume', 'guest', 'platform']);
+/** What is said of a player who is not an account of the server's own: nothing extra for one who is. */
+const tagOf = (p) => (p.tag ? { tag: p.tag, key: p.key } : {});
 /** Everyone within this sees you at the full rate; further out, once a second. */
 const NEAR_M = 6000;
 /**
@@ -260,11 +287,17 @@ export class Game {
    * @param {import('./accounts.mjs').Accounts} deps.accounts
    * @param {() => number} [deps.now] milliseconds; replaceable for the tests
    */
-  constructor({ config, store, accounts, now = () => Date.now() }) {
+  constructor({ config, store, accounts, now = () => Date.now(), crazygames = new CrazyGames(config) }) {
     this.config = config;
     this.store = store;
     this.accounts = accounts;
     this.now = now;
+    this.crazygames = crazygames;
+    /** Guests, in the game and lately gone. */
+    this.guests = new Guests(config, { now: () => this.now() });
+    /** Who said what lately, by key: for reports, also about somebody who has just left. See heardFrom. */
+    this.said = new Map();
+    this.reportTimes = new Map();
     /** Every open socket, signed in or not. */
     this.clients = new Set();
     /** Signed-in players by session id. */
@@ -302,6 +335,7 @@ export class Game {
     const kept = saved.settings && typeof saved.settings === 'object' ? saved.settings : {};
     if (typeof kept.pvp === 'boolean') this.settings.pvp = this.config.pvp = kept.pvp;
     if (typeof kept.openSignups === 'boolean') this.settings.openSignups = this.config.openSignups = kept.openSignups;
+    if (typeof kept.crazygamesGameId === 'string') this.settings.crazygamesGameId = this.config.crazygamesGameId = kept.crazygamesGameId;
     if (typeof kept.motd === 'string') this.settings.motd = this.config.motd = kept.motd.slice(0, 200);
     this.startedAt = now();
     /** What each account has done that no page can, and the kicks and bans it has cost them. See detect(). */
@@ -316,6 +350,15 @@ export class Game {
     /** Who has been where, a few numbers each. See loadIndex(). */
     this.indexDirty = new Set();
     this.index = this.loadIndex();
+  }
+
+  /** What players reported, oldest first. */
+  reports() {
+    if (!this.reported) {
+      const saved = this.store.read('reports.json', {});
+      this.reported = Array.isArray(saved?.reports) ? saved.reports : [];
+    }
+    return this.reported;
   }
 
   saveServer() {
@@ -339,6 +382,8 @@ export class Game {
   }
 
   saveRecord(record) {
+    // A guest is only ever in memory. See guests.mjs.
+    if (isGuestKey(record.key)) return;
     this.store.mark(`players/${record.key}.json`, () => record.toJSON());
     this.indexDirty.add(record.key);
     this.store.mark('index.json', () => this.indexJSON());
@@ -411,8 +456,9 @@ export class Game {
     for (const [key, trip] of this.travelling) {
       if (now - trip.at > TRAVEL_GRACE_MS) this.travelling.delete(key);
     }
+    for (const key of this.guests.stale()) if (!this.byKey.has(key)) this.forgetGuest(key);
     for (const key of [...this.records.keys()]) {
-      if (this.byKey.has(key)) continue;
+      if (this.byKey.has(key) || this.guests.get(key)) continue;
       // Not written yet - a save that failed and will be tried again.
       if (this.store.dirty.has(`players/${key}.json`)) continue;
       this.records.delete(key);
@@ -619,7 +665,7 @@ export class Game {
       return;
     }
     if (!client.player) {
-      if (m.t === 'signup' || m.t === 'login' || m.t === 'resume') {
+      if (SIGN_INS.has(m.t)) {
         // Async, and a throw in there - a record that will not load, a disk
         // that will not write - would otherwise be an unhandled rejection,
         // which ends the whole server for everyone on it.
@@ -650,6 +696,7 @@ export class Game {
       // Pages from before fireworks were endless still send their stock.
       case 'rockets': return;
       case 'partyUnmark': return this.social.unmark(player, m);
+      case 'away': return this.onAway(player, m);
       case 'password': return this.onPassword(player, m);
       case 'social': return this.onSocial(player, m);
       case 'admin': return this.onAdmin(player, m);
@@ -657,12 +704,18 @@ export class Game {
         if (client.token) this.accounts.closeSession(client.token);
         this.send(client, { t: 'loggedOut' });
         client.ws.close(1000, 'signed out');
+        if (isGuestKey(player.key)) {
+          this.disconnect(client);
+          this.forgetGuest(player.key);
+        }
         return;
       // A sign-in on a socket already signed in is a form sent twice, not a
       // cheat: it is ignored, as it always was.
       case 'signup':
       case 'login':
       case 'resume':
+      case 'guest':
+      case 'platform':
         return;
       default:
         // Every type the page sends is one of the above (src/net/session.js,
@@ -706,6 +759,14 @@ export class Game {
       joinCode: !!this.config.joinCode,
       pvp: this.config.pvp,
       worlds: Object.keys(BODIES),
+      // What this server takes that an older one does not. A page sends none
+      // of it to a server that does not say so here, so either can be updated
+      // first. Nothing here is a change of protocol.
+      features: [
+        'tags', 'report', 'away',
+        ...(this.guests.open ? ['guest'] : []),
+        ...(this.config.crazygamesGameId ? ['crazygames'] : []),
+      ],
     };
   }
 
@@ -719,7 +780,8 @@ export class Game {
       // checked once the account is known, so an admin is never locked out
       // of their own server by sharing a network with somebody banned.
       const addressBanned = this.isBanned(client.address);
-      if (addressBanned && m.t === 'signup') {
+      const arriving = m.t === 'signup' || m.t === 'guest';
+      if (addressBanned && arriving) {
         this.send(client, { t: 'auth', ok: false, error: 'This address is banned from the server' });
         return;
       }
@@ -727,11 +789,11 @@ export class Game {
       // one's address while it runs - a new account is free, so otherwise it
       // would be no ban at all - but nobody who already plays from there.
       // See cheatKick.
-      const held = m.t === 'signup' ? this.cheats.heldAddress(client.address) : null;
+      const held = arriving ? this.cheats.heldAddress(client.address) : null;
       if (held) {
         this.send(client, {
           t: 'auth', ok: false,
-          error: `New accounts from this address are on hold for ${duration(held.until - this.now())} — an account here was banned by the anti-cheat`,
+          error: `${m.t === 'guest' ? 'Guests' : 'New accounts'} from this address are on hold for ${duration(held.until - this.now())} — an account here was banned by the anti-cheat`,
         });
         return;
       }
@@ -746,6 +808,22 @@ export class Game {
         if (account) token = text(m.token);
       } else if (m.t === 'signup') {
         result = await this.accounts.signup(text(m.name), text(m.password), client.address, text(m.code), text(m.adminCode));
+        // Somebody who was a guest keeps what they explored as one.
+        if (result.account) this.adoptGuest(text(m.guest), result.account);
+      } else if (m.t === 'guest') {
+        result = this.guests.enter({
+          name: text(m.name), token: text(m.token), platform: m.platform === 'crazygames' ? 'crazygames' : null,
+        }, isLoopback(client.address) ? null : client.address, (name, key) => this.guestCalled(name, key));
+        if (result.guest) {
+          result.account = result.guest;
+          token = result.token;
+        }
+      } else if (m.t === 'platform') {
+        const who = m.platform === 'crazygames' ? await this.crazygames.check(text(m.token)) : { error: 'No such platform' };
+        result = who.error ? { error: who.error } : this.accounts.crazyGames(who);
+        // Somebody who played as a guest until they signed in, for the first
+        // time, keeps what they explored.
+        if (result.fresh) this.adoptGuest(text(m.guest), result.account);
       } else {
         result = await this.accounts.login(text(m.name), text(m.password), client.address);
       }
@@ -753,16 +831,17 @@ export class Game {
         this.send(client, {
           t: 'auth', ok: false, error: result.error, expired: !!result.expired,
           ...(result.needAdminCode ? { needAdminCode: true } : {}),
+          ...(m.t === 'guest' || m.t === 'platform' ? { from: m.t } : {}),
         });
         return;
       }
       const account = result.account;
       // Made where the anti-cheat let a page go this week: it starts with
       // those kicks, so its first is no free one. See AntiCheat.inherit.
-      if (m.t === 'signup') this.cheats.inherit(account.key, client.address);
+      if (m.t === 'signup' || result.fresh) this.cheats.inherit(account.key, client.address);
       // A new account goes to disk at once: losing one to a hard stop would
       // leave somebody unable to sign in with the password they just chose.
-      if (m.t === 'signup') this.store.flush();
+      if (m.t === 'signup' || result.fresh) this.store.flush();
       if (this.bans[account.key]) {
         this.send(client, { t: 'auth', ok: false, error: `Banned: ${this.bans[account.key].reason || 'no reason given'}` });
         return;
@@ -771,20 +850,21 @@ export class Game {
       // long is left, and lifted by itself. Never an admin's (cheatKick bans
       // none, and one made an admin since is not held to it).
       const timed = this.cheats.banOf(account.key);
-      if (timed && !account.admin && !this.accounts.isConfiguredAdmin(account.name)) {
+      if (timed && !this.accounts.isAdmin(account)) {
         this.send(client, {
           t: 'auth', ok: false,
           error: `Banned by the anti-cheat for ${timed.reason} — ${duration(timed.until - this.now())} left`,
         });
         return;
       }
-      if (addressBanned && !account.admin && !this.accounts.isConfiguredAdmin(account.name)) {
+      if (addressBanned && !this.accounts.isAdmin(account)) {
         this.send(client, { t: 'auth', ok: false, error: 'This address is banned from the server' });
         return;
       }
       if (!client.ws.open) return;
       const existing = this.byKey.get(account.key);
-      if (!existing && this.players.size >= this.config.maxPlayers) {
+      // Nought is no limit.
+      if (!existing && this.config.maxPlayers > 0 && this.players.size >= this.config.maxPlayers) {
         this.send(client, { t: 'auth', ok: false, error: 'The server is full — try again in a bit' });
         return;
       }
@@ -796,7 +876,7 @@ export class Game {
         this.disconnect(existing.client, { quiet: true, replaced: true });
         existing.client.ws.close(4001, 'signed in elsewhere');
       }
-      if (m.remember !== false && !token) token = this.accounts.openSession(account);
+      if (m.remember !== false && !token && !account.tag) token = this.accounts.openSession(account);
       client.token = token;
       this.accounts.touch(account);
       this.join(client, account, token);
@@ -809,9 +889,11 @@ export class Game {
     // Your colour is yours — unless somebody online now is wearing nearly the
     // same one. Then you get a new one, for good, so the two of you can be
     // told apart on the locator bar and the map.
-    const online = [...this.players.values()].filter((p) => p.key !== account.key).map((p) => p.colour);
-    if (online.some((c) => colourDistance(c, account.colour) < TWIN_DISTANCE)) {
-      account.colour = distinctColour(online);
+    // Everybody from CrazyGames is their one colour, and stays it.
+    const online = [...this.players.values()].filter((p) => p.key !== account.key && !p.crazy).map((p) => p.colour);
+    const crazy = account.tag === 'crazygames' || account.platform === 'crazygames';
+    if (!crazy && (!account.colour || online.some((c) => colourDistance(c, account.colour) < TWIN_DISTANCE))) {
+      account.colour = distinctColour([...Object.values(PLATFORM_COLOURS), ...online]);
       this.accounts.save();
     }
     const record = this.record(account.key);
@@ -824,6 +906,16 @@ export class Game {
       key: account.key,
       name: account.name,
       colour: account.colour,
+      /** 'guest', 'crazygames' or none: who they are besides their name. See protocol.js, taggedName. */
+      tag: account.tag ?? null,
+      /** Playing from CrazyGames, signed in there or not. That version has no voice. */
+      crazy,
+      /** Their name as it is said, with the tag, and as it is typed to mean them. */
+      shown: taggedName(account),
+      handle: handleOf(account),
+      /** Until when the page is behind something else: see onAway. */
+      awayUntil: 0,
+      lastAwayAt: -Infinity,
       /**
        * An admin's account, and whether its powers are unlocked: with an
        * admin access code set (config.adminCode), only once this browser has
@@ -954,7 +1046,7 @@ export class Game {
       ok: true,
       token,
       you: {
-        id: player.id, name: player.name, colour: player.colour,
+        id: player.id, name: player.name, colour: player.colour, ...tagOf(player),
         admin: player.admin, adminRole: player.adminRole, adminCode: player.adminRole && !!this.config.adminCode,
       },
       world,
@@ -989,9 +1081,9 @@ export class Game {
     this.travelling.delete(player.key);
     const arriving = !!travelled && this.now() - travelled.at < TRAVEL_GRACE_MS;
     if (arriving) {
-      if (travelled.world !== world) this.announce(`${player.name} arrived on ${BODIES[world].name}`, { kind: 'travel' });
+      if (travelled.world !== world) this.announce(`${player.shown} arrived on ${BODIES[world].name}`, { kind: 'travel' });
     } else {
-      this.announce(`${player.name} joined${world !== 'earth' ? ` on ${BODIES[world].name}` : ''}`, { kind: 'join', except: player });
+      this.announce(`${player.shown} joined${world !== 'earth' ? ` on ${BODIES[world].name}` : ''}`, { kind: 'join', except: player });
       this.tell(player, `Welcome to ${this.config.name}. ${this.config.motd}`);
     }
     // A change of world is a reload, not a coming and going: friends are not
@@ -1000,7 +1092,7 @@ export class Game {
   }
 
   rosterEntry(p) {
-    return { id: p.id, name: p.name, colour: p.colour, world: p.world, admin: p.adminRole, dead: p.dead };
+    return { id: p.id, name: p.name, colour: p.colour, world: p.world, admin: p.adminRole, dead: p.dead, ...tagOf(p), ...(p.crazy ? { voice: false } : {}) };
   }
 
   disconnect(client, { quiet = false, replaced = false } = {}) {
@@ -1023,13 +1115,14 @@ export class Game {
       player.combatUntil = 0;
       this.social.social(player.key).notices.push({
         text: by
-          ? `You left in the middle of a fight with ${by.name}, which counts as dying`
+          ? `You left in the middle of a fight with ${by.shown}, which counts as dying`
           : 'You left in the middle of a fight, which counts as dying',
         kind: 'system',
       });
     }
     this.players.delete(player.id);
     if (this.byKey.get(player.key) === player) this.byKey.delete(player.key);
+    if (!replaced) this.guests.left(player.key);
     // The clocks belong to the account, not the connection. Reloading the page
     // used to wipe the combat tag and every cooldown — and travelling always
     // reloads, so the travel cooldown never applied at all.
@@ -1062,7 +1155,7 @@ export class Game {
     }
     this.broadcast({ t: 'leave', id: player.id });
     if (!quiet && !moving) {
-      this.announce(`${player.name} left`, { kind: 'leave' });
+      this.announce(`${player.shown} left`, { kind: 'leave' });
     }
     this.social.onLeave(player, { quiet: moving });
   }
@@ -1095,6 +1188,45 @@ export class Game {
     player.record.health = player.dead ? MAX_HEALTH : player.health;
     player.record.oxygen = player.dead ? OXYGEN_SECONDS : player.oxygen;
     this.saveRecord(player.record);
+  }
+
+  /* ------------------------------------------------------------- guests */
+
+  /** Is a guest in the game, other than `except`, called this? One on the way to another world still is. */
+  guestCalled(name, except = null) {
+    const now = this.now();
+    for (const guest of this.guests.list.values()) {
+      if (guest.key === except || !Guests.same(guest.name, name)) continue;
+      const trip = this.travelling.get(guest.key);
+      if (this.byKey.has(guest.key) || (trip && now - trip.at < TRAVEL_GRACE_MS)) return true;
+    }
+    return false;
+  }
+
+  /** A guest gone for good: signed out, banned, or away for a day. */
+  forgetGuest(key) {
+    this.guests.drop(key);
+    this.social.forget(key);
+    for (const map of [this.records, this.carried, this.travelling, this.sharedBudget]) map.delete(key);
+  }
+
+  /** What a guest explored becomes the new account's. */
+  adoptGuest(token, account) {
+    const guest = this.guests.byToken(token);
+    if (!guest) return;
+    const online = this.byKey.get(guest.key);
+    if (online) {
+      this.disconnect(online.client, { quiet: true });
+      online.client.ws.close(4001, 'signed in elsewhere');
+    }
+    const record = this.records.get(guest.key);
+    if (record) {
+      const mine = new PlayerRecord(account.key, JSON.parse(JSON.stringify(record.toJSON())));
+      delete mine.social;
+      this.records.set(account.key, mine);
+      this.saveRecord(mine);
+    }
+    this.forgetGuest(guest.key);
   }
 
   isBanned(address) {
@@ -1472,6 +1604,8 @@ export class Game {
     const s = decodeState(m);
     if (!s) return;
     const now = this.now();
+    // Playing again, whether it said so or not.
+    if (player.awayUntil) this.comeBack(player);
     if (player.pending) {
       // Waiting for the page to arrive somewhere the server sent it. Anything
       // it says before then is about where it was, which no longer matters.
@@ -1943,7 +2077,8 @@ export class Game {
     if (fresh.length) {
       this.saveRecord(player.record);
       this.toWatchers(player, 'explored', { t: 'explored+', name: player.key, world: player.world, keys: fresh });
-      this.addShared(player.world, fresh, player);
+      // A guest's is theirs, and not part of what everybody has explored.
+      if (player.tag !== 'guest') this.addShared(player.world, fresh, player);
     }
     if (leg) live.trail.break();
     const point = live.trail.record(s.lat, s.lon);
@@ -1961,6 +2096,24 @@ export class Game {
       lon: where.lon,
       alt: where.alt ?? null,
     });
+  }
+
+  /** The page stopped for something in front of it, or is back. */
+  onAway(player, m) {
+    if (!m.on) return this.comeBack(player);
+    const now = this.now();
+    if (this.inCombat(player) || now - player.lastAwayAt < AWAY_EVERY_MS) return;
+    player.lastAwayAt = now;
+    player.awayUntil = now + AWAY_MAX_MS;
+  }
+
+  comeBack(player) {
+    if (this.isAway(player)) player.immuneUntil = Math.max(player.immuneUntil, this.now() + AWAY_GRACE_MS);
+    player.awayUntil = 0;
+  }
+
+  isAway(player) {
+    return player.awayUntil > this.now();
   }
 
   onArrived(player, m) {
@@ -2038,7 +2191,7 @@ export class Game {
     this.travelling.set(player.key, { at: this.now(), world: from });
     this.broadcast({ t: 'moved', id: player.id, world });
     this.send(player.client, { t: 'travelled', world, reason });
-    if (reason !== 'tpa' && reason !== 'party') this.announce(`${player.name} left for ${BODIES[world].name}`, { kind: 'travel' });
+    if (reason !== 'tpa' && reason !== 'party') this.announce(`${player.shown} left for ${BODIES[world].name}`, { kind: 'travel' });
     this.social.follow(player, { world, ...next.pos, host: to?.host }, reason);
     return true;
   }
@@ -2146,6 +2299,7 @@ export class Game {
     }
     if (!target || target === attacker || target.world !== attacker.world) return;
     if (attacker.dead || target.dead || attacker.pending || target.pending) return;
+    if (this.isAway(attacker) || this.isAway(target)) return;
     if (!attacker.state || !target.state) return;
     if (attacker.item !== SWORD_SLOT) return;
     if (!this.config.pvp) return this.tell(attacker, 'PvP is off on this server', 'error');
@@ -2327,7 +2481,7 @@ export class Game {
       amount,
       health: player.health,
       cause,
-      by: by ? { id: by.id, name: by.name } : null,
+      by: by ? { id: by.id, name: by.name, ...tagOf(by) } : null,
       kb,
       crit,
     });
@@ -2349,9 +2503,9 @@ export class Game {
     if (by) by.record.stats.kills += 1;
     this.saveRecord(player.record);
     if (by) this.saveRecord(by.record);
-    const message = deathMessage(player.name, cause, by?.name);
+    const message = deathMessage(player.shown, cause, by?.shown);
     const { kills, deaths } = player.record.stats;
-    this.send(player.client, { t: 'died', cause, by: by ? { id: by.id, name: by.name } : null, message, stats: { kills, deaths } });
+    this.send(player.client, { t: 'died', cause, by: by ? { id: by.id, name: by.name, ...tagOf(by) } : null, message, stats: { kills, deaths } });
     this.broadcast({ t: 'dead', id: player.id }, { except: player });
     this.announce(message, { kind: 'death' });
     for (const [id, request] of this.requests) {
@@ -2423,11 +2577,11 @@ export class Game {
     if (from.dead) return this.tell(from, 'Respawn first', 'error');
     // Dying ends every request a player has, so one sent to somebody dead
     // would only end the moment they answered it.
-    if (to.dead) return this.tell(from, `${to.name} is dead — ask again when they respawn`, 'error');
+    if (to.dead) return this.tell(from, `${to.shown} is dead — ask again when they respawn`, 'error');
     if (this.inCombat(from)) return this.tell(from, 'Not in the middle of a fight', 'error');
     const last = from.lastRequestAt.get(to.key) ?? -Infinity;
     if (now - last < TPA_COOLDOWN_S * 1000) {
-      return this.tell(from, `Wait ${Math.ceil(TPA_COOLDOWN_S - (now - last) / 1000)} s before asking ${to.name} again`, 'error');
+      return this.tell(from, `Wait ${Math.ceil(TPA_COOLDOWN_S - (now - last) / 1000)} s before asking ${to.shown} again`, 'error');
     }
     from.lastRequestAt.set(to.key, now);
     // One request between any two people at a time: asking again replaces it.
@@ -2444,14 +2598,14 @@ export class Game {
       t: 'tpreq',
       id,
       kind,
-      from: { id: from.id, name: from.name, colour: from.colour, world: from.world },
+      from: { id: from.id, name: from.name, colour: from.colour, world: from.world, ...tagOf(from) },
       expiresIn: TPA_TIMEOUT_S,
     });
     this.tell(to, kind === 'tpa'
-      ? `${from.name} wants to teleport to you. /tpaccept or /tpdeny — ${TPA_TIMEOUT_S} s`
-      : `${from.name} wants you to teleport to them. /tpaccept or /tpdeny — ${TPA_TIMEOUT_S} s`, 'request');
-    this.send(from.client, { t: 'tpsent', id, kind, to: { id: to.id, name: to.name }, expiresIn: TPA_TIMEOUT_S });
-    this.tell(from, `Asked ${to.name}. They have ${TPA_TIMEOUT_S} s to answer — /tpacancel to take it back`);
+      ? `${from.shown} wants to teleport to you. /tpaccept or /tpdeny — ${TPA_TIMEOUT_S} s`
+      : `${from.shown} wants you to teleport to them. /tpaccept or /tpdeny — ${TPA_TIMEOUT_S} s`, 'request');
+    this.send(from.client, { t: 'tpsent', id, kind, to: { id: to.id, name: to.name, ...tagOf(to) }, expiresIn: TPA_TIMEOUT_S });
+    this.tell(from, `Asked ${to.shown}. They have ${TPA_TIMEOUT_S} s to answer — /tpacancel to take it back`);
     if (auto) this.autoAccept(this.requests.get(id));
   }
 
@@ -2463,7 +2617,7 @@ export class Game {
    */
   autoAccept(request) {
     if (!request || this.whyNot(request, request.to)) return false;
-    this.tell(request.to, `Accepted ${request.from.name}'s request (you accept teleport requests from friends)`);
+    this.tell(request.to, `Accepted ${request.from.shown}'s request (you accept teleport requests from friends)`);
     this.carryOut(request);
     return true;
   }
@@ -2475,12 +2629,12 @@ export class Game {
     const host = kind === 'tpa' ? to : from;
     if (mover.dead || host.dead) return 'Too late — somebody died';
     if (this.inCombat(mover)) {
-      return `${mover === player ? 'You are' : `${mover.name} is`} in a fight — try again in a few seconds`;
+      return `${mover === player ? 'You are' : `${mover.shown} is`} in a fight — try again in a few seconds`;
     }
     // Nor to somebody still arriving: where they are is where the server sent
     // them, not yet where they are, and their height is not yet one it knows.
     if (!host.state || host.pending) {
-      return `${host === player ? 'You have' : `${host.name} has`} not landed yet — try again in a moment`;
+      return `${host === player ? 'You have' : `${host.shown} has`} not landed yet — try again in a moment`;
     }
     return null;
   }
@@ -2491,20 +2645,12 @@ export class Game {
    * then the newest one it begins.
    */
   findRequest(player, name, { sent = false } = {}) {
-    const wanted = name ? nameKey(name) : '';
-    let exact = null;
-    let partial = null;
-    for (const request of this.requests.values()) {
-      const mine = sent ? request.from === player : request.to === player;
-      if (!mine) continue;
-      const other = sent ? request.to : request.from;
-      if (other.key === wanted || !wanted) {
-        if (!exact || request.id > exact.id) exact = request;
-      } else if (other.key.startsWith(wanted) && (!partial || request.id > partial.id)) {
-        partial = request;
-      }
-    }
-    return exact ?? partial;
+    const waiting = [...this.requests.values()]
+      .filter((request) => (sent ? request.from === player : request.to === player))
+      .sort((a, b) => b.id - a.id);
+    if (!name) return waiting[0] ?? null;
+    const key = this.pickKey(waiting.map((request) => (sent ? request.to : request.from).key), name);
+    return waiting.find((request) => (sent ? request.to : request.from).key === key) ?? null;
   }
 
   acceptRequest(player, name) {
@@ -2545,8 +2691,8 @@ export class Game {
       // Who is being visited: a party comes along only to one of its own.
       host: host.key,
     };
-    this.tell(mover, `Teleporting to ${host.name}`);
-    this.tell(host, `${mover.name} is on the way`);
+    this.tell(mover, `Teleporting to ${host.shown}`);
+    this.tell(host, `${mover.shown} is on the way`);
     this.teleport(mover, to3, 'tpa');
   }
 
@@ -2570,17 +2716,17 @@ export class Game {
     for (const p of [from, to]) {
       if (this.players.get(p.id) === p) this.send(p.client, { t: 'tpreq-end', id, reason });
     }
-    if (reason === 'denied') this.tell(from, `${to.name} said no`);
+    if (reason === 'denied') this.tell(from, `${to.shown} said no`);
     if (reason === 'expired') {
-      this.tell(from, `${to.name} did not answer in time`);
-      this.tell(to, `The request from ${from.name} ran out`);
+      this.tell(from, `${to.shown} did not answer in time`);
+      this.tell(to, `The request from ${from.shown} ran out`);
     }
-    if (reason === 'cancelled') this.tell(to, `${from.name} took the request back`);
+    if (reason === 'cancelled') this.tell(to, `${from.shown} took the request back`);
     // Whoever is still here hears why it ended, not just that it did.
     if (gone && (reason === 'died' || reason === 'left')) {
       const other = gone === from ? to : from;
       if (this.players.get(other.id) === other) {
-        this.tell(other, `${gone.name} ${reason === 'died' ? 'died' : 'left'} — the teleport request is off`);
+        this.tell(other, `${gone.shown} ${reason === 'died' ? 'died' : 'left'} — the teleport request is off`);
       }
     }
   }
@@ -2605,8 +2751,66 @@ export class Game {
     // Cut to fit, a command could do something other than what was typed:
     // /password would set the first 117 characters of a new one.
     if (command) return runCommand(this, player, { ...command, cut: whole.length > text.length });
+    text = this.clean(text);
+    this.heardFrom(player, text);
     this.broadcast({ t: 'chat', kind: 'chat', from: this.speaker(player), text });
   }
+
+  /** What one player shows another, without the words that are not for everybody. */
+  clean(text) {
+    return this.config.chatFilter === false ? text : cleanText(text);
+  }
+
+  /* ------------------------------------------------------------ reports */
+
+  /**
+   * Something a player said, kept a while in case somebody reports them: the
+   * last few lines, with who else heard it if it was not everybody, so a
+   * report has only what the one reporting could see.
+   */
+  heardFrom(player, text, { kind = 'chat', to = null } = {}) {
+    let said = this.said.get(player.key);
+    if (!said) this.said.set(player.key, (said = { lines: [] }));
+    Object.assign(said, { name: player.name, tag: player.tag, shown: player.shown, at: this.now() });
+    said.lines.push({ at: this.now(), kind, text, to });
+    if (said.lines.length > SAID_KEPT * 3) said.lines.splice(0, said.lines.length - SAID_KEPT * 3);
+  }
+
+  /** Somebody to report: in the game, or who said something and left. */
+  reportable(text) {
+    const here = this.findPlayer(text);
+    if (here) return here;
+    const { tag, name } = splitHandle(text);
+    const wanted = nameKey(name);
+    const gone = [...this.said].filter(([key, s]) => !this.byKey.has(key) && nameKey(s.name) === wanted && (!tag || s.tag === tag));
+    if (gone.length !== 1) return null;
+    const [key, s] = gone[0];
+    return { key, name: s.name, tag: s.tag, shown: s.shown };
+  }
+
+  report(player, target, reason) {
+    const now = this.now();
+    if (target.key === player.key) return this.tell(player, 'That is you', 'error');
+    const times = (this.reportTimes.get(player.key) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+    if (times.length >= REPORTS_PER_10_MIN) return this.tell(player, 'That is enough reports for now - they have all been kept', 'error');
+    times.push(now);
+    this.reportTimes.set(player.key, times);
+    const heard = (this.said.get(target.key)?.lines ?? [])
+      .filter((l) => now - l.at < SAID_FOR_MS && (!l.to || l.to.includes(player.key)))
+      .slice(-SAID_KEPT).map(({ at, kind, text }) => ({ at, kind, text }));
+    const reports = this.reports();
+    reports.push({
+      at: now, by: player.shown, byKey: player.key, about: target.shown, aboutKey: target.key,
+      reason: this.clean(String(reason ?? '').slice(0, 200)), said: heard,
+    });
+    if (reports.length > REPORTS_KEPT) reports.splice(0, reports.length - REPORTS_KEPT);
+    this.store.mark('reports.json', () => ({ version: 1, reports: this.reports() }));
+    this.store.flush();
+    console.log(`[terraglide] report: ${player.shown} reported ${target.shown}`);
+    this.tell(player, `Reported ${target.shown}. Whoever runs the server will see it, with what they said. /mute stops you seeing them`);
+    this.tellAdmins(`${player.shown} reported ${target.shown}${reason ? `: ${reports[reports.length - 1].reason}` : ''}. /reports shows the latest`, player);
+  }
+
 
   /**
    * A friend or party action from the players panel - the same as the
@@ -2660,23 +2864,66 @@ export class Game {
   }
 
   speaker(player) {
-    return { id: player.id, name: player.name, colour: player.colour, world: player.world };
+    return { id: player.id, name: player.name, colour: player.colour, world: player.world, ...tagOf(player) };
   }
 
-  /** Find an online player by name, forgiving case and an unambiguous prefix. */
+  /** Whoever a key is, in the game or not, as far as anybody can be told: name and tag. */
+  known(key) {
+    return this.byKey.get(key) ?? this.accounts.get(key) ?? this.guests.get(key);
+  }
+
+  nameFor(key) {
+    const who = this.known(key);
+    return who ? taggedName(who) : key;
+  }
+
+  /**
+   * Which of these players a name means. Two can have the same name - an
+   * account, a guest, somebody from CrazyGames - and then the plain name is
+   * the account, and `guest:Alex` the guest. After whole names, the first in
+   * the list one begins.
+   */
+  pickKey(keys, text) {
+    const { tag, name } = splitHandle(text);
+    const wanted = nameKey(name);
+    if (!wanted) return null;
+    const all = keys.map((key) => ({ key, who: this.known(key) })).filter(({ who }) => !tag || who?.tag === tag);
+    const named = ({ key, who }) => nameKey(who?.name ?? key);
+    return (all.find((e) => e.key === wanted)
+      ?? all.find((e) => named(e) === wanted && !e.who?.tag)
+      ?? all.find((e) => named(e) === wanted)
+      ?? all.find((e) => named(e).startsWith(wanted)))?.key ?? null;
+  }
+
+  /**
+   * Find an online player by name, forgiving case and an unambiguous prefix.
+   * An account's name is that account's: with it offline, a guest who has the
+   * same name is not taken for it - a whisper meant for a friend went to a
+   * stranger - and has to be asked for as one.
+   */
   findPlayer(name) {
-    const wanted = nameKey(name ?? '');
+    const { tag, name: bare } = splitHandle(name);
+    const wanted = nameKey(bare);
     if (!wanted) return null;
     const exact = this.byKey.get(wanted);
-    if (exact) return exact;
-    const matches = this.playersStarting(wanted);
+    if (exact && !tag) return exact;
+    const called = this.playersCalled(wanted, tag);
+    if (called.length) {
+      if (!tag && this.accounts.get(wanted)) return null;
+      return called.length === 1 ? called[0] : null;
+    }
+    const matches = this.playersStarting(wanted, tag);
     return matches.length === 1 ? matches[0] : null;
   }
 
-  playersStarting(wanted) {
+  playersCalled(wanted, tag = null) {
+    return [...this.players.values()].filter((p) => nameKey(p.name) === wanted && (!tag || p.tag === tag));
+  }
+
+  playersStarting(wanted, tag = null) {
     const matches = [];
     for (const player of this.players.values()) {
-      if (player.key.startsWith(wanted)) matches.push(player);
+      if (nameKey(player.name).startsWith(wanted) && (!tag || player.tag === tag)) matches.push(player);
     }
     matches.sort((a, b) => a.name.localeCompare(b.name));
     return matches;
@@ -2684,20 +2931,37 @@ export class Game {
 
   nobodyCalled(name) {
     const typed = String(name ?? '').slice(0, 32);
-    const wanted = nameKey(typed);
-    const matches = wanted ? this.playersStarting(wanted) : [];
+    const { tag, name: bare } = splitHandle(typed);
+    const wanted = nameKey(bare);
+    const matches = wanted ? this.playersStarting(wanted, tag) : [];
+    if (matches.length && !tag && this.accounts.get(wanted) && this.playersCalled(wanted).length) {
+      return `${typed} is not online - to mean the other player with that name, type ${this.playersCalled(wanted).map((p) => p.handle).join(' or ')}`;
+    }
     if (matches.length > 1) {
-      const names = matches.slice(0, 5).map((p) => p.name).join(', ');
+      const names = matches.slice(0, 5).map((p) => p.handle).join(', ');
       return `${typed} could be ${names}${matches.length > 5 ? ', …' : ''} — type more of the name`;
     }
     return `Nobody called ${typed} is online`;
+  }
+
+  /** Somebody an admin means, in the game or an account: { key, name }. */
+  findAnybody(text) {
+    const { tag, name } = splitHandle(text);
+    if (!tag) {
+      const account = this.accounts.get(name);
+      if (account) return { key: account.key, name: taggedName(account), account };
+    }
+    const here = this.findPlayer(text);
+    if (here && (tag || nameKey(here.name) === nameKey(name))) return { key: here.key, name: here.shown, account: here.tag === 'guest' ? null : here.account, guest: here.tag === 'guest' };
+    const away = tag ? this.accounts.onPlatform(tag, name) : null;
+    return away ? { key: away.key, name: taggedName(away), account: away } : null;
   }
 
   kick(player, reason) {
     this.send(player.client, { t: 'kick', reason });
     player.client.ws.close(4000, reason.slice(0, 100));
     this.disconnect(player.client, { quiet: true });
-    this.announce(`${player.name} was disconnected: ${reason}`, { kind: 'leave' });
+    this.announce(`${player.shown} was disconnected: ${reason}`, { kind: 'leave' });
   }
 
   /* ---------------------------------------------------------- anti-cheat */
@@ -2770,7 +3034,7 @@ export class Game {
     const tail = length
       ? ` and banned for ${length} (kick ${strikes} this week${address ? '; new accounts from their address held too' : ''})`
       : player.adminRole && strikes > 1 ? ` (kick ${strikes} this week; not banned: an admin)` : ` (kick ${strikes} this week)`;
-    this.tellAdmins(`Anti-cheat: ${player.name} was kicked for ${says}${tail} — score ${Math.round(score)}: ${counts}. /cheats ${player.name}, /pardon ${player.name}`, player);
+    this.tellAdmins(`Anti-cheat: ${player.shown} was kicked for ${says}${tail} — score ${Math.round(score)}: ${counts}. /cheats ${player.handle}, /pardon ${player.handle}`, player);
     const reason = `${says[0].toUpperCase()}${says.slice(1)}${length ? ` — banned for ${length}` : ''}`;
     this.kick(player, reason);
   }
@@ -2887,6 +3151,7 @@ export class Game {
     const players = [...this.players.values()]
       .map((p) => ({
         name: p.name,
+        ...tagOf(p),
         world: p.world,
         health: Math.max(0, Math.round(p.health)),
         dead: !!p.dead,
@@ -2901,7 +3166,7 @@ export class Game {
     }
     for (const key of this.cheats.book.keys()) {
       const ban = this.cheats.banOf(key);
-      if (ban) bans.push({ name: this.accounts.get(key)?.name ?? key, reason: ban.reason ?? '', leftS: Math.ceil((ban.until - now) / 1000), kind: 'anticheat' });
+      if (ban) bans.push({ name: this.nameFor(key), reason: ban.reason ?? '', leftS: Math.ceil((ban.until - now) / 1000), kind: 'anticheat' });
     }
     const explored = {};
     for (const [world, shared] of this.shared) explored[world] = shared.map.cells.size;
@@ -2918,11 +3183,15 @@ export class Game {
         accounts: this.accounts.all().length,
         upS: Math.round((now - this.startedAt) / 1000),
         code: !!this.config.adminCode,
+        guests: this.guests.open,
+        crazygamesGameId: this.config.crazygamesGameId ?? '',
         explored,
       },
       players,
       bans: bans.slice(0, 200),
       kickAt: KICK_AT,
+      // What players reported, newest first.
+      reports: this.reports().slice(-20).reverse().map(({ at, by, about, reason, said }) => ({ at, by, about, reason, said })),
       // The anti-cheat's latest lines, newest first.
       log: this.cheats.recentLines(15),
     };
@@ -2951,11 +3220,18 @@ export class Game {
         said.push('the welcome message changed');
       }
     }
+    if (typeof m.crazygamesGameId === 'string' && /^[A-Za-z0-9_-]{0,64}$/.test(m.crazygamesGameId.trim())) {
+      const id = m.crazygamesGameId.trim();
+      if (id !== (this.config.crazygamesGameId ?? '')) {
+        this.settings.crazygamesGameId = this.config.crazygamesGameId = id;
+        said.push(id ? 'CrazyGames accounts on' : 'CrazyGames accounts off');
+      }
+    }
     if (said.length) {
       this.saveServer();
       this.store.flush();
       console.log(`[terraglide] admin: ${player.name}: ${said.join(', ')}`);
-      this.tellAdmins(`${player.name}: ${said.join(', ')}`, player);
+      this.tellAdmins(`${player.shown}: ${said.join(', ')}`, player);
     }
     this.send(player.client, this.adminState());
   }
@@ -2986,6 +3262,7 @@ export class Game {
     } else {
       // Read one at a time and let go: see loadIndex.
       for (const key of this.knownOn(world)) {
+        if (isGuestKey(key)) continue;
         this.peek(key).on(world).explored.eachRun((z, y, x, length) => cells.addRun(z, y, x, length));
       }
     }
@@ -3165,7 +3442,8 @@ export class Game {
     };
     for (const key of this.index.keys()) consider(key);
     // Somebody new, whose first save has not happened yet.
-    for (const key of this.records.keys()) consider(key);
+    // A guest is known while they are in the game and no longer.
+    for (const key of this.records.keys()) if (!isGuestKey(key) || this.byKey.has(key)) consider(key);
     return keys;
   }
 
@@ -3191,11 +3469,12 @@ export class Game {
   sendAtlas(viewer) {
     const known = this.knownOn(viewer.world).length - 1;
     const players = this.atlasKeys(viewer).map((key) => {
-      const account = this.accounts.get(key);
+      const account = this.accounts.get(key) ?? this.guests.get(key);
       const [explored = 0, trailPoints = 0] = this.countsOn(key, viewer.world);
       return {
         name: account?.name ?? key,
         key,
+        ...(account?.tag ? { tag: account.tag } : {}),
         colour: account?.colour ?? '#999999',
         online: this.byKey.has(key),
         explored,
@@ -3252,6 +3531,8 @@ export class Game {
     }
     const to = this.players.get(Number(m.to));
     if (!to || to === player) return;
+    // No voice to or from a page that has none.
+    if (player.crazy || to.crazy) return;
     const kind = String(m.kind ?? '');
     const data = voiceData(kind, m.data);
     if (!data) return;
@@ -3292,7 +3573,7 @@ export class Game {
    * otherwise changes nothing.
    */
   tickOxygen(player, dt, now) {
-    if (player.dead || !player.state || player.pending) return;
+    if (player.dead || !player.state || player.pending || this.isAway(player)) return;
     const before = player.oxygen;
     const body = BODIES[player.world];
     if (!body || body.breathable || this.nearAir(player)) {
@@ -3398,9 +3679,10 @@ export class Game {
       this.store.flush();
       this.evictRecords();
       // Budgets nobody has used for a while.
-      for (const map of [this.chatTimes, this.socialTimes]) {
-        for (const [key, times] of map) if (!times.length || now - times[times.length - 1] > 60000) map.delete(key);
+      for (const map of [this.chatTimes, this.socialTimes, this.reportTimes]) {
+        for (const [key, times] of map) if (!times.length || now - times[times.length - 1] > 10 * 60000) map.delete(key);
       }
+      for (const [key, said] of this.said) if (now - said.at > SAID_FOR_MS) this.said.delete(key);
     }
   }
 

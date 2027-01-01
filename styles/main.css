@@ -1468,6 +1468,19 @@ input[type='checkbox'] {
   min-height: 0;
 }
 
+/* Under the map, nothing at all until something is put in it. */
+.ad-slot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+
+.ad-slot[hidden] {
+  display: none;
+}
+
 .worldmap-canvas-wrap {
   position: relative;
   min-width: 0;
@@ -2509,6 +2522,13 @@ body.touch-active:not(.sword-out) .hud-crosshair {
   gap: 4px;
   font-size: 11px;
   color: var(--text-dim);
+}
+
+.players-ticks {
+  display: flex;
+  flex-basis: 100%;
+  gap: 14px;
+  padding-left: 16px;
 }
 
 .players-help,

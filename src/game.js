@@ -71,12 +71,15 @@ import { WorldMap } from './ui/worldmap.js';
 import { BOOT, ONLINE, takeRelaunchReason } from './core/boot.js';
 import { BODIES, BODY, ON_EARTH } from './geo/bodies.js';
 import { describePlace, randomFeature } from './geo/gazetteer.js';
-import { ATTACK_COOLDOWN_S, LANDER_EVERY_S, REACH_M, REFILL_AGL_M, REFILL_M, SWORD_SLOT } from './net/protocol.js';
+import { ATTACK_COOLDOWN_S, COMBAT_TAG_S, LANDER_EVERY_S, REACH_M, REFILL_AGL_M, REFILL_M, SWORD_SLOT, taggedName } from './net/protocol.js';
 import { OnlineSession, SOCIAL_PREFS, markPrefUnsent } from './net/session.js';
 import { findTarget } from './player/combat.js';
 import { ChatBox } from './ui/chat.js';
 import { DeathScreen } from './ui/deathScreen.js';
 import { AdminPanel } from './ui/adminPanel.js';
+import { interlude } from './core/ads.js';
+import { keybinds } from './core/keybinds.js';
+import { HAS_VOICE, PLATFORM, platformEvent, soundAllowed } from './core/platform.js';
 import { OnlinePanel } from './ui/onlinePanel.js';
 import { PlayersPanel, RequestPrompts, askMarkName } from './ui/playersPanel.js';
 import { TeleportMenu } from './ui/teleportMenu.js';
@@ -381,15 +384,20 @@ export class Game {
       });
     }
     this.onlinePanel = new OnlinePanel(ui, this.session);
-    this.travelPanel = new TravelPanel(ui, { session: this.session, canLeave: () => this.canLeaveWorld() });
+    this.travelPanel = new TravelPanel(ui, { session: this.session, canLeave: () => this.canLeaveWorld(), before: (go) => this.pauseFor('world', go) });
     this.travelPanel.onNotice = (message) => this.toast(message, 'warn');
     this.deathScreen = new DeathScreen(ui);
     if (this.session) {
       this.chat = new ChatBox(ui, this.session);
+      this.chat.onOff = () => this.toast('Chat is switched off', 'warn');
       this.playersPanel = new PlayersPanel(ui, this.session, () => ({ lat: this.player.lat, lon: this.player.lon }));
       this.playersPanel.onWhisper = (name) => {
         this.playersPanel.close();
         this.chat.show(`/msg ${name} `);
+      };
+      this.playersPanel.onReport = (name) => {
+        this.playersPanel.close();
+        this.chat.show(`/report ${name} `);
       };
       this.requestPrompts = new RequestPrompts(ui, this.session);
       // An admin's: see ui/adminPanel.js. Opened from the Online panel.
@@ -405,19 +413,7 @@ export class Game {
       // Proximity voice: peer to peer between players near each other, the
       // server only introducing them. It follows the voiceMode setting by
       // itself; see net/voice.js.
-      this.voice = new ProximityVoice({ session: this.session });
-      this.playersPanel.voice = this.voice;
-      const showVoice = () => this.hud.setVoice(this.voice.info());
-      for (const event of ['status', 'talking', 'transmit', 'speakers', 'mute']) this.voice.on(event, showVoice);
-      showVoice();
-      // A touchscreen has no key to hold: push-to-talk gets a button.
-      const showTalk = () => this.touch.showTalkButton(settings.get('voiceMode') === 'push');
-      settings.on('change', ({ key }) => key === 'voiceMode' && showTalk());
-      settings.on('bulk', showTalk);
-      showTalk();
-      this.touch.onHold = (id, down) => {
-        if (id === 'talk') this.voice.setPushed(down);
-      };
+      if (HAS_VOICE) this.startVoice();
     }
     /**
      * Your lander and the base, off Earth: the two places the suit refills,
@@ -655,9 +651,13 @@ export class Game {
     if (this.session) {
       const session = this.session;
       session.on('auth', (m) => {
-        this.toast(`Signed in to ${session.serverName} as ${m.you.name}`, 'good');
+        this.toast(`${m.you.tag === 'guest' ? 'Playing on' : 'Signed in to'} ${session.serverName} as ${taggedName(m.you)}`, 'good');
       });
-      session.on('hitConfirm', (m) => this.hud.hitMarker(m.crit));
+      session.on('hit', (m) => { if (m.by) this.lastFightAt = performance.now(); });
+      session.on('hitConfirm', (m) => {
+        this.lastFightAt = performance.now();
+        this.hud.hitMarker(m.crit);
+      });
       session.on('password', (m) => this.toast(
         m.ok ? 'Password changed — other devices have been signed out' : m.error,
         m.ok ? 'good' : 'warn',
@@ -682,7 +682,9 @@ export class Game {
         this.refreshSites();
       });
       session.on('kicked', (m) => this.toast(m.restart ? `${m.reason} — reconnecting when it is back` : `Disconnected: ${m.reason}`, 'bad'));
+      session.on('auth', () => platformEvent('online'));
       session.on('status', ({ status, detail }) => {
+        if (status === 'closed') platformEvent('offline');
         if (status === 'closed' && session.you && detail) this.toast(detail, 'warn');
       });
     }
@@ -711,6 +713,7 @@ export class Game {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.hiddenAt = performance.now();
+        this.notePlaying();
         return;
       }
       const away = (performance.now() - (this.hiddenAt ?? performance.now())) / 1000;
@@ -1289,6 +1292,81 @@ export class Game {
     }
   }
 
+  /** Proximity voice, and what shows it. Not on a page that has none. */
+  startVoice() {
+    this.voice = new ProximityVoice({ session: this.session });
+    this.playersPanel.voice = this.voice;
+    // Muted is muted, however it was done.
+    this.session.on('mute', ({ key, muted }) => {
+      const p = this.session.remote.byKey(key);
+      if (p) this.voice.mute(p.id, muted);
+    });
+    const showVoice = () => this.hud.setVoice(this.voice.info());
+    for (const event of ['status', 'talking', 'transmit', 'speakers', 'mute']) this.voice.on(event, showVoice);
+    showVoice();
+    // A touchscreen has no key to hold: push-to-talk gets a button.
+    const showTalk = () => this.touch.showTalkButton(settings.get('voiceMode') === 'push');
+    settings.on('change', ({ key }) => key === 'voiceMode' && showTalk());
+    settings.on('bulk', showTalk);
+    showTalk();
+    this.touch.onHold = (id, down) => {
+      if (id === 'talk') this.voice.setPushed(down);
+    };
+  }
+
+  /* ------------------------------------------------- stopping for something */
+
+  /**
+   * Do something that stops play anyway - respawn, leave for another world,
+   * teleport - after whatever there is to show first (core/ads.js). With
+   * nothing to show, which is nearly always, it is done at once.
+   *
+   * While something is showing the game is frozen: nothing moves, no key
+   * reaches it, and a server is told, so that nobody can hit somebody who
+   * cannot see them.
+   */
+  pauseFor(reason, then) {
+    if (this.frozen) return Promise.resolve();
+    // In a fight the server lets nobody go anywhere, nor stop.
+    const fighting = this.session && !this.player.dead && performance.now() - (this.lastFightAt ?? -Infinity) < COMBAT_TAG_S * 1000;
+    const wait = fighting ? null : interlude(reason);
+    if (!wait) return Promise.resolve(then());
+    this.freeze();
+    return Promise.resolve(wait).catch(() => {}).then(() => {
+      this.thaw();
+      return then();
+    });
+  }
+
+  freeze() {
+    this.frozen = true;
+    this.frozenAt = performance.now();
+    this.input.setSuspended(true);
+    this.uiSuspended = true;
+    this.voice?.setPushed(false);
+    this.session?.away(true);
+    this.notePlaying();
+  }
+
+  thaw() {
+    if (!this.frozen) return;
+    this.frozen = false;
+    // As a tab back from the background: see the visibilitychange listener.
+    const now = performance.now();
+    if (ONLINE) this.player.awayFor((now - this.frozenAt) / 1000);
+    this.lastTime = now;
+    this.session?.away(false);
+    this.session?.woke();
+  }
+
+  /** Whether somebody is playing just now, said once each time it changes. */
+  notePlaying() {
+    const playing = Boolean(this.running && !this.frozen && !document.hidden && !this.takingKeys);
+    if (playing === this.wasPlaying) return;
+    this.wasPlaying = playing;
+    platformEvent(playing ? 'playing' : 'stopped');
+  }
+
   /* ------------------------------------------------------------- lifecycle */
 
   async start() {
@@ -1355,11 +1433,27 @@ export class Game {
       // in the map's zoom buttons, in the worst possible place for it.
       this.toast('Starting on Low for this machine — change it in Settings » Graphics');
     }
-    if (this.help.firstRun && !ONLINE) this.help.show();
+    platformEvent('ready');
+    if (PLATFORM?.lobby) this.firstKeys();
+    else if (this.help.firstRun && !ONLINE) this.help.show();
     if (why) this.toast(why);
     if (!ON_EARTH) {
       this.toast(`${BODY.name} — ${BODY.spawn.label}. Your suit has ${Math.round(this.player.oxygen / 60)} minutes of oxygen; it refills at the base and at your lander.`);
     }
+  }
+
+  /** The first time, somewhere that starts straight in: the few keys there is no flying without. */
+  firstKeys() {
+    if (!this.help.firstRun) return;
+    this.help.markSeen();
+    const key = (id) => keybinds.labelFor(id);
+    const touch = globalThis.matchMedia?.('(pointer: coarse)').matches;
+    const lines = touch
+      ? ['The stick moves you, dragging looks round. Jump, then jump again in the air to open your wings',
+        'Rocket boosts you forward. Dive to build speed, pull up to climb']
+      : [`${key('forward')} ${key('left')} ${key('back')} ${key('right')} to move, ${key('jump')} to jump, and again in the air to open your wings`,
+        `${key('rocket')} fires a rocket. ${key('rtp')} drops you somewhere at random, ${key('worldMap')} is the map, ${key('help')} every control`];
+    lines.forEach((line, i) => setTimeout(() => this.hud.toast(line, 'info', 9000), 1500 + i * 9500));
   }
 
   /**
@@ -1456,6 +1550,12 @@ export class Game {
     // A headset's browser can call the page hidden while it draws into the
     // headset; the frames are the headset's then.
     if (document.hidden && !this.vr.presenting) return;
+    // Stopped for something in front of the game: the picture stays, and nothing else.
+    if (this.frozen) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    this.notePlaying();
     // In a headset, the head pose this frame was read with: see VRMode.
     this.vr.frameStart();
 
@@ -1942,7 +2042,8 @@ export class Game {
     const fresh = exploration.visit(player.lat, player.lon, player.altitudeAboveGround, this.seenRadius());
     // Onto everybody's map at once as well, so its count on the world map moves
     // as you fly; the server sends the same squares back, which add nothing.
-    if (fresh.length && this.session?.shared) this.session.shared.merge(fresh);
+    // Not a guest's, which are nobody's but theirs.
+    if (fresh.length && this.session?.shared && !this.session.isGuest) this.session.shared.merge(fresh);
     exploration.tick(dt);
     trail.record(player.lat, player.lon);
     trail.tick(dt);
@@ -2026,6 +2127,7 @@ export class Game {
     this.oxygenWarned = left === Infinity ? Infinity : mark ?? this.oxygenWarned;
     if (mark === undefined) return;
     this.toast(mark > 0 ? `${Math.ceil(left)} s of oxygen left — back to your lander or the base` : 'Out of oxygen', 'bad');
+    if (!soundAllowed()) return;
     try {
       this.audio ??= new AudioContext();
       const beep = this.audio.createOscillator();
@@ -2063,14 +2165,14 @@ export class Game {
       const distance = haversine(me, p.now);
       out.push({
         key: p.id,
-        name: p.name,
+        name: p.shown,
         colour: p.colour,
         sameWorld,
         distance,
         bearing: bearing(me, p.now),
         elevation: Math.atan2(p.now.alt - eyeY, Math.max(1, distance)),
         // Yours, among everybody: a ring on the compass and the locator bar.
-        tie: this.session.inParty(p.name) ? 'party' : this.session.isFriend(p.name) ? 'friend' : '',
+        tie: this.session.inParty(p) ? 'party' : this.session.isFriend(p) ? 'friend' : '',
       });
     }
     return out;
@@ -2095,7 +2197,7 @@ export class Game {
     if (!this.session) return [];
     return this.session.remote.list()
       .filter((p) => p.now && !p.dead && p.world === BOOT.world)
-      .map((p) => ({ name: p.name, colour: p.colour, lat: p.now.lat, lon: p.now.lon, heading: p.now.yaw }));
+      .map((p) => ({ name: p.shown, colour: p.colour, lat: p.now.lat, lon: p.now.lon, heading: p.now.yaw }));
   }
 
   /** Other players' discoveries and trails, where they are switched on. */
@@ -2565,7 +2667,18 @@ export class Game {
   async randomTeleport({ quiet = false, flying, reason = 'rtp' } = {}) {
     // On a server the server picks, so nobody can pick for themselves.
     if (this.session && reason !== 'spawn') {
-      this.session.randomTeleport();
+      // The server says no while it recharges, and then nothing else happens.
+      if (this.session.rtpReady) await this.pauseFor('teleport', () => this.session.randomTeleport());
+      else this.session.randomTeleport();
+      return;
+    }
+    if (reason === 'rtp' && !this.rtpBusy && !this.pausedForTeleport) {
+      this.pausedForTeleport = true;
+      try {
+        await this.pauseFor('teleport', () => this.randomTeleport({ quiet, flying, reason }));
+      } finally {
+        this.pausedForTeleport = false;
+      }
       return;
     }
     if (!ON_EARTH) {
@@ -2647,6 +2760,7 @@ export class Game {
 
   onAction(id, repeat = false) {
     if (repeat && id !== 'scaleUp' && id !== 'scaleDown') return;
+    if (this.frozen) return;
     const player = this.player;
 
     // Dead, the one thing that does anything is getting back up.
@@ -2688,6 +2802,7 @@ export class Game {
       case 'pushToTalk':
         // Voice starts off - nobody's microphone is opened unasked - so the
         // key says where it is turned on, rather than nothing at all.
+        if (!HAS_VOICE) break;
         if (this.voice && settings.get('voiceMode') === 'off') {
           if (!repeat) this.toast('Proximity voice is off — turn it on in Settings, under Online', 'warn');
         } else if (this.voice) this.voice.setPushed(true);
@@ -2902,9 +3017,14 @@ export class Game {
    * random teleport is for; anywhere else it is your lander, or the base.
    */
   respawn() {
+    if (!this.player.dead || this.frozen) return;
+    this.deathScreen.close();
+    this.pauseFor('respawn', () => this.getUp());
+  }
+
+  getUp() {
     const player = this.player;
     if (!player.dead) return;
-    this.deathScreen.close();
     if (this.session) {
       this.session.respawn();
       return;

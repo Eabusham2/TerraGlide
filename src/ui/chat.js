@@ -3,6 +3,7 @@ import { settings } from '../core/settings.js';
 import { formatDistance } from '../core/units.js';
 import { COMMANDS, NEAR_CHAT_M, findCommand } from '../net/protocol.js';
 import { BODIES } from '../geo/bodies.js';
+import { chatAllowed } from '../core/platform.js';
 import { escapeHtml } from './worldmap.js';
 
 /**
@@ -67,10 +68,18 @@ export class ChatBox {
     session.on('chat', (m) => this.receive(m));
     // /password is answered on its own rather than with a chat line.
     session.on('password', (m) => this.receive({ kind: m.ok ? 'system' : 'error', text: m.ok ? 'Password changed' : m.error }));
-    setInterval(() => this.fade(), 1000);
+    setInterval(() => {
+      this.element.hidden = !ChatBox.on;
+      this.fade();
+    }, 1000);
   }
 
   show(prefill = '') {
+    // Off where the platform, or whoever looks after the player, says so.
+    if (!ChatBox.on) {
+      this.onOff?.();
+      return;
+    }
     this.open = true;
     this.form.hidden = false;
     this.element.classList.add('open');
@@ -103,7 +112,9 @@ export class ChatBox {
         this.history.unshift(text);
         if (this.history.length > 50) this.history.pop();
       }
-      this.session.chat(text);
+      const own = /^\/(mute|unmute)\b\s*(.*)$/i.exec(text);
+      if (own) this.receive(this.session.muteCommand(own[1].toLowerCase(), own[2].trim().split(/\s+/)[0]));
+      else this.session.chat(text);
     }
     this.close();
   }
@@ -151,8 +162,11 @@ export class ChatBox {
       if (command?.name === 'travel') {
         options = Object.keys(BODIES).filter((w) => w.startsWith(last.toLowerCase()));
       } else {
-        options = this.session.players().map((p) => p.name)
-          .filter((n) => n.toLowerCase().startsWith(last.toLowerCase()));
+        // What means them, which for a guest is guest:name.
+        const typed = last.toLowerCase();
+        options = this.session.players()
+          .filter((p) => p.name.toLowerCase().startsWith(typed) || p.handle.toLowerCase().startsWith(typed))
+          .map((p) => p.handle);
       }
     }
     if (!options.length) return;
@@ -181,10 +195,12 @@ export class ChatBox {
   }
 
   receive(m) {
+    // Written down all the same, for when it is switched on.
+    this.element.hidden = !ChatBox.on;
     const line = document.createElement('div');
     line.className = `chat-line chat-${m.kind ?? 'chat'}`;
     line.dataset.at = String(performance.now());
-    const name = (who) => `<b style="--player:${escapeHtml(who.colour ?? '#ccc')}">${escapeHtml(who.name)}</b>`;
+    const name = (who) => `<b style="--player:${escapeHtml(who.colour ?? '#ccc')}">${escapeHtml(who.shown ?? who.name)}</b>`;
     const text = escapeHtml(m.text ?? '').replace(/\n/g, '<br>');
     switch (m.kind) {
       case 'chat':
@@ -194,10 +210,10 @@ export class ChatBox {
         line.innerHTML = `<em>nearby</em> ${name(m.from)} ${text}`;
         break;
       case 'whisper':
-        line.innerHTML = `<em>${escapeHtml(m.from.name)} whispers</em> ${text}`;
+        line.innerHTML = `<em>${escapeHtml(m.from.shown)} whispers</em> ${text}`;
         break;
       case 'whisperSent':
-        line.innerHTML = `<em>to ${escapeHtml(m.to.name)}</em> ${text}`;
+        line.innerHTML = `<em>to ${escapeHtml(m.to.shown)}</em> ${text}`;
         break;
       case 'me':
         line.innerHTML = `* ${name(m.from)} ${text}`;
@@ -225,6 +241,11 @@ export class ChatBox {
       const old = now - Number(line.dataset.at) > FADE_MS;
       line.classList.toggle('faded', old && !this.open);
     }
+  }
+
+  /** Is chat shown at all: by this player's settings, and by wherever they play from. */
+  static get on() {
+    return settings.get('showChat') !== false && chatAllowed();
   }
 
   /** The keys that open it, for the hint on the HUD. */

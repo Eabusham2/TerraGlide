@@ -771,7 +771,7 @@ export class HUD {
     if (button) button.hidden = !supported;
   }
 
-  toast(message, tone = 'info') {
+  toast(message, tone = 'info', ms = 2600) {
     const host = this.refs.toasts;
     const node = document.createElement('div');
     node.className = `toast toast-${tone}`;
@@ -780,7 +780,7 @@ export class HUD {
     setTimeout(() => {
       node.classList.add('leaving');
       setTimeout(() => node.remove(), 320);
-    }, 2600);
+    }, ms);
     while (host.children.length > 4) host.removeChild(host.firstChild);
   }
 }

@@ -4,7 +4,7 @@ import { formatDistance } from '../core/units.js';
 import { BOOT } from '../core/boot.js';
 import { BODIES } from '../geo/bodies.js';
 import { bearing, haversine } from '../geo/mercator.js';
-import { MAX_HEALTH, TPA_TIMEOUT_S } from '../net/protocol.js';
+import { TAG_LABELS, MAX_HEALTH, TPA_TIMEOUT_S } from '../net/protocol.js';
 import { escapeHtml } from './worldmap.js';
 
 /**
@@ -87,11 +87,11 @@ export class TeleportMenu {
       const w = this.waiting;
       if (!w) return;
       // A request to somebody else, from the chat box, is not this one.
-      if (m.to.name.toLowerCase() !== w.name.toLowerCase()) return;
+      if (m.to.key !== w.key) return;
       this.waiting = null;
       // In the server's spelling of the name, which is how the other player
       // will see it.
-      this.onSent?.(`${w.mode === 'tpa' ? 'Asked to go to' : 'Asked to bring'} ${m.to.name} — they have ${TPA_TIMEOUT_S} s`);
+      this.onSent?.(`${w.mode === 'tpa' ? 'Asked to go to' : 'Asked to bring'} ${m.to.shown} — they have ${TPA_TIMEOUT_S} s`);
     });
     session.on('chat', (m) => {
       const w = this.waiting;
@@ -277,10 +277,10 @@ export class TeleportMenu {
     const p = this.session.remote.get(id);
     const mode = this.modes.find((m) => m.id === this.mode) ?? MODES[0];
     if (!p) return;
-    this.waiting = mode.admin ? null : { name: p.name, mode: mode.id, at: performance.now() };
-    this.session.chat(mode.command(p.name, this.session.you?.name ?? ''));
+    this.waiting = mode.admin ? null : { key: p.key, name: p.name, mode: mode.id, at: performance.now() };
+    this.session.chat(mode.command(p.handle, this.session.you?.handle ?? ''));
     this.close();
-    if (mode.admin) this.onSent?.(`${mode.label} — ${p.name}`);
+    if (mode.admin) this.onSent?.(`${mode.label} — ${p.shown}`);
   }
 
   render() {
@@ -298,7 +298,7 @@ export class TeleportMenu {
         ? list.map(({ p }, i) => `
           <li data-player="${p.id}" data-index="${i}" role="option" style="--player:${escapeHtml(p.colour)}">
             <i class="players-dot"></i>
-            <span class="tp-name">${highlight(p.name, this.query)}${p.admin ? ' <em>admin</em>' : ''}</span>
+            <span class="tp-name">${p.badge ? `${escapeHtml(TAG_LABELS[p.badge])} ` : ''}${highlight(p.name, this.query)}${p.admin ? ' <em>admin</em>' : ''}</span>
             <span class="tp-where" data-where></span>
             <span class="tp-hearts" data-hearts></span>
           </li>`).join('')
@@ -355,9 +355,9 @@ export class TeleportMenu {
     if (key !== this.outgoingBuilt) {
       this.outgoingBuilt = key;
       this.outgoingEl.innerHTML = sent.map((r) => `
-        <li data-sent="${r.id}">${r.kind === 'tpa' ? 'Asked to go to' : 'Asked to bring'} <b>${escapeHtml(r.to?.name ?? '')}</b>
+        <li data-sent="${r.id}">${r.kind === 'tpa' ? 'Asked to go to' : 'Asked to bring'} <b>${escapeHtml(r.to?.shown ?? '')}</b>
           <span class="tp-left"></span>
-          <button type="button" class="mini" data-cancel="${escapeHtml(r.to?.name ?? '')}">Take back</button></li>`).join('');
+          <button type="button" class="mini" data-cancel="${escapeHtml(r.to?.handle ?? '')}">Take back</button></li>`).join('');
     }
     for (const r of sent) {
       const label = this.outgoingEl.querySelector(`[data-sent="${r.id}"] .tp-left`);

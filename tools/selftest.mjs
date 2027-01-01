@@ -16438,6 +16438,48 @@ console.log('\nthe grain has no pattern in it');
   ok(`and every patch of it as light as the next  (within ${(worst * 100).toFixed(1)}%)`, worst < 0.05);
 }
 
+console.log('\nother places the game is played from');
+{
+  const { spawnSync } = await import('node:child_process');
+  const at = (file) => new URL(`../src/${file}`, import.meta.url).href;
+  // Read once, as the page does: so each of these is a page of its own.
+  const page = (platform) => {
+    const script = `
+      globalThis.__TERRAGLIDE_PLATFORM__ = ${platform};
+      const p = await import(${JSON.stringify(at('core/platform.js'))});
+      const a = await import(${JSON.stringify(at('core/ads.js'))});
+      const wait = a.interlude('teleport');
+      console.log(JSON.stringify({ ads: a.CUSTOM_ADS, voice: p.HAS_VOICE, accounts: p.HAS_ACCOUNTS,
+        chat: p.chatAllowed(), sound: p.soundAllowed(), waits: !!wait, slot: a.openSlot('map', {}) }));`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+    try {
+      return JSON.parse(run.stdout.trim().split('\n').pop());
+    } catch {
+      return { failed: run.stderr };
+    }
+  };
+  const plain = page('undefined');
+  ok('the normal game has its own ads switched on, with nothing wired to them',
+    plain.ads === true && plain.waits === false && plain.slot === false, JSON.stringify(plain));
+  ok('and voice, accounts, chat and sound', plain.voice && plain.accounts && plain.chat && plain.sound);
+  const other = page(`{ customAds: false, voice: false, accounts: false, chat: false, muted: true,
+    interlude: async () => {}, slot: () => true }`);
+  ok("a platform's page forces them off and fills the same places itself",
+    other.ads === false && other.waits === true && other.slot === true, JSON.stringify(other));
+  ok('and can go without voice, accounts, chat and sound',
+    other.voice === false && other.accounts === false && other.chat === false && other.sound === false);
+  ok('a platform that throws stops nothing', page("{ interlude() { throw new Error('no'); } }").waits === false);
+
+  const { identify, splitHandle } = await import('../src/net/protocol.js');
+  ok('a guest is told apart from the account of the same name',
+    identify({ name: 'Alex', tag: 'guest', key: 'guest_0123456789ab' }).shown === '[guest] Alex'
+      && identify({ name: 'Alex' }).shown === 'Alex' && identify({ name: 'Alex', tag: 'guest' }).handle === 'guest:Alex');
+  ok('and somebody from CrazyGames from both', identify({ name: 'Alex', tag: 'crazygames' }).shown === '[crazy game] Alex');
+  ok('a name with its tag reads back', splitHandle('cg:Alex').name === 'Alex' && splitHandle('cg:Alex').tag === 'crazygames');
+  const source = ['core/platform.js', 'core/ads.js', 'game.js'].map((f) => readFileSync(new URL(at(f)), 'utf8')).join('');
+  ok('nothing of any ad network or platform SDK is in the game itself', !/sdk\.crazygames|requestAd|adsbygoogle/i.test(source));
+}
+
 console.log('\nevery module still parses');
 {
   /*

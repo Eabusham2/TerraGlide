@@ -23,8 +23,8 @@ export const DEFAULTS = {
   port: 8080,
   /** Where accounts and players are saved. Relative to the server folder. */
   dataDir: 'data',
-  /** Most people online at once. */
-  maxPlayers: 50,
+  /** Most people online at once; 0 for no limit. */
+  maxPlayers: 0,
   /** Accounts the server will hold; 0 for no limit. */
   maxAccounts: 0,
   /** Can anyone make an account? Off to freeze the list. */
@@ -33,6 +33,20 @@ export const DEFAULTS = {
   joinCode: '',
   /** New accounts allowed per address per hour. */
   signupsPerHour: 5,
+  /**
+   * Can anybody come in as a guest: a name, no password, nothing kept? Never
+   * with a join code set or new accounts closed.
+   */
+  guests: true,
+  /** New guests allowed per address per hour; 0 for no limit. */
+  guestsPerHour: 40,
+  /** Star out swearing and slurs in chat, and refuse them in names. */
+  chatFilter: true,
+  /**
+   * This game's id on CrazyGames, from its developer portal: with it, players
+   * there sign in with their CrazyGames account. Also in the admin panel.
+   */
+  crazygamesGameId: '',
   /** Names that are admins: /kick, /ban, /tp straight to someone, /heal, /setspawn. */
   admins: [],
   /**
@@ -135,6 +149,10 @@ export function loadConfig({ file = join(HERE, 'config.json'), env = process.env
   number('TERRAGLIDE_MAX_PLAYERS', 'maxPlayers');
   number('TERRAGLIDE_MAX_ACCOUNTS', 'maxAccounts');
   number('TERRAGLIDE_SIGNUPS_PER_HOUR', 'signupsPerHour');
+  number('TERRAGLIDE_GUESTS_PER_HOUR', 'guestsPerHour');
+  flag('TERRAGLIDE_GUESTS', 'guests');
+  flag('TERRAGLIDE_CHAT_FILTER', 'chatFilter');
+  if (env.TERRAGLIDE_CRAZYGAMES_ID) config.crazygamesGameId = env.TERRAGLIDE_CRAZYGAMES_ID;
   flag('TERRAGLIDE_OPEN_SIGNUPS', 'openSignups');
   flag('TERRAGLIDE_FIRST_ACCOUNT_ADMIN', 'firstAccountIsAdmin');
   flag('TERRAGLIDE_PVP', 'pvp');

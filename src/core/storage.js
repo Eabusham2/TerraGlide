@@ -1,4 +1,5 @@
 import { BOOT, serverId } from './boot.js';
+import { saves } from './platform.js';
 
 /** localStorage wrapper that never throws (private mode, quota, disabled storage). */
 
@@ -35,7 +36,7 @@ function resolveKey(key) {
 
 function backing() {
   try {
-    const s = window.localStorage;
+    const s = saves();
     const probe = PREFIX + '__probe';
     s.setItem(probe, '1');
     s.removeItem(probe);

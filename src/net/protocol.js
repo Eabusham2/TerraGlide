@@ -67,6 +67,62 @@ export function nameKey(name) {
   return String(name).toLowerCase();
 }
 
+/* ------------------------------------------- guests and other platforms */
+
+/**
+ * Players who are not accounts of this server's own carry a tag, drawn in
+ * front of their name everywhere it is shown.
+ *
+ * A guest has no password and no file: a name for as long as they are in the
+ * game. Their name may be an account's, so a name alone does not always say
+ * who is meant - the tag does, and `guest:Alex` typed in a command is the
+ * guest where `Alex` is the account. Players from a platform the game is
+ * also published on have the names that platform gave them, in the same way.
+ */
+export const TAG_LABELS = Object.freeze({ guest: '[guest]', crazygames: '[crazy game]' });
+/** What each tag is called in a command: `guest:Alex`. */
+const TAG_HANDLES = { guest: 'guest', crazygames: 'cg' };
+/** Everybody who plays from a platform, its guests too, is one colour: their platform's. */
+export const PLATFORM_COLOURS = Object.freeze({ crazygames: '#b57bff' });
+
+/** A name with its tag in front, as plain text. */
+export function taggedName(p) {
+  const label = TAG_LABELS[p?.tag];
+  return label ? `${label} ${p.name}` : String(p?.name ?? '');
+}
+
+/** What to type, or send in a command, to mean exactly this player. */
+export function handleOf(p) {
+  const tag = TAG_HANDLES[p?.tag];
+  return tag ? `${tag}:${p.name}` : String(p?.name ?? '');
+}
+
+/** The other way: `guest:Alex`, `[guest]Alex` or `Alex` to { tag, name }. */
+export function splitHandle(text) {
+  const typed = String(text ?? '').trim();
+  const m = /^(?:(guest|cg|crazygames|crazygame):|\[(guest|cg|crazygames|crazygame|crazy game)\])\s*(.*)$/i.exec(typed);
+  if (!m) return { tag: null, name: typed };
+  return { tag: (m[1] ?? m[2]).toLowerCase() === 'guest' ? 'guest' : 'crazygames', name: m[3] };
+}
+
+/**
+ * Somebody as the server names them, safe to show and to send back: who they
+ * are (`key`), what kind of player (`badge`, the wire's `tag`), and their name
+ * as it is shown and as it is typed in a command.
+ */
+export function identify(raw) {
+  const name = String(raw?.name ?? '').slice(0, 32);
+  const badge = Object.hasOwn(TAG_LABELS, String(raw?.tag)) ? raw.tag : null;
+  const key = String(raw?.key ?? name).toLowerCase().slice(0, 32);
+  const who = { tag: badge, name };
+  return { name, badge, key, shown: taggedName(who), handle: handleOf(who) };
+}
+
+/** A player's key: the account's name, unless the server gave them one of their own. */
+export function keyOf(p) {
+  return p?.key ? String(p.key) : nameKey(p?.name);
+}
+
 /**
  * Passwords: long enough not to be a PIN, short enough that nobody is
  * hashing a novel. They are hashed with scrypt server-side and never stored.
@@ -487,11 +543,15 @@ export const COMMANDS = [
   { name: 'friend', args: 'add|accept|deny|remove|list [player]', help: 'Friends: /friend add Alex, /friend accept, /friend list', aliases: ['friends', 'f'] },
   { name: 'party', args: 'invite|accept|deny|leave|kick|leader|list|gather|together|mark|unmark [player]', help: 'Parties: /party invite Alex, /party accept, /party leave', aliases: ['p'] },
   { name: 'pc', args: '<message>', help: 'Say something to your party', aliases: ['partychat'] },
+  { name: 'mute', args: '<player>', help: 'Stop seeing what a player says, and hearing them', player: true },
+  { name: 'unmute', args: '<player>', help: 'See and hear a muted player again', player: true },
+  { name: 'report', args: '<player> <reason>', help: 'Tell whoever runs the server about a player', player: true },
   { name: 'kick', args: '<player> [reason]', help: 'Admin: disconnect a player', player: true, admin: true },
   { name: 'ban', args: '<player> [reason]', help: 'Admin: ban a player', player: true, admin: true },
   { name: 'unban', args: '<player>', help: 'Admin: lift a ban (yours or the anti-cheat\'s)', admin: true },
   { name: 'cheats', args: '[player]', help: 'Admin: what the anti-cheat has seen lately, or one player\'s score, kicks and ban', player: true, admin: true },
   { name: 'pardon', args: '<player>', help: 'Admin: clear a player\'s anti-cheat score, kicks and ban', player: true, admin: true },
+  { name: 'reports', args: '', help: 'Admin: what players have reported lately', admin: true },
   { name: 'heal', args: '[player]', help: 'Admin: restore health', player: true, admin: true },
   { name: 'setspawn', args: '', help: "Admin: make where you stand this world's spawn", admin: true },
   { name: 'say', args: '<message>', help: 'Admin: announce to everyone', admin: true },

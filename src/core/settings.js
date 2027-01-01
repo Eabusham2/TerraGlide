@@ -298,6 +298,8 @@ export const DEFAULT_SETTINGS = {
   othersTrails: false,
   /** A note when a friend comes online or goes, or asks to be friends. */
   friendNotices: true,
+  // Other players' chat, on screen and the box to write in it.
+  showChat: true,
   /** Teleport requests from friends are accepted without asking. Kept by the server. */
   friendsAutoTpa: false,
   /** Party invites from friends are accepted without asking. Kept by the server. */

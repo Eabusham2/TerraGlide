@@ -316,8 +316,10 @@ and *offline* when the connection is down. Beside it, live, how many are
 playing on the server and how many of your friends are on, of all of them.
 
 In the game, press `K` (or **Play online** in the toolbar) and press **Play on
-the public server**, or type another server's address. Every player signs up
-with a username and a password the first time and signs in after that; the
+the public server**, or type another server's address. **Play as a guest** needs
+only a name: you explore, fly with everybody and chat as `[guest] Alex`, and
+nothing you explore is kept for next time or added to the world's total. To keep
+it, sign up with a username and a password the first time and signs in after that; the
 server keeps the account (the password only as a salted hash), the session and
 everything the player does there. Signing in from a second place signs the
 first one out. **Change password** is in the Online panel (`K`), or
@@ -798,6 +800,7 @@ npm run check               # build the single files, then check.mjs and selftes
 node tools/check.mjs        # parse every module, verify every import resolves
 node tools/selftest.mjs     # the maths and the rules, headlessly (run after a build)
 node tools/servertest.mjs   # the multiplayer server, driven by bots over real WebSockets
+node tools/guesttest.mjs    # guests, CrazyGames logins, tags, reports and ad pauses
 node tools/onlinecheck.mjs  # two real browsers on one server: sign-up, chat, teleports, a sword fight
 node tools/flightcheck.mjs  # honest flying on every world, judged by the server's speed checks
 node tools/padcheck.mjs     # a game controller and an emulated VR headset, in a real browser
