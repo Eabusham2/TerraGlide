@@ -12,15 +12,17 @@ const { chromium } = createRequire('/opt/node22/lib/node_modules/')('playwright'
 const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--disable-dev-shm-usage'] });
 const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage(); const log = [];
 page.on('pageerror', (e) => log.push(`pageerror ${String(e.stack ?? e.message).slice(0, 600)}`));
-let pipe = 0; const hosts = new Map(); const wire = []; let bytes = 0; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const carrying = new Set(); let lastAt = 0; let wake = null; const step = () => { const now = performance.now(); const share = (MBIT * 125) * (now - lastAt) / Math.max(1, carrying.size); lastAt = now; for (const c of [...carrying]) { c.left -= share; if (c.left <= 1) { carrying.delete(c); c.done(); } } clearTimeout(wake); if (carrying.size) { const least = Math.min(...[...carrying].map((c) => c.left)); wake = setTimeout(step, Math.max(0, least * carrying.size / (MBIT * 125))); } };
+const carry = (size) => new Promise((done) => { step(); carrying.add({ left: size, done }); step(); });
+const hosts = new Map(); const wire = []; let bytes = 0; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await page.route('**/*', async (route) => {
   const u = route.request().url(); if (u.startsWith(BASE) || /^(data|blob):/.test(u)) return route.continue();
   let m = /World_Imagery\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/.exec(u); let p = m ? `img/${m[1]}/${m[3]}/${m[2]}` : null; if (!p && (m = /terrarium\/(\d+)\/(\d+)\/(\d+)\.png/.exec(u))) p = `dem/${m[1]}/${m[2]}/${m[3]}`; if (!p) return route.abort().catch(() => {});
-  const asked = Date.now(); const host = p.slice(0, 3); const h = hosts.get(host) ?? { busy: 0, wait: [] }; hosts.set(host, h);
-  if (h.busy >= (host === 'dem' ? 6 : HOSTS)) await new Promise((r) => h.wait.push(r)); h.busy++;
+  const asked = Date.now(); const host = `${p.slice(0, 3)} ${new URL(u).host}`; const h = hosts.get(host) ?? { busy: 0, wait: [] }; hosts.set(host, h);
+  if (h.busy >= HOSTS) await new Promise((r) => h.wait.push(r)); h.busy++;
   try { const [, zz, xx, yy] = p.split('/').map(Number);
-    if (host === 'img' && zz > DEEPEST) { await sleep(RTT); wire.push([p, asked, Date.now(), 0]); await route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }); }
-    else { const up = host === 'img' && zz > 16 && zz <= 19 ? zz - 16 : 0; const r = await fetch(`http://127.0.0.1:8799/${up ? `img/16/${xx >> up}/${yy >> up}` : p}`); const body = Buffer.from(await r.arrayBuffer()); const size = host === 'dem' ? body.length : Math.max(body.length, 14000); bytes += size; const now = Date.now(); pipe = Math.max(pipe, now + RTT) + (size * 8) / (MBIT * 1000); await sleep(pipe - now); wire.push([p, asked, Date.now(), size]); await route.fulfill({ status: r.status, headers: { 'content-type': r.headers.get('content-type'), 'access-control-allow-origin': '*' }, body }); } } catch { route.abort().catch(() => {}); }
+    if (host.startsWith('img') && zz > DEEPEST) { await sleep(RTT); wire.push([p, asked, Date.now(), 0]); await route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }); }
+    else { const up = host.startsWith('img') && zz > 16 && zz <= 19 ? zz - 16 : 0; const r = await fetch(`http://127.0.0.1:8799/${up ? `img/16/${xx >> up}/${yy >> up}` : p}`); const body = Buffer.from(await r.arrayBuffer()); const size = host.startsWith('dem') ? body.length : Math.max(body.length, 14000); bytes += size; await sleep(RTT); await carry(size); wire.push([p, asked, Date.now(), size]); await route.fulfill({ status: r.status, headers: { 'content-type': r.headers.get('content-type'), 'access-control-allow-origin': '*' }, body }); } } catch { route.abort().catch(() => {}); }
   h.busy--; h.wait.shift()?.();
 });
 await page.addInitScript(({ tier, at, blind, yaw, applies }) => { try { localStorage.setItem('terraglide.seen-intro', 'true'); localStorage.setItem('terraglide.last-position', JSON.stringify({ lat: at[0], lon: at[1], flying: false })); localStorage.setItem('terraglide.settings', JSON.stringify({ graphics: tier, autoTier: tier, buildings: false, panoramaProvider: 'none', world3d: 'off', streetLevel: false, addressLookup: false, defaultsVersion: 3, ...applies, streetLevel: false, buildings: false })); } catch {}
