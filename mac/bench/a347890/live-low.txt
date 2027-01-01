@@ -4,3 +4,125 @@
 ==== low@1366x768x1 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"timer":true,"tier":"low","best":false}
 
 -- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":55}
+   3.56    3.93    3.9      0%     60 fps  n  196  as it is
+   3.71    3.97    4.1      0%     60 fps  n  196  nothing falling
+   3.73    3.96    4.1      0%     60 fps  n  196  no clouds in the frame
+   3.37    3.86    4.3      0%     60 fps  n  196  no passes for the clouds
+   3.64    3.86    4.6      0%     60 fps  n  196  no clouds at all
+   3.56    4.05    4.8      0%     60 fps  n  196  no sky
+   3.55    3.87    4.4      0%     60 fps  n  196  no player
+   3.68    3.96    4.7      0%     60 fps  n  196  as it is, again
+      1    1.54    4.6      0%     60 fps  n  196  no ground
+   3.68       4    5.1      0%     60 fps  n  196  none of the rest
+   3.46    3.95    5.4      0%     60 fps  n  196  nothing but the ground
+   0.88    1.36    5.4      0%     60 fps  n  196  nothing at all
+    3.9    4.31      6      0%     60 fps  n  168  the picture of the trail painted all the same
+
+-- snow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":52}
+   4.31    5.61    4.6      0%     60 fps  n  196  as it is
+   3.65    4.65      5      0%     60 fps  n  196  ground with no snow in it
+   4.49    5.31      5      0%     60 fps  n  196  snow: lumps as before
+   4.38    5.22    4.7      0%     60 fps  n  196  snow: no lumps
+   3.98    5.15    5.1      0%     60 fps  n  196  snow: no look round about
+    4.5    5.58    5.3      0%     60 fps  n  196  snow: no second look at the edges
+   4.43       6      5      0%     60 fps  n  168  snow: how close to look worked out at the corners
+    4.5    5.63    5.7      0%     60 fps  n  168  as it is, again
+   4.25    5.29    5.6      0%     60 fps  n  168  snow: no colour of its own
+   4.31    5.48    6.1      0%     60 fps  n  168  light: no hills between it and the sun
+   4.23    5.27    6.5      0%     60 fps  n  168  light: no shadow of a cloud
+   4.11    5.15    6.7      0%     60 fps  n  168  light: no shadow of a player
+   3.21    3.97      7      0%     60 fps  n  168  no crowns of trees
+   2.99    3.58    7.4      0%     60 fps  n  168  the photograph and nothing else
+
+-- woods {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":39}
+   4.42    5.42    4.4      0%     60 fps  n  280  as it is
+   1.23    2.56    4.3      0%  60.01 fps  n  280  the corners of the ground and no dots
+   3.48    3.84    4.4      0%     60 fps  n  280  no crowns of trees
+   3.76    5.04    4.5      0%  60.01 fps  n  280  crowns: one look and not four
+   4.19    4.71    4.5      0%     60 fps  n  280  crowns: without saying which way the picture runs
+   3.84    4.27    4.9      0%     60 fps  n  280  crowns: no more than four times as long as wide
+   3.51       4    5.1      0%     60 fps  n  280  crowns: round looks
+   4.31    4.96    5.1      0%     60 fps  n  280  crowns: only where there is a fiftieth of a wood
+   4.45    5.37    5.4      0%     60 fps  n  280  as it is, again
+
+-- air-parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":37,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":110,"aboveGround":1413,"y":3162,"flying":null,"falling":[null,false],"split":0}
+   2.63    3.33    1.9      0%     60 fps  n  196  as it is
+    2.6    3.27      2      0%     60 fps  n  196  nothing falling
+   2.63    3.29      2      0%     60 fps  n  196  no clouds in the frame
+   2.69    3.27    2.1      0%     60 fps  n  196  no passes for the clouds
+    2.7    3.27    1.9      0%  60.01 fps  n  196  no clouds at all
+   2.67    3.26    1.8      0%     60 fps  n  196  no sky
+   1.91    2.57    1.8      0%     60 fps  n  196  no player
+   2.75    3.29    1.7      0%  60.01 fps  n  196  as it is, again
+   1.87    2.53    1.5      0%     60 fps  n  196  no ground
+   2.73    3.31    1.9      0%     60 fps  n  196  none of the rest
+    1.9    2.51    1.8      0%     60 fps  n  196  nothing but the ground
+   0.51    0.85    1.4      0%     60 fps  n  196  nothing at all
+    2.8    3.26    1.9      0%     60 fps  n  168  the picture of the trail painted all the same
+
+==== low@1920x1080x1 {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1920,"high":1080,"timer":true,"tier":"low","best":false}
+
+-- parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":55}
+   4.53    5.97    4.4      0%     60 fps  n  196  as it is
+   4.58    5.95    4.4      0%  60.01 fps  n  196  nothing falling
+   4.65    6.13    4.5      0%     60 fps  n  196  no clouds in the frame
+   4.71    6.02    4.7      0%     60 fps  n  196  no passes for the clouds
+   4.84    5.95      5      0%     60 fps  n  196  no clouds at all
+   4.65    5.99    5.1      0%     60 fps  n  196  no sky
+   4.58    5.95    4.7      0%     60 fps  n  196  no player
+   4.69     5.8      5      0%     60 fps  n  196  as it is, again
+   1.64    2.46    5.4      0%     60 fps  n  196  no ground
+   4.64    5.88    5.4      0%     60 fps  n  196  none of the rest
+   4.55    5.62    5.6      0%     60 fps  n  196  nothing but the ground
+   1.42    2.38    5.7      0%     60 fps  n  196  nothing at all
+   5.09    6.13    6.1      0%     60 fps  n  168  the picture of the trail painted all the same
+
+-- snow {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":51}
+   5.18     6.3    4.7      0%     60 fps  n  196  as it is
+   4.18    5.41      5      0%     60 fps  n  196  ground with no snow in it
+   5.19    6.23    5.1      0%     60 fps  n  196  snow: lumps as before
+   4.93    6.12    4.7      0%     60 fps  n  196  snow: no lumps
+   4.69    5.72    5.1      0%     60 fps  n  196  snow: no look round about
+   4.98    6.17    5.2      0%     60 fps  n  196  snow: no second look at the edges
+   5.12    6.44    5.1      0%     60 fps  n  168  snow: how close to look worked out at the corners
+      5    6.22    5.5      0%     60 fps  n  168  as it is, again
+   4.78    6.35    5.5      0%     60 fps  n  168  snow: no colour of its own
+   5.06     6.3    6.2      0%     60 fps  n  168  light: no hills between it and the sun
+   4.94    6.26    6.5      0%  60.01 fps  n  168  light: no shadow of a cloud
+   4.84    6.41    6.8      0%     60 fps  n  168  light: no shadow of a player
+    4.3    5.79    7.2      0%     60 fps  n  168  no crowns of trees
+   3.75    4.96    7.4      0%     60 fps  n  168  the photograph and nothing else
+
+-- woods {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":39,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":11,"aboveGround":0,"y":1000,"flying":null,"falling":[null,false],"split":51}
+   5.13    6.21    4.6      0%     60 fps  n  280  as it is
+   1.81     2.4    4.7      0%     60 fps  n  280  the corners of the ground and no dots
+   4.36    5.57    4.9      0%     60 fps  n  280  no crowns of trees
+   4.59    5.77    5.1      0%     60 fps  n  280  crowns: one look and not four
+   5.02    6.13    5.4      0%  60.01 fps  n  280  crowns: without saying which way the picture runs
+   4.71    5.76    5.6      0%     60 fps  n  280  crowns: no more than four times as long as wide
+   4.59    5.64      6      0%     60 fps  n  280  crowns: round looks
+   4.98    6.19    6.3      0%     60 fps  n  280  crowns: only where there is a fiftieth of a wood
+   5.12    6.17    6.5      0%     60 fps  n  280  as it is, again
+
+-- air-parts {"kinds":[4,31,6,12,14],"things":{"sky":1,"clouds":0,"player":37,"ground":1,"falling":0,"rest":1},"weather":"rain","lost":{},"error":0}
+at the end {"kmh":110,"aboveGround":1412,"y":3162,"flying":null,"falling":[null,false],"split":0}
+   3.46    3.71    2.1      0%     60 fps  n  196  as it is
+   3.49    3.73    2.1      0%     60 fps  n  196  nothing falling
+   3.45    3.73      2      0%     60 fps  n  196  no clouds in the frame
+   3.49    3.72      2      0%  60.01 fps  n  196  no passes for the clouds
+   3.53    3.78    1.9      0%     60 fps  n  196  no clouds at all
+    3.4    3.66      2      0%     60 fps  n  196  no sky
+   2.56    2.81      2      0%     60 fps  n  196  no player
+   3.51    3.78      2      0%     60 fps  n  196  as it is, again
+   2.28    2.77    1.7      0%  60.01 fps  n  196  no ground
+   3.51    3.79      2      0%     60 fps  n  196  none of the rest
+   2.46    2.77      2      0%     60 fps  n  196  nothing but the ground
+   0.87    1.14    1.5      0%     60 fps  n  196  nothing at all
+   3.48    3.79      2      0%     60 fps  n  168  the picture of the trail painted all the same
