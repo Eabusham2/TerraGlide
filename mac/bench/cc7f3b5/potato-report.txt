@@ -1,0 +1,96 @@
+## potato: first frame 7.5 s after the page opened, first ground drawn 19.4 s; samples 137357
+console: error: Failed to load resource: the server responded with a status of 404 (Not Found)
+         error: Failed to load resource: the server responded with a status of 406 (Not Acceptable)
+         error: Failed to load resource: the server responded with a status of 403 (Forbidden) | page errors: none
+
+ten longest tasks, page open to 27.5 s
+  5513 ms at 11.38 s: 1140 weighScan src/player/avatar.js:2548 | 794 surfaceReach src/player/avatar.js:3857 | 551 plugTheArm src/player/avatar.js:3453 | 428 closeTheTail src/player/avatar.js:3062 | 370 splitAtTheCut src/player/avatar.js:3285 | 364 pop src/player/avatar.js:3915 | 250 nodeOf src/player/avatar.js:3079
+  1485 ms at 6.85 s: 75 formatAltitude src/core/units.js:111 | 57 (garbage collector) | 52 Game src/game.js:163 | 46 update src/game.js:1550 | 35 drawMap src/ui/mapRenderer.js:110 | 32 getExtension vendor/three/three.module.js:4165 | 23 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+   344 ms at 17.96 s: 292 despike src/tiles/tileJobs.js:484 | 43 decodeHeights src/tiles/tileJobs.js:537 | 3 ok src/tiles/tileJobs.js:427 | 2 settleIn src/tiles/elevation.js:534 | 2 (program) | 1 fetchBitmap src/tiles/tileJobs.js:97 | 1 fillImpossible src/tiles/tileJobs.js:423
+   283 ms at 20.23 s: 272 despike src/tiles/tileJobs.js:484 | 5 decodeHeights src/tiles/tileJobs.js:537 | 3 fetchBitmap src/tiles/tileJobs.js:97 | 0 fillImpossible src/tiles/tileJobs.js:423 | 0 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 0 handleElevation src/tiles/tileJobs.js:212
+   271 ms at 16.89 s: 56 applyBoneTransform vendor/three/three.core.js:24095 | 30 multiplyMatrices vendor/three/three.core.js:10407 | 13 (anon) vendor/three/three.core.js:6030 | 13 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 12 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 10 getVertexPosition vendor/three/three.core.js:23467 | 9 applyMatrix4 vendor/three/three.core.js:8471
+   220 ms at 20.60 s: 203 despike src/tiles/tileJobs.js:484 | 6 decodeHeights src/tiles/tileJobs.js:537 | 4 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 3 fillImpossible src/tiles/tileJobs.js:423 | 3 (program) | 0 pump src/tiles/workerHost.js:208 | 0 ok src/tiles/tileJobs.js:427
+   189 ms at 18.31 s: 173 despike src/tiles/tileJobs.js:484 | 12 decodeHeights src/tiles/tileJobs.js:537 | 3 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 1 settleIn src/tiles/elevation.js:534 | 0 noteChange src/tiles/elevation.js:581 | 0 fillImpossible src/tiles/tileJobs.js:423 | 0 fillTemplate src/tiles/providers.js:493
+   168 ms at 21.67 s: 27 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 10 sampleFrom src/tiles/elevation.js:223 | 9 entryAt src/tiles/elevation.js:291 | 8 follow src/world/printedGround.js:47 | 6 shaderSource src/world/depthBound.js:64 | 6 tread src/world/snow.js:613 | 5 (garbage collector)
+   149 ms at 20.91 s: 137 despike src/tiles/tileJobs.js:484 | 6 decodeHeights src/tiles/tileJobs.js:537 | 3 fillImpossible src/tiles/tileJobs.js:423 | 2 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 1 fillTemplate src/tiles/providers.js:493 | 0 handleElevation src/tiles/tileJobs.js:212 | 0 fetchBitmap src/tiles/tileJobs.js:97
+   143 ms at 19.11 s: 130 despike src/tiles/tileJobs.js:484 | 5 decodeHeights src/tiles/tileJobs.js:537 | 4 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 3 (program) | 0 fillImpossible src/tiles/tileJobs.js:423 | 0 setTimeout < (anon) src/tiles/workerHost.js:216
+shaders          40 ms: 12 WebGLProgram vendor/three/three.module.js:6646 | 7 useProgram vendor/three/three.module.js:10208 | 6 onFirstUse vendor/three/three.module.js:7094 | 5 getProgram vendor/three/three.module.js:18149 | 5 WebGLProgram.getUniforms vendor/three/three.module.js:7193 | 3 acquireProgram vendor/three/three.module.js:7993
+texture uploads  1 ms: 1 texStorage2D vendor/three/three.module.js:10702 | 0 texSubImage2D vendor/three/three.module.js:10646
+draw calls       0 ms: 
+buffer uploads   0 ms: 
+garbage          369 ms: 369 (garbage collector)
+reading back     0 ms: 
+arrival, heaviest of all: 3753 (program)
+    2783 despike src/tiles/tileJobs.js:484
+    1140 weighScan src/player/avatar.js:2548
+    794 surfaceReach src/player/avatar.js:3857
+    551 plugTheArm src/player/avatar.js:3453
+    428 closeTheTail src/player/avatar.js:3062
+    370 splitAtTheCut src/player/avatar.js:3285
+    369 (garbage collector)
+    364 pop src/player/avatar.js:3915
+    359 decodeHeights src/tiles/tileJobs.js:537
+    293 visit src/world/terrain.js:838
+    252 toWeave src/player/avatar.js:1199
+    250 nodeOf src/player/avatar.js:3079
+    248 (anon) src/player/avatar.js:643
+    211 fetch < fetchBitmap src/tiles/tileJobs.js:97
+    197 update src/game.js:1550
+    188 textureUnder src/player/avatar.js:632
+    168 resolve src/tiles/streamer.js:715
+    163 draw src/world/groundPass.js:432
+    154 ready src/world/groundPass.js:321
+    150 rigTheScan src/player/avatar.js:2388
+    146 fetchBitmap src/tiles/tileJobs.js:97
+    117 G.<computed> < draw src/world/groundPass.js:432
+    116 build src/world/terrain.js:1532
+    113 update src/ui/hud.js:299
+
+single calls over 4 ms (when s, ms, call, what):
+  8.18  12  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH REAL_SNOW OPAQUE 72081
+  17.11  9  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 74310
+  17.14  14  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 1024x1024
+  21.80  10  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME EARLY_DEPTH REAL_SNOW OPAQUE 72081
+  86.67  9  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME DOUBLE_SIDED OPAQUE 73954
+  86.68  17  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 1024x1024
+  86.72  19  getProgramInfoLog  ? HIGH_PRECISION SHADER_NAME OPAQUE 73933
+  113.16  7  texSubImage2D  3553,0,0,0,6408,5121,ImageBitmap 256x256
+  in all until then: {"getProgramInfoLog":31,"texSubImage2D":14}
+
+after that: 1864 frames, 282 over 50 ms, in 25 of them the page itself took over 50 ms
+  glide at 86.5 s, page 234.8 ms of 250: 29 makeScanHand src/player/avatar.js:1686 | 26 G.<computed> < onFirstUse vendor/three/three.module.js:7094 | 20 getX vendor/three/three.core.js:17147 | 19 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 18 updateHand src/player/avatar.js:5259
+  sprint at 53.7 s, page 207.9 ms of 216: 82 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 12 build src/world/terrain.js:1532 | 9 ready src/world/groundPass.js:321 | 8 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 7 fillSquare src/tiles/elevation.js:731
+  glide at 102.7 s, page 96.3 ms of 117: 45 (garbage collector) | 17 (program) | 6 G.<computed> < draw src/world/groundPass.js:432 | 3 ready src/world/groundPass.js:321 | 3 multiplyMatrices vendor/three/three.core.js:10407
+  arrive at 38.0 s, page 82.9 ms of 100: 42 (garbage collector) | 13 (program) | 6 matchMedia < cacheRoom src/core/deviceTier.js:88 | 4 set vendor/three/three.core.js:14028 | 3 visit src/world/terrain.js:838
+  arrive at 29.4 s, page 77 ms of 100: 37 (garbage collector) | 18 (program) | 7 update src/ui/hud.js:299 | 3 bindTexture vendor/three/three.module.js:10560 | 3 frame
+  sprint at 81.2 s, page 74.8 ms of 100: 28 (garbage collector) | 13 (program) | 5 share src/world/printedGround.js:165 | 3 update src/ui/hud.js:299 | 3 evict src/world/terrain.js:2127
+  glide at 83.9 s, page 73.7 ms of 100: 18 (program) | 9 entryAt src/tiles/elevation.js:291 | 6 fillSquare src/tiles/elevation.js:731 | 5 nodeAt src/world/terrain.js:1799 | 5 request src/tiles/streamer.js:563
+  glide at 108.0 s, page 72.8 ms of 100: 35 (garbage collector) | 12 (program) | 6 childrenBarren src/tiles/streamer.js:651 | 4 update src/game.js:1550 | 3 fetch < fetchBitmap src/tiles/tileJobs.js:97
+  glide at 89.0 s, page 68.3 ms of 100: 25 (garbage collector) | 12 matchMedia < cacheRoom src/core/deviceTier.js:88 | 9 (program) | 6 fetch < fetchBitmap src/tiles/tileJobs.js:97 | 5 sampleFrom src/tiles/elevation.js:223
+  sprint at 63.4 s, page 67.6 ms of 83: 30 (garbage collector) | 10 (program) | 5 trodden src/world/printedGround.js:124 | 4 draw src/world/groundPass.js:432 | 4 update src/game.js:1550
+  sprint at 67.9 s, page 66.6 ms of 83: 25 (garbage collector) | 9 matchMedia < cacheRoom src/core/deviceTier.js:88 | 7 (program) | 5 draw src/world/terrain.js:1168 | 3 needs src/world/groundPass.js:251
+  arrive at 34.1 s, page 66.3 ms of 84: 29 (garbage collector) | 7 matchMedia < cacheRoom src/core/deviceTier.js:88 | 7 (program) | 3 share src/world/printedGround.js:165 | 3 viewDistance src/world/terrain.js:771
+  sprint at 58.7 s, page 65.5 ms of 66: 18 (garbage collector) | 12 drawMap src/ui/mapRenderer.js:110 | 4 trodden src/world/printedGround.js:124 | 3 (program) | 3 hasSquare src/ui/exploration.js:484
+  sprint at 53.9 s, page 62.9 ms of 84: 17 (program) | 6 G.<computed> < texSubImage2D vendor/three/three.module.js:10646 | 5 resolve src/tiles/streamer.js:715 | 5 draw src/world/groundPass.js:432 | 4 shape src/world/squareMesh.js:211
+  (page only 16.8 ms) glide at 84.6 s, 666 ms: 606 despike src/tiles/tileJobs.js:484 | 12 decodeHeights src/tiles/tileJobs.js:537 | 12 (program) | 6 fetch < fetchBitmap src/tiles/tileJobs.js:97
+  (page only 47.6 ms) glide at 85.9 s, 584 ms: 476 despike src/tiles/tileJobs.js:484 | 18 (program) | 10 decodeHeights src/tiles/tileJobs.js:537 | 7 fetch < fetchBitmap src/tiles/tileJobs.js:97
+  (page only 15.5 ms) glide at 85.3 s, 517 ms: 452 despike src/tiles/tileJobs.js:484 | 17 (program) | 11 decodeHeights src/tiles/tileJobs.js:537 | 5 fetchBitmap src/tiles/tileJobs.js:97
+  (page only 15.7 ms) glide at 84.4 s, 183 ms: 135 despike src/tiles/tileJobs.js:484 | 15 (program) | 7 decodeHeights src/tiles/tileJobs.js:537 | 3 draw src/world/groundPass.js:432
+  (page only 31.1 ms) glide at 84.1 s, 167 ms: 109 despike src/tiles/tileJobs.js:484 | 16 (program) | 6 decodeHeights src/tiles/tileJobs.js:537 | 5 fillSquare src/tiles/elevation.js:731
+  (page only 29.8 ms) glide at 86.8 s, 133 ms: 66 despike src/tiles/tileJobs.js:484 | 16 (program) | 10 decodeHeights src/tiles/tileJobs.js:537 | 6 updateMatrixWorld vendor/three/three.core.js:46191
+  together: 354 (garbage collector)
+    108 G.<computed> < texSubImage2D vendor/three/three.module.js:10646
+    88 (program)
+    63 resolve src/tiles/streamer.js:715
+    40 matchMedia < cacheRoom src/core/deviceTier.js:88
+    36 visit src/world/terrain.js:838
+    30 fetch < fetchBitmap src/tiles/tileJobs.js:97
+    29 drawMap src/ui/mapRenderer.js:110
+    29 makeScanHand src/player/avatar.js:1686
+    28 draw src/world/groundPass.js:432
+    28 draw src/world/terrain.js:1168
+    26 G.<computed> < onFirstUse vendor/three/three.module.js:7094
+    26 childrenBarren src/tiles/streamer.js:651
+    25 trodden src/world/printedGround.js:124
+    24 build src/world/terrain.js:1532
+garbage collections over 10 ms: 19 longest 46 ms

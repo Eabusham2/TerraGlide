@@ -1,0 +1,562 @@
+{
+ "root": "fast",
+ "runs": {
+  "low@1366x768x1": {
+   "places": {
+    "snow": {
+     "kinds": {
+      "made": [
+       "snow",
+       "woods+snow",
+       "snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "snow+close": 55,
+       "woods+snow+close": 26,
+       "snow": 146,
+       "woods+snow": 13
+      },
+      "switches": 18,
+      "waited": 1006,
+      "picture": {
+       "anyPercent": 0.436,
+       "over2Percent": 0.278,
+       "over8Percent": 0.1363,
+       "most": 74
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "snow": {
+        "askedMs": 0.9,
+        "madeMs": 114,
+        "firstFrameMs": 37.7,
+        "otherFramesMs": 5.9
+       },
+       "woods+snow": {
+        "askedMs": 0.9,
+        "madeMs": 121,
+        "firstFrameMs": 43.4,
+        "otherFramesMs": 5.3
+       },
+       "snow+close": {
+        "askedMs": 1,
+        "madeMs": 124,
+        "firstFrameMs": 56.2,
+        "otherFramesMs": 5.6
+       },
+       "woods+snow+close": {
+        "askedMs": 0.9,
+        "madeMs": 135,
+        "firstFrameMs": 64.3,
+        "otherFramesMs": 5.4
+       }
+      }
+     },
+     "timer": true,
+     "squares": 344,
+     "calls": 252,
+     "triangles": 233086,
+     "pageMsToSubmit": 0.33,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 1.74,
+      "nothing at all": 0.23,
+      "passes before it": 0,
+      "all but ground": 0.58,
+      "whole frame, one shader for every square": 2.14
+     },
+     "spread": {
+      "whole frame": 0.12,
+      "nothing at all": 0.31,
+      "passes before it": 0,
+      "all but ground": 0.4,
+      "whole frame, one shader for every square": 0.22
+     }
+    },
+    "glide": {
+     "kinds": {
+      "made": [
+       "snow",
+       "sea+snow",
+       "woods+snow",
+       "snow+close",
+       "sea+snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "snow+close": 25,
+       "woods+snow+close": 11,
+       "snow": 180,
+       "woods+snow": 30,
+       "sea+snow": 4,
+       "sea+snow+close": 1
+      },
+      "switches": 27,
+      "waited": 418,
+      "picture": {
+       "anyPercent": 0.337,
+       "over2Percent": 0.187,
+       "over8Percent": 0.1002,
+       "most": 98
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "snow": {
+        "askedMs": 0.9,
+        "madeMs": 117,
+        "firstFrameMs": 36.7,
+        "otherFramesMs": 5.5
+       },
+       "sea+snow": {
+        "askedMs": 0.9,
+        "madeMs": 110,
+        "firstFrameMs": 41.2,
+        "otherFramesMs": 5.3
+       },
+       "woods+snow": {
+        "askedMs": 1,
+        "madeMs": 123,
+        "firstFrameMs": 41.8,
+        "otherFramesMs": 5.2
+       },
+       "snow+close": {
+        "askedMs": 0.9,
+        "madeMs": 124,
+        "firstFrameMs": 53.7,
+        "otherFramesMs": 5.1
+       },
+       "sea+snow+close": {
+        "askedMs": 0.9,
+        "madeMs": 121,
+        "firstFrameMs": 53.1,
+        "otherFramesMs": 5.1
+       },
+       "woods+snow+close": {
+        "askedMs": 0.9,
+        "madeMs": 126,
+        "firstFrameMs": 59.1,
+        "otherFramesMs": 5.6
+       }
+      }
+     },
+     "timer": true,
+     "squares": 360,
+     "calls": 264,
+     "triangles": 402656,
+     "pageMsToSubmit": 0.33,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 1.86,
+      "nothing at all": -0.02,
+      "passes before it": 0,
+      "all but rest": 1.63,
+      "all but ground": 0.69,
+      "whole frame, one shader for every square": 2.33
+     },
+     "spread": {
+      "whole frame": 0.27,
+      "nothing at all": 0.07,
+      "passes before it": 0,
+      "all but rest": 0.16,
+      "all but ground": 0.46,
+      "whole frame, one shader for every square": 0.1
+     }
+    },
+    "amalfi": {
+     "kinds": {
+      "made": [
+       "nothing",
+       "sea",
+       "woods",
+       "snow",
+       "sea+snow",
+       "woods+snow",
+       "sea+close",
+       "snow+close",
+       "sea+snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "sea+close": 17,
+       "sea": 75,
+       "nothing": 140,
+       "woods": 29,
+       "sea+woods+snow+close+parts": 1
+      },
+      "switches": 35,
+      "waited": 606,
+      "picture": {
+       "anyPercent": 0.433,
+       "over2Percent": 0.269,
+       "over8Percent": 0.0576,
+       "most": 58
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "nothing": {
+        "askedMs": 0.9,
+        "madeMs": 102,
+        "firstFrameMs": 27.6,
+        "otherFramesMs": 4.4
+       },
+       "sea": {
+        "askedMs": 1,
+        "madeMs": 106,
+        "firstFrameMs": 27,
+        "otherFramesMs": 4.5
+       },
+       "woods": {
+        "askedMs": 0.9,
+        "madeMs": 112,
+        "firstFrameMs": 33,
+        "otherFramesMs": 4.4
+       },
+       "sea+close": {
+        "askedMs": 1,
+        "madeMs": 115,
+        "firstFrameMs": 38.2,
+        "otherFramesMs": 4.4
+       },
+       "sea+woods+snow+close+parts": {
+        "askedMs": 1,
+        "madeMs": 140,
+        "firstFrameMs": 67.9,
+        "otherFramesMs": 4.4
+       }
+      }
+     },
+     "timer": true,
+     "squares": 276,
+     "calls": 274,
+     "triangles": 414360,
+     "pageMsToSubmit": 0.34,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 1.43,
+      "nothing at all": -0.02,
+      "passes before it": 0,
+      "all but rest": 1.27,
+      "all but ground": 0.74,
+      "whole frame, one shader for every square": 1.78
+     },
+     "spread": {
+      "whole frame": 0.4,
+      "nothing at all": 0.05,
+      "passes before it": 0,
+      "all but rest": 0.2,
+      "all but ground": 1.33,
+      "whole frame, one shader for every square": 0.36
+     }
+    }
+   },
+   "gpu": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 1366,
+    "high": 768,
+    "depthHint": true,
+    "tier": "low",
+    "best": false
+   },
+   "log": []
+  },
+  "high@1440x900x2": {
+   "places": {
+    "snow": {
+     "kinds": {
+      "made": [
+       "snow",
+       "woods+snow",
+       "snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "snow+close": 26,
+       "woods+snow+close": 12,
+       "snow": 377,
+       "woods+snow": 26
+      },
+      "switches": 13,
+      "waited": 1159,
+      "picture": {
+       "anyPercent": 0.252,
+       "over2Percent": 0.142,
+       "over8Percent": 0.0585,
+       "most": 62
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "snow": {
+        "askedMs": 1.9,
+        "madeMs": 133,
+        "firstFrameMs": 62.5,
+        "otherFramesMs": 17.4
+       },
+       "woods+snow": {
+        "askedMs": 1,
+        "madeMs": 142,
+        "firstFrameMs": 82.6,
+        "otherFramesMs": 16.5
+       },
+       "snow+close": {
+        "askedMs": 1,
+        "madeMs": 143,
+        "firstFrameMs": 80.1,
+        "otherFramesMs": 16.4
+       },
+       "woods+snow+close": {
+        "askedMs": 1.1,
+        "madeMs": 153,
+        "firstFrameMs": 88.9,
+        "otherFramesMs": 16.3
+       }
+      }
+     },
+     "timer": true,
+     "squares": 674,
+     "calls": 456,
+     "triangles": 1256556,
+     "pageMsToSubmit": 0.6,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 10.48,
+      "nothing at all": 1.53,
+      "passes before it": 1.43,
+      "all but ground": 4.2,
+      "all but clouds": 9.15,
+      "all but rest": 10.58,
+      "whole frame, one shader for every square": 14.04
+     },
+     "spread": {
+      "whole frame": 1.19,
+      "nothing at all": 1.89,
+      "passes before it": 0.24,
+      "all but ground": 1.25,
+      "all but clouds": 0.2,
+      "all but rest": 0.29,
+      "whole frame, one shader for every square": 0.24
+     }
+    },
+    "glide": {
+     "kinds": {
+      "made": [
+       "snow",
+       "woods+snow",
+       "snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "snow+close": 21,
+       "woods+snow+close": 18,
+       "snow": 421,
+       "woods+snow": 66
+      },
+      "switches": 16,
+      "waited": 291,
+      "picture": {
+       "anyPercent": 0.194,
+       "over2Percent": 0.113,
+       "over8Percent": 0.0582,
+       "most": 76
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "snow": {
+        "askedMs": 2.2,
+        "madeMs": 121,
+        "firstFrameMs": 60.5,
+        "otherFramesMs": 17.1
+       },
+       "woods+snow": {
+        "askedMs": 1,
+        "madeMs": 133,
+        "firstFrameMs": 68.9,
+        "otherFramesMs": 16.8
+       },
+       "snow+close": {
+        "askedMs": 0.9,
+        "madeMs": 137,
+        "firstFrameMs": 78,
+        "otherFramesMs": 17.1
+       },
+       "woods+snow+close": {
+        "askedMs": 1,
+        "madeMs": 142,
+        "firstFrameMs": 83.8,
+        "otherFramesMs": 17.4
+       }
+      }
+     },
+     "timer": true,
+     "squares": 744,
+     "calls": 540,
+     "triangles": 1634992,
+     "pageMsToSubmit": 0.66,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 9.98,
+      "nothing at all": -0.09,
+      "passes before it": 1.55,
+      "all but rest": 9.68,
+      "all but ground": 3.71,
+      "all but clouds": 8.75,
+      "whole frame, one shader for every square": 13.94
+     },
+     "spread": {
+      "whole frame": 0.11,
+      "nothing at all": 0.49,
+      "passes before it": 0.56,
+      "all but rest": 0.18,
+      "all but ground": 0.42,
+      "all but clouds": 0.27,
+      "whole frame, one shader for every square": 0.22
+     }
+    },
+    "amalfi": {
+     "kinds": {
+      "made": [
+       "nothing",
+       "sea",
+       "woods",
+       "sea+woods",
+       "snow",
+       "woods+snow",
+       "sea+close",
+       "snow+close",
+       "woods+snow+close",
+       "sea+woods+snow+close+parts"
+      ],
+      "squares": {
+       "sea+close": 13,
+       "sea": 203,
+       "woods": 46,
+       "sea+woods": 29,
+       "nothing": 277
+      },
+      "switches": 40,
+      "waited": 1092,
+      "picture": {
+       "anyPercent": 0.3,
+       "over2Percent": 0.167,
+       "over8Percent": 0.0282,
+       "most": 44
+      },
+      "pictureTwice": {
+       "anyPercent": 0,
+       "over2Percent": 0,
+       "over8Percent": 0,
+       "most": 0
+      },
+      "firstUse": {
+       "nothing": {
+        "askedMs": 1.1,
+        "madeMs": 110,
+        "firstFrameMs": 40,
+        "otherFramesMs": 14.3
+       },
+       "sea": {
+        "askedMs": 0.8,
+        "madeMs": 139,
+        "firstFrameMs": 74,
+        "otherFramesMs": 13.8
+       },
+       "woods": {
+        "askedMs": 0.9,
+        "madeMs": 108,
+        "firstFrameMs": 46.2,
+        "otherFramesMs": 14
+       },
+       "sea+woods": {
+        "askedMs": 0.9,
+        "madeMs": 130,
+        "firstFrameMs": 78.8,
+        "otherFramesMs": 15.8
+       },
+       "sea+close": {
+        "askedMs": 0.9,
+        "madeMs": 139,
+        "firstFrameMs": 84.6,
+        "otherFramesMs": 15.2
+       }
+      }
+     },
+     "timer": true,
+     "squares": 582,
+     "calls": 582,
+     "triangles": 1877438,
+     "pageMsToSubmit": 0.59,
+     "missing": [
+      "no haze"
+     ],
+     "ms": {
+      "whole frame": 7.6,
+      "nothing at all": -0.28,
+      "passes before it": 1.62,
+      "all but rest": 7.43,
+      "all but ground": 3.66,
+      "all but clouds": 6.64,
+      "whole frame, one shader for every square": 10.24
+     },
+     "spread": {
+      "whole frame": 0.48,
+      "nothing at all": 0.47,
+      "passes before it": 1.19,
+      "all but rest": 0.66,
+      "all but ground": 0.34,
+      "all but clouds": 0.65,
+      "whole frame, one shader for every square": 0.52
+     }
+    }
+   },
+   "gpu": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 2880,
+    "high": 1800,
+    "depthHint": true,
+    "tier": "high",
+    "best": true
+   },
+   "log": []
+  }
+ }
+}

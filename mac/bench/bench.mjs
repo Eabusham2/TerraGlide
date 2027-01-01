@@ -41,6 +41,10 @@ const MACHINE = flag('machine', 'mine'); const M = MACHINES[MACHINE] && { ...MAC
 const ALL = ['arrive', 'look', 'sprint', 'glide', 'amalfi'];
 const SCENES = flag('scene', 'all') === 'all' ? ALL : flag('scene', 'all').split(',');
 const PROFILE = flag('profile', '');
+// --trace: what the page thread does, task by task (trace.mjs beside this reads it). --unbuilt: modules, so that files have names.
+// --times arrive=35,sprint=30: seconds for a scene.
+const TRACE = args.includes('--trace'); const UNBUILT = args.includes('--unbuilt');
+const TIMES = Object.fromEntries(flag('times', '').split(',').filter(Boolean).map((x) => x.split('=')).map(([k, v]) => [k, Number(v)]));
 const SECONDS = Number(flag('seconds', args.includes('--short') ? 12 : 40));
 if (!M || SCENES.some((s) => !ALL.includes(s))) { console.error('unknown machine or scene'); process.exit(2); }
 mkdirSync(OUT, { recursive: true }); mkdirSync(CACHE, { recursive: true });
@@ -50,6 +54,7 @@ const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.mjs': '
 const files = new Map();
 const web = http.createServer((req, res) => {
   const p = join(ROOT, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, ''));
+  if (UNBUILT && p.endsWith('terraglide.bundle.js')) { res.writeHead(404); res.end(); return; }
   try { const b = readFileSync(p.endsWith('/') ? join(p, 'index.html') : p); res.writeHead(200, { 'content-type': TYPES[extname(p.endsWith('/') ? 'index.html' : p)] ?? 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
 });
 // One fixed port, so that what the page asks of others never differs between runs.
@@ -95,6 +100,7 @@ process.on('SIGINT', () => stop(1)); process.on('SIGTERM', () => stop(1));
 const context = await browser.newContext({ viewport: { width: M.w, height: M.h }, deviceScaleFactor: M.dpr, serviceWorkers: 'block' });
 const page = await context.newPage(); const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 300)));
+const said = []; page.on('console', (m) => { if (/^(error|warning)$/.test(m.type())) said.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
 await context.route('**/*', async (route) => {
   const req = route.request(); const url = req.url();
   try {
@@ -132,6 +138,9 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
     const get = WebGL2RenderingContext.prototype.getParameter;
     WebGL2RenderingContext.prototype.getParameter = function (p) { return p === 0x9246 ? M.name : get.call(this, p); };
   }
+  // --trace: which shader was waited for and which picture was sent, when it took the page over 4 ms.
+  const slow = window.__slow = []; if (M.trace) { const G = WebGL2RenderingContext.prototype; const of = new WeakMap(); const attach = G.attachShader; G.attachShader = function (p, sh) { const t = this.getShaderSource(sh) ?? ''; const n = /SHADER_NAME (\S+)/.exec(t)?.[1]; const d = [...t.matchAll(/^#define ([A-Z][A-Z_]+)\s*$/gm)].map((x) => x[1]).filter((x) => !/^(USE_|STANDARD|PHYSICAL|attribute|varying)/.test(x)).slice(0, 12).join(' '); of.set(p, `${n ?? '?'} ${d} ${t.length}`); return attach.call(this, p, sh); };
+    for (const f of ['getProgramInfoLog', 'getProgramParameter', 'getActiveUniform', 'getUniformLocation', 'useProgram', 'linkProgram', 'compileShader', 'getShaderInfoLog', 'texSubImage2D', 'texImage2D', 'generateMipmap', 'drawElements', 'drawArrays', 'readPixels']) { const real = G[f]; G[f] = function (...a) { const t = performance.now(); const r = real.apply(this, a); const ms = performance.now() - t; if (ms > 4) slow.push([Math.round(t), Math.round(ms), f, /^tex/.test(f) ? a.map((x) => (typeof x === 'number' ? x : x?.constructor?.name + (x?.width ? ` ${x.width}x${x.height}` : ''))).slice(-7).join(',') : of.get(a[0]) ?? '']); return r; }; } }
   const B = window.__bench = { frames: [], long: [], secs: [], under: [], first: 0, scene: '', gpu: 0, gpuSeen: 0, hook: null };
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) B.long.push([e.startTime, e.duration]); }).observe({ entryTypes: ['longtask'] }); } catch { /* not told */ }
 
@@ -212,11 +221,11 @@ await page.addInitScript(({ M, DATE, SNOW, HZ }) => {
   };
   let game;
   Object.defineProperty(window, 'terraglide', { configurable: true, get: () => game, set(g) { game = g; let on = false; g.startLoop = () => { if (!on) { on = true; drive(g); } }; } });
-}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), reads: READS }, DATE, SNOW, HZ });
+}, { M: { ...M, noTimer: args.includes('--no-timer'), busy: args.includes('--busy'), trace: TRACE, reads: READS }, DATE, SNOW, HZ });
 
 const cdp = await context.newCDPSession(page);
 if (M.cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: M.cpu });
-await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+if (!TRACE) await cdp.send('Profiler.enable'); if (!TRACE) await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
 
 /* ---- What the player does in each scene ---- */
 const HOOKS = {
@@ -231,6 +240,7 @@ const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length 
 const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
 
 const report = { machine: MACHINE, factors: M, root: ROOT.split('/').pop(), seconds: SECONDS, date: DATE, load: [load0], scenes: {} };
+if (TRACE) await browser.startTracing(page, { path: join(OUT, `${MACHINE}-trace.json`), categories: ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.cpu_profiler', 'blink.user_timing', 'v8.gc', 'v8'] });
 const nav = performance.now();
 await page.goto(`${BASE}/index.html?local`, { waitUntil: 'commit' });
 let profileOn = false;
@@ -250,8 +260,9 @@ for (const scene of ALL) {
     return { from: B.t0, built: g.terrain.stats.built, frames: B.frames.length };
   }, { scene, hook: HOOKS[scene], AMALFI, SNOW });
   if (PROFILE === scene && !profileOn) await profStart();
-  await sleep((SECONDS + (scene === 'arrive' ? 0 : 0)) * 1000);
+  await sleep((TIMES[scene] ?? SECONDS) * 1000);
   const d = await page.evaluate(({ from }) => {
+    performance.mark('bench-sync');
     const B = window.__bench; const g = window.terraglide; B.hook = null; g.input.keys.clear();
     const keep = (l) => l.filter((x) => x[0] >= from);
     return { frames: keep(B.frames), long: keep(B.long), secs: B.secs.filter((s) => s.t >= from), under: keep(B.under), first: B.first, timer: B.timer, gl: g.renderer.info.memory, burnt: B.burnt ?? 0, calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles, px: g.renderer.domElement.width * g.renderer.domElement.height };
@@ -282,10 +293,12 @@ for (const scene of ALL) {
     built: (d.secs.at(-1)?.built ?? 0) - mark.built + (scene === 'arrive' ? mark.built : 0), drawn: d.secs.at(-1)?.drawn, sharp: d.secs.at(-1)?.sharp, calls: d.calls, tris: d.tris, px: d.px, heapMB: d.secs.at(-1)?.heap,
     firstGroundS: scene === 'arrive' ? r1(d.first / 1000) : undefined, underfootS: under === null ? undefined : r1((under - mark.from) / 1000), settledS: settled === null ? null : r1((settled - mark.from) / 1000),
     auto, seconds: d.secs,
-    frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
+    from: mark.from, frameList: d.frames.map((f) => [Math.round(f[0] - mark.from), r1(f[1]), r1(f[2])]),
   };
-  const { seconds, frameList, ...line } = out; console.log(MACHINE, scene, JSON.stringify(line));
+  const { seconds, frameList, from, ...line } = out; console.log(MACHINE, scene, JSON.stringify(line));
 }
+if (TRACE) { report.slow = await page.evaluate(() => window.__slow); await browser.stopTracing(); }
+report.said = [...new Set(said)].slice(0, 40); report.firstFrame = report.scenes.arrive.frameList[0]?.[0];
 report.net = net; report.errors = errors.slice(0, 10); report.load.push(os.loadavg()[0]);
 writeFileSync(join(OUT, `${MACHINE}${PROFILE ? `-profile-${PROFILE}` : ''}.json`), JSON.stringify(report));
 console.log(MACHINE, 'boot', report.bootMs, 'net', JSON.stringify({ hits: net.hits, misses: net.misses, failed: net.failed, MB: r1(net.bytes / 1e6) }), 'errors', errors.length, 'load', report.load.map(r1).join(' > '));
