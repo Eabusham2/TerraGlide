@@ -1,0 +1,149 @@
+
+== low@1366x768x1 snow {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":341,"calls":245,"triangles":231846,"page":0.26,"timer":true,"missing":[]}
+    2.36 ms  ±4.28  whole frame
+    0.22 ms  ±0.35  nothing at all
+       0 ms  ±0  passes before it
+       0 ms  ±0  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+    0.62 ms  ±0.3  all but ground
+     0.6 ms  ±0.12  only player
+    2.22 ms  ±0.31  all but player
+    0.18 ms  ±0.05  only player, half the width and height
+    1.93 ms  ±0.15  ground: no snow
+     1.5 ms  ±0.47  ground: plain photograph
+    0.79 ms  ±0.12  ground: one colour
+    2.38 ms  ±0.34  trial: haze at the corners
+    2.06 ms  ±0.17  trial: distance at the corners
+    1.99 ms  ±0.5  trial: no sea, no crowns
+    1.98 ms  ±0.65  trial: no sea, no crowns, no cells
+    2.26 ms  ±0.69  trial: snow as far off
+    2.09 ms  ±0.57  trial: haze and distance at the corners
+    1.67 ms  ±0.45  trial: all of these
+     1.9 ms  ±0.22  ground: every second point
+
+== low@1366x768x1 glide {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":423,"calls":319,"triangles":407048,"page":0.33,"timer":true,"missing":[]}
+    2.55 ms  ±4.74  whole frame
+   -0.02 ms  ±0.06  nothing at all
+       0 ms  ±0  passes before it
+       0 ms  ±0  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+     2.2 ms  ±0.24  all but rest
+    0.68 ms  ±0.94  all but ground
+    0.47 ms  ±0.19  only player
+    2.51 ms  ±0.44  all but player
+     0.1 ms  ±0.05  only player, half the width and height
+    2.04 ms  ±0.47  ground: no snow
+    1.68 ms  ±0.35  ground: plain photograph
+    1.02 ms  ±0.11  ground: one colour
+    2.59 ms  ±0.37  trial: haze at the corners
+    2.33 ms  ±0.18  trial: distance at the corners
+    2.15 ms  ±0.28  trial: no sea, no crowns
+    2.11 ms  ±0.29  trial: no sea, no crowns, no cells
+    2.37 ms  ±0.1  trial: snow as far off
+    2.32 ms  ±0.36  trial: haze and distance at the corners
+    1.78 ms  ±0.09  trial: all of these
+    2.08 ms  ±0.08  ground: every second point
+
+== low@1366x768x1 amalfi {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":1366,"high":768,"depthHint":true,"tier":"low","best":false,"squares":276,"calls":270,"triangles":414360,"page":0.25,"timer":true,"missing":[]}
+    1.69 ms  ±3.88  whole frame
+   -0.04 ms  ±0.03  nothing at all
+       0 ms  ±0  passes before it
+       0 ms  ±0  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+    1.61 ms  ±0.07  all but rest
+    0.69 ms  ±0.1  all but ground
+    0.35 ms  ±0.21  only player
+    1.55 ms  ±0.06  all but player
+    0.12 ms  ±0.11  only player, half the width and height
+    1.64 ms  ±0.37  ground: no snow
+     1.5 ms  ±0.23  ground: plain photograph
+    0.98 ms  ±0.1  ground: one colour
+    1.76 ms  ±0.24  trial: haze at the corners
+    1.61 ms  ±0.24  trial: distance at the corners
+    1.47 ms  ±0.17  trial: no sea, no crowns
+    1.55 ms  ±0.26  trial: no sea, no crowns, no cells
+    1.76 ms  ±0.3  trial: snow as far off
+    1.57 ms  ±0.19  trial: haze and distance at the corners
+     1.4 ms  ±0.3  trial: all of these
+    1.48 ms  ±0.07  ground: every second point
+
+== high@1440x900x2 snow {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":789,"calls":589,"triangles":1264820,"page":1.14,"timer":true,"missing":[]}
+   17.74 ms  ±11.89  whole frame
+    1.77 ms  ±2.18  nothing at all
+    0.89 ms  ±0.21  passes before it
+    0.41 ms  ±0.08  passes before it: clouds alone
+   15.37 ms  ±0.43  whole frame, clouds in one coat
+   -0.17 ms  ±0.18  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+    6.44 ms  ±0.09  all but ground
+     5.6 ms  ±0.31  only clouds
+   14.28 ms  ±4.64  all but clouds
+   17.78 ms  ±0.41  all but rest
+    3.44 ms  ±0.28  only player
+   19.14 ms  ±0.31  all but player
+    0.83 ms  ±0.18  only player, half the width and height
+    14.1 ms  ±0.54  ground: no snow
+    8.96 ms  ±1.25  ground: plain photograph
+    7.32 ms  ±0.4  ground: one colour
+   16.97 ms  ±0.61  trial: haze at the corners
+   15.54 ms  ±0.21  trial: distance at the corners
+   15.85 ms  ±0.18  trial: no sea, no crowns
+   15.77 ms  ±0.24  trial: no sea, no crowns, no cells
+   16.76 ms  ±0.14  trial: snow as far off
+   15.13 ms  ±1.31  trial: haze and distance at the corners
+   12.14 ms  ±0.81  trial: all of these
+   15.44 ms  ±0.3  ground: every second point
+
+== high@1440x900x2 glide {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":743,"calls":534,"triangles":1627796,"page":1.11,"timer":true,"missing":[]}
+   17.28 ms  ±7.72  whole frame
+    -0.1 ms  ±0.54  nothing at all
+    0.78 ms  ±0.3  passes before it
+    0.36 ms  ±0.43  passes before it: clouds alone
+   15.09 ms  ±0.69  whole frame, clouds in one coat
+   -0.24 ms  ±0.18  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+   16.71 ms  ±2.53  all but rest
+    5.29 ms  ±0.67  all but ground
+    3.59 ms  ±0.67  only clouds
+   13.98 ms  ±0.67  all but clouds
+    2.26 ms  ±0.58  only player
+   18.11 ms  ±0.32  all but player
+    0.58 ms  ±0.15  only player, half the width and height
+   13.34 ms  ±0.38  ground: no snow
+    8.83 ms  ±0.63  ground: plain photograph
+     6.5 ms  ±0.3  ground: one colour
+    16.4 ms  ±0.53  trial: haze at the corners
+   15.43 ms  ±0.14  trial: distance at the corners
+   15.24 ms  ±0.23  trial: no sea, no crowns
+   15.18 ms  ±1.16  trial: no sea, no crowns, no cells
+   16.51 ms  ±1.05  trial: snow as far off
+   15.27 ms  ±0.77  trial: haze and distance at the corners
+    12.1 ms  ±0.48  trial: all of these
+   14.36 ms  ±0.46  ground: every second point
+
+== high@1440x900x2 amalfi {"chip":"ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)","wide":2880,"high":1800,"depthHint":true,"tier":"high","best":true,"squares":569,"calls":578,"triangles":1881408,"page":1.14,"timer":true,"missing":[]}
+   12.97 ms  ±7.6  whole frame
+   -0.08 ms  ±0.4  nothing at all
+    2.03 ms  ±1.17  passes before it
+    0.47 ms  ±0.05  passes before it: clouds alone
+   10.71 ms  ±0.46  whole frame, clouds in one coat
+    -0.2 ms  ±0.07  passes before it: waves alone
+       0 ms  ±0  passes before it: snow prints alone
+    12.5 ms  ±0.39  all but rest
+    5.36 ms  ±0.24  all but ground
+    3.52 ms  ±0.15  only clouds
+    9.94 ms  ±0.46  all but clouds
+    2.38 ms  ±0.24  only player
+   13.92 ms  ±0.48  all but player
+    0.53 ms  ±0.3  only player, half the width and height
+    12.1 ms  ±0.69  ground: no snow
+    8.29 ms  ±1.07  ground: plain photograph
+    6.47 ms  ±0.3  ground: one colour
+   12.63 ms  ±1.2  trial: haze at the corners
+    12.2 ms  ±1  trial: distance at the corners
+   11.08 ms  ±0.26  trial: no sea, no crowns
+   10.93 ms  ±0.22  trial: no sea, no crowns, no cells
+   12.75 ms  ±0.57  trial: snow as far off
+   11.95 ms  ±0.54  trial: haze and distance at the corners
+    9.56 ms  ±0.29  trial: all of these
+   11.06 ms  ±0.51  ground: every second point

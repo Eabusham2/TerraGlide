@@ -1,0 +1,216 @@
+{
+ "root": "snow2",
+ "runs": {
+  "high@1440x900x2": {
+   "places": {
+    "glide": {
+     "rows": [
+      {
+       "t": 3,
+       "drawn": 921,
+       "own": 2,
+       "stretched": 28,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 20,
+       "exactAll": 303,
+       "stretchedAll": 1891,
+       "waiting": 852
+      },
+      {
+       "t": 6,
+       "drawn": 838,
+       "own": 29,
+       "stretched": 1,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 926,
+       "stretchedAll": 1075,
+       "waiting": 458
+      },
+      {
+       "t": 12,
+       "drawn": 751,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1644,
+       "stretchedAll": 154,
+       "waiting": 0
+      }
+     ],
+     "secs": [
+      {
+       "t": 0,
+       "drawn": 43,
+       "own": 0,
+       "stretched": 30,
+       "topZoom": 17,
+       "ownTopZoom": 0,
+       "farthestOf30": 14379,
+       "exactAll": 0,
+       "stretchedAll": 0,
+       "waiting": 425
+      },
+      {
+       "t": 1,
+       "drawn": 315,
+       "own": 1,
+       "stretched": 29,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 22,
+       "exactAll": 81,
+       "stretchedAll": 775,
+       "waiting": 428
+      },
+      {
+       "t": 2,
+       "drawn": 781,
+       "own": 2,
+       "stretched": 28,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 20,
+       "exactAll": 129,
+       "stretchedAll": 1734,
+       "waiting": 777
+      },
+      {
+       "t": 3,
+       "drawn": 921,
+       "own": 2,
+       "stretched": 28,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 20,
+       "exactAll": 303,
+       "stretchedAll": 1891,
+       "waiting": 852
+      },
+      {
+       "t": 4,
+       "drawn": 932,
+       "own": 3,
+       "stretched": 27,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 21,
+       "exactAll": 482,
+       "stretchedAll": 1739,
+       "waiting": 778
+      },
+      {
+       "t": 5,
+       "drawn": 979,
+       "own": 3,
+       "stretched": 27,
+       "topZoom": 23,
+       "ownTopZoom": 21,
+       "farthestOf30": 21,
+       "exactAll": 679,
+       "stretchedAll": 1651,
+       "waiting": 734
+      },
+      {
+       "t": 6,
+       "drawn": 838,
+       "own": 29,
+       "stretched": 1,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 926,
+       "stretchedAll": 1075,
+       "waiting": 458
+      },
+      {
+       "t": 7,
+       "drawn": 832,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1129,
+       "stretchedAll": 858,
+       "waiting": 350
+      },
+      {
+       "t": 8,
+       "drawn": 796,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1337,
+       "stretchedAll": 566,
+       "waiting": 206
+      },
+      {
+       "t": 9,
+       "drawn": 769,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1542,
+       "stretchedAll": 298,
+       "waiting": 72
+      },
+      {
+       "t": 10,
+       "drawn": 751,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1644,
+       "stretchedAll": 154,
+       "waiting": 0
+      },
+      {
+       "t": 11,
+       "drawn": 751,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1644,
+       "stretchedAll": 154,
+       "waiting": 0
+      },
+      {
+       "t": 12,
+       "drawn": 751,
+       "own": 30,
+       "stretched": 0,
+       "topZoom": 21,
+       "ownTopZoom": 21,
+       "farthestOf30": 57,
+       "exactAll": 1644,
+       "stretchedAll": 154,
+       "waiting": 0
+      }
+     ]
+    }
+   },
+   "gpu": {
+    "chip": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "wide": 2880,
+    "high": 1800,
+    "depthHint": true,
+    "tier": "high",
+    "best": true
+   },
+   "log": []
+  }
+ }
+}
