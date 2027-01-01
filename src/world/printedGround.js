@@ -64,7 +64,7 @@ export class PrintedGround {
           two = null;
         }
         if (!two && !this.compiled) continue;
-        two ??= this.divide(mesh, material, grid);
+        two ??= this.divide(mesh, material, grid, terrain.group);
         two.frame = this.frame;
         this.share(two, mesh.position, size);
       }
@@ -129,15 +129,23 @@ export class PrintedGround {
     return false;
   }
 
-  /** A square in two parts: still one mesh, with its triangles in an order of its own. */
-  divide(mesh, ground, grid) {
+  /**
+   * A square in two parts: still one mesh, with its triangles in an order of its own.
+   *
+   * The rest of the ground is drawn in one go and three.js never sees it (see
+   * groundPass.js), so what a square has is its numbers and no material. In two
+   * parts it is three.js that draws it, with two that read those same numbers.
+   */
+  divide(mesh, ground, grid, group) {
     const { geometry } = mesh;
+    const rest = ground.isMaterial ? ground : createTerrainMaterial(this.shared, ground.uniforms);
     // One more than there are points across, for the curtain all round it. See Terrain.build.
     const across = grid + 1;
     const two = {
       geometry,
       ground,
-      prints: createPrintsMaterial(ground),
+      rest,
+      prints: createPrintsMaterial(rest),
       whole: geometry.index,
       order: new THREE.BufferAttribute(new geometry.index.array.constructor(geometry.index.count), 1),
       across,
@@ -148,7 +156,8 @@ export class PrintedGround {
     two.order.setUsage(THREE.DynamicDrawUsage);
     this.parted.set(mesh, two);
     geometry.setIndex(two.order);
-    mesh.material = [ground, two.prints];
+    mesh.material = [rest, two.prints];
+    if (mesh.parent !== group) group.add(mesh);
     return two;
   }
 
@@ -186,11 +195,15 @@ export class PrintedGround {
 
   /** And in one again. */
   join(mesh) {
-    const { geometry, whole, ground, prints } = this.parted.get(mesh);
+    const { geometry, whole, ground, rest, prints } = this.parted.get(mesh);
     geometry.setIndex(whole);
     geometry.clearGroups();
     mesh.material = ground;
     prints.dispose();
+    if (rest !== ground) {
+      rest.dispose();
+      mesh.removeFromParent();
+    }
     this.parted.delete(mesh);
   }
 }

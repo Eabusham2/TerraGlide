@@ -821,6 +821,7 @@ export class Game {
       try {
         this.streamer.clear();
         this.terrain.rebase();
+        this.terrain.pass?.forget();
         this.buildings.rebase();
         this.beacons.rebase();
         this.panorama.clear();
